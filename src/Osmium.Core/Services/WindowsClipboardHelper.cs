@@ -1,6 +1,9 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
 
 namespace Osmium.Core.Services;
 
@@ -9,11 +12,13 @@ public static class WindowsClipboardHelper
     private const uint CfDib = 8;
     private const uint CfUnicodeText = 13;
     private const uint CfHDrop = 15;
+    private const uint CfDibV5 = 17;
     private const uint GmemMoveable = 0x0002;
     private const uint GmemZeroInit = 0x0040;
     private const uint DropEffectCopy = 1;
 
     private static readonly uint CfPreferredDropEffect = RegisterClipboardFormatW("Preferred DropEffect");
+    private static readonly uint CfPng = RegisterClipboardFormatW("PNG");
 
     public static string StagingRootDir
     {
@@ -26,7 +31,10 @@ public static class WindowsClipboardHelper
 
     public static bool HasUnicodeText() => IsClipboardFormatAvailable(CfUnicodeText);
 
-    public static bool HasDibImage() => IsClipboardFormatAvailable(CfDib);
+    public static bool HasDibImage() =>
+        IsClipboardFormatAvailable(CfDib) ||
+        IsClipboardFormatAvailable(CfDibV5) ||
+        (CfPng != 0 && IsClipboardFormatAvailable(CfPng));
 
     public static bool IsInsideStagingDir(string path)
     {
@@ -192,27 +200,28 @@ public static class WindowsClipboardHelper
     public static bool TryReadDib(int maxRawBytes, out byte[] dibBytes)
     {
         dibBytes = [];
-        if (!IsClipboardFormatAvailable(CfDib)) return false;
+        int cap = Math.Max(1024, maxRawBytes);
+        byte[]? pngBytes = null;
+
+        if (!HasDibImage()) return false;
         if (!TryOpenClipboardWithRetry()) return false;
         try
         {
-            IntPtr hData = GetClipboardData(CfDib);
-            if (hData == IntPtr.Zero) return false;
-
-            nuint size = GlobalSize(hData);
-            if (size == 0 || size > (nuint)Math.Max(1024, maxRawBytes)) return false;
-
-            IntPtr ptr = GlobalLock(hData);
-            if (ptr == IntPtr.Zero) return false;
-            try
+            if (TryReadFormatLocked(CfDib, cap, out byte[] raw) && raw.Length >= 40)
             {
-                dibBytes = new byte[(int)size];
-                Marshal.Copy(ptr, dibBytes, 0, dibBytes.Length);
+                dibBytes = raw;
                 return true;
             }
-            finally
+
+            if (TryReadFormatLocked(CfDibV5, cap, out raw) && raw.Length >= 40)
             {
-                GlobalUnlock(hData);
+                dibBytes = raw;
+                return true;
+            }
+
+            if (CfPng != 0 && TryReadFormatLocked(CfPng, cap, out raw) && raw.Length >= 8)
+            {
+                pngBytes = raw;
             }
         }
         catch
@@ -223,39 +232,28 @@ public static class WindowsClipboardHelper
         {
             CloseClipboard();
         }
+
+        return pngBytes != null && TryConvertPngToDib(pngBytes, cap, out dibBytes);
     }
 
     public static bool TrySetDib(byte[] dibBytes, Action<uint>? onBeforeClose = null)
     {
         if (dibBytes == null || dibBytes.Length < 40) return false;
+
+        // Convert to PNG before locking the clipboard so modern Win11/UWP/Chromium apps also see an image.
+        TryConvertDibToPng(dibBytes, out byte[]? pngBytes);
+        uint headerSize = BinaryPrimitives.ReadUInt32LittleEndian(dibBytes);
+        uint primaryDibFormat = headerSize == 124 ? CfDibV5 : CfDib;
+
         if (!TryOpenClipboardWithRetry()) return false;
         try
         {
             if (!EmptyClipboard()) return false;
+            if (!TryWriteFormatLocked(primaryDibFormat, dibBytes)) return false;
 
-            IntPtr hGlobal = GlobalAlloc(GmemMoveable | GmemZeroInit, (UIntPtr)dibBytes.Length);
-            if (hGlobal == IntPtr.Zero) return false;
-
-            IntPtr ptr = GlobalLock(hGlobal);
-            if (ptr == IntPtr.Zero)
+            if (CfPng != 0 && pngBytes != null && pngBytes.Length >= 8)
             {
-                GlobalFree(hGlobal);
-                return false;
-            }
-
-            try
-            {
-                Marshal.Copy(dibBytes, 0, ptr, dibBytes.Length);
-            }
-            finally
-            {
-                GlobalUnlock(hGlobal);
-            }
-
-            if (SetClipboardData(CfDib, hGlobal) == IntPtr.Zero)
-            {
-                GlobalFree(hGlobal);
-                return false;
+                TryWriteFormatLocked(CfPng, pngBytes);
             }
 
             onBeforeClose?.Invoke(GetClipboardSequenceNumber());
@@ -268,6 +266,207 @@ public static class WindowsClipboardHelper
         finally
         {
             CloseClipboard();
+        }
+    }
+
+    private static bool TryReadFormatLocked(uint format, int maxBytes, out byte[] data)
+    {
+        data = [];
+        if (!IsClipboardFormatAvailable(format)) return false;
+        IntPtr hData = GetClipboardData(format);
+        if (hData == IntPtr.Zero) return false;
+
+        nuint size = GlobalSize(hData);
+        if (size == 0 || size > (nuint)maxBytes) return false;
+
+        IntPtr ptr = GlobalLock(hData);
+        if (ptr == IntPtr.Zero) return false;
+        try
+        {
+            data = new byte[(int)size];
+            Marshal.Copy(ptr, data, 0, data.Length);
+            return true;
+        }
+        finally
+        {
+            GlobalUnlock(hData);
+        }
+    }
+
+    private static bool TryWriteFormatLocked(uint format, byte[] data)
+    {
+        IntPtr hGlobal = GlobalAlloc(GmemMoveable | GmemZeroInit, (UIntPtr)data.Length);
+        if (hGlobal == IntPtr.Zero) return false;
+
+        IntPtr ptr = GlobalLock(hGlobal);
+        if (ptr == IntPtr.Zero)
+        {
+            GlobalFree(hGlobal);
+            return false;
+        }
+
+        try
+        {
+            Marshal.Copy(data, 0, ptr, data.Length);
+        }
+        finally
+        {
+            GlobalUnlock(hGlobal);
+        }
+
+        if (SetClipboardData(format, hGlobal) == IntPtr.Zero)
+        {
+            GlobalFree(hGlobal);
+            return false;
+        }
+
+        return true;
+    }
+
+    public static byte[]? BuildBmpFromDib(byte[] dibBytes)
+    {
+        if (dibBytes == null || dibBytes.Length < 40) return null;
+        uint header = BinaryPrimitives.ReadUInt32LittleEndian(dibBytes.AsSpan(0, 4));
+        if (header is not (40 or 52 or 56 or 108 or 124) || header >= dibBytes.Length) return null;
+
+        int width = BinaryPrimitives.ReadInt32LittleEndian(dibBytes.AsSpan(4, 4));
+        int height = Math.Abs(BinaryPrimitives.ReadInt32LittleEndian(dibBytes.AsSpan(8, 4)));
+        ushort depth = BinaryPrimitives.ReadUInt16LittleEndian(dibBytes.AsSpan(14, 2));
+        uint compression = BinaryPrimitives.ReadUInt32LittleEndian(dibBytes.AsSpan(16, 4));
+        if (width <= 0 || height <= 0 || depth is not (1 or 4 or 8 or 16 or 24 or 32) ||
+            compression is not (0 or 3 or 6))
+        {
+            return null;
+        }
+
+        uint palette = BinaryPrimitives.ReadUInt32LittleEndian(dibBytes.AsSpan(32, 4));
+        if (palette > 256) return null;
+
+        long paletteEntries = palette == 0 && depth <= 8 ? (1L << depth) : palette;
+        long maskBytes = header == 40 && compression != 0 ? (compression == 6 ? 16L : 12L) : 0L;
+        long pixelOffset = header + paletteEntries * 4L + maskBytes;
+        long rowBytes = ((width * (long)depth + 31L) / 32L) * 4L;
+        if (pixelOffset + rowBytes * height > dibBytes.Length) return null;
+
+        const int bmpHeaderSize = 14;
+        byte[] bmp = new byte[bmpHeaderSize + dibBytes.Length];
+        bmp[0] = (byte)'B';
+        bmp[1] = (byte)'M';
+        BinaryPrimitives.WriteUInt32LittleEndian(bmp.AsSpan(2, 4), (uint)bmp.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(bmp.AsSpan(10, 4), (uint)(bmpHeaderSize + pixelOffset));
+        System.Buffer.BlockCopy(dibBytes, 0, bmp, bmpHeaderSize, dibBytes.Length);
+        return bmp;
+    }
+
+    public static bool TryConvertPngToDib(byte[] pngBytes, int maxRawBytes, out byte[] dibBytes)
+    {
+        dibBytes = [];
+        if (pngBytes == null || pngBytes.Length < 8) return false;
+        try
+        {
+            using var ras = new InMemoryRandomAccessStream();
+            using (var writer = new DataWriter(ras.GetOutputStreamAt(0)))
+            {
+                writer.WriteBytes(pngBytes);
+                writer.StoreAsync().AsTask().GetAwaiter().GetResult();
+                writer.DetachStream();
+            }
+
+            ras.Seek(0);
+            var decoder = BitmapDecoder.CreateAsync(ras).AsTask().GetAwaiter().GetResult();
+            int w = checked((int)decoder.PixelWidth);
+            int h = checked((int)decoder.PixelHeight);
+            long pixelBytes = (long)w * h * 4L;
+            if (w <= 0 || h <= 0 || pixelBytes + 40 > maxRawBytes) return false;
+
+            var pixelData = decoder.GetPixelDataAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Straight,
+                new BitmapTransform(),
+                ExifOrientationMode.RespectExifOrientation,
+                ColorManagementMode.DoNotColorManage).AsTask().GetAwaiter().GetResult();
+            byte[] src = pixelData.DetachPixelData();
+            if (src.Length < pixelBytes) return false;
+
+            byte[] dib = new byte[40 + (int)pixelBytes];
+            BinaryPrimitives.WriteUInt32LittleEndian(dib.AsSpan(0, 4), 40);
+            BinaryPrimitives.WriteInt32LittleEndian(dib.AsSpan(4, 4), w);
+            BinaryPrimitives.WriteInt32LittleEndian(dib.AsSpan(8, 4), h); // bottom-up for widest Win32 compat
+            BinaryPrimitives.WriteUInt16LittleEndian(dib.AsSpan(12, 2), 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(dib.AsSpan(14, 2), 32);
+            BinaryPrimitives.WriteUInt32LittleEndian(dib.AsSpan(16, 4), 0); // BI_RGB
+            BinaryPrimitives.WriteUInt32LittleEndian(dib.AsSpan(20, 4), (uint)pixelBytes);
+
+            int rowBytes = w * 4;
+            for (int y = 0; y < h; y++)
+            {
+                System.Buffer.BlockCopy(src, (h - 1 - y) * rowBytes, dib, 40 + y * rowBytes, rowBytes);
+            }
+
+            dibBytes = dib;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TryConvertDibToPng(byte[] dibBytes, out byte[]? pngBytes)
+    {
+        pngBytes = null;
+        byte[]? bmp = BuildBmpFromDib(dibBytes);
+        if (bmp == null) return false;
+        try
+        {
+            using var inStream = new InMemoryRandomAccessStream();
+            using (var writer = new DataWriter(inStream.GetOutputStreamAt(0)))
+            {
+                writer.WriteBytes(bmp);
+                writer.StoreAsync().AsTask().GetAwaiter().GetResult();
+                writer.DetachStream();
+            }
+
+            inStream.Seek(0);
+            var decoder = BitmapDecoder.CreateAsync(inStream).AsTask().GetAwaiter().GetResult();
+            var pixelData = decoder.GetPixelDataAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Straight,
+                new BitmapTransform(),
+                ExifOrientationMode.IgnoreExifOrientation,
+                ColorManagementMode.DoNotColorManage).AsTask().GetAwaiter().GetResult();
+            byte[] pixels = pixelData.DetachPixelData();
+
+            using var outStream = new InMemoryRandomAccessStream();
+            var encoder = BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, outStream)
+                .AsTask().GetAwaiter().GetResult();
+            encoder.SetPixelData(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Straight,
+                decoder.PixelWidth,
+                decoder.PixelHeight,
+                96.0,
+                96.0,
+                pixels);
+            encoder.FlushAsync().AsTask().GetAwaiter().GetResult();
+
+            uint outLen = checked((uint)outStream.Size);
+            if (outLen < 8) return false;
+            outStream.Seek(0);
+            byte[] result = new byte[outLen];
+            using (var reader = new DataReader(outStream.GetInputStreamAt(0)))
+            {
+                reader.LoadAsync(outLen).AsTask().GetAwaiter().GetResult();
+                reader.ReadBytes(result);
+                reader.DetachStream();
+            }
+
+            pngBytes = result;
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -426,7 +625,7 @@ public static class WindowsClipboardHelper
     public static byte[] CompressDib(byte[] dibBytes)
     {
         using var ms = new MemoryStream(Math.Max(1024, dibBytes.Length / 4));
-        using (var ds = new DeflateStream(ms, CompressionLevel.Fastest, leaveOpen: true))
+        using (var ds = new DeflateStream(ms, CompressionLevel.Optimal, leaveOpen: true))
         {
             ds.Write(dibBytes, 0, dibBytes.Length);
         }

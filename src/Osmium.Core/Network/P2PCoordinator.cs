@@ -422,6 +422,7 @@ public sealed partial class P2PCoordinator : IDisposable
     private volatile int _hostRemoteMaxFileTransferMb = 256;
     private volatile int _hostRemoteMaxClipboardMb = 16;
     private long _lastHostWrittenClipboardSeq = -1;
+    private byte[]? _lastHostSyncedClipboardHash;
     private OsmiumClientStartedDelegate? _clientStartedDelegate;
     private OsmiumClientStatsDelegate? _clientStatsDelegate;
     private OsmiumClientEndedDelegate? _clientEndedDelegate;

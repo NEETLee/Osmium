@@ -818,6 +818,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 _hostRemoteMaxFileTransferMb = 256;
                 _hostRemoteMaxClipboardMb = 16;
                 Volatile.Write(ref _lastHostWrittenClipboardSeq, -1);
+                _lastHostSyncedClipboardHash = null;
 
                 _ = Task.Run(() => WindowsClipboardHelper.CleanupOldStagingDirs(TimeSpan.FromHours(6)));
 
@@ -914,6 +915,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 auxChannel.ClipboardTextReceived += text =>
                 {
                     if (_hostViewOnlySession) return;
+                    _lastHostSyncedClipboardHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
                     WindowsClipboardHelper.TrySetText(text,
                         seq => Volatile.Write(ref _lastHostWrittenClipboardSeq, seq));
                 };
@@ -921,6 +923,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 auxChannel.ClipboardImageReceived += dibBytes =>
                 {
                     if (_hostViewOnlySession) return;
+                    _lastHostSyncedClipboardHash = SHA256.HashData(dibBytes);
                     WindowsClipboardHelper.TrySetDib(dibBytes,
                         seq => Volatile.Write(ref _lastHostWrittenClipboardSeq, seq));
                 };
@@ -1433,15 +1436,37 @@ public sealed partial class P2PCoordinator : IDisposable
                 long writtenSeq = Volatile.Read(ref _lastHostWrittenClipboardSeq);
                 if (writtenSeq >= 0 && curSeq == (uint)writtenSeq) continue;
 
-                if (_hostViewOnlySession || !_hostRemoteFileTransferEnabled ||
-                    !_settings.Settings.HostAllowFileTransfer)
-                    continue;
+                if (_hostViewOnlySession) continue;
 
+                bool canSendFiles = _hostRemoteFileTransferEnabled && _settings.Settings.HostAllowFileTransfer;
                 var dir = (FileTransferDirection)_hostRemoteFileTransferDirection;
-                if (dir != FileTransferDirection.Bidirectional && dir != FileTransferDirection.HostToControllerOnly)
-                    continue;
+                bool fileDirAllows = dir == FileTransferDirection.Bidirectional ||
+                                     dir == FileTransferDirection.HostToControllerOnly;
 
-                if (!WindowsClipboardHelper.HasDropFiles()) continue;
+                if (canSendFiles && fileDirAllows && WindowsClipboardHelper.HasDropFiles())
+                {
+                    try
+                    {
+                        await Task.Delay(40, ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+
+                    if (WindowsClipboardHelper.TryReadDropFiles(out var paths) && paths.Count > 0)
+                    {
+                        if (!paths.Any(WindowsClipboardHelper.IsInsideStagingDir))
+                        {
+                            long maxBytes = (long)Math.Clamp(_hostRemoteMaxFileTransferMb, 1, 4096) * 1024 * 1024;
+                            _ = channel.StartSendFilesAsync(paths, maxBytes);
+                        }
+
+                        continue;
+                    }
+                }
+
+                if (!_hostRemoteSharedClipboardEnabled) continue;
 
                 try
                 {
@@ -1452,11 +1477,37 @@ public sealed partial class P2PCoordinator : IDisposable
                     break;
                 }
 
-                if (!WindowsClipboardHelper.TryReadDropFiles(out var paths) || paths.Count == 0) continue;
-                if (paths.Any(WindowsClipboardHelper.IsInsideStagingDir)) continue;
+                long maxClipBytes = (long)Math.Clamp(_hostRemoteMaxClipboardMb, 1, 64) * 1024 * 1024;
 
-                long maxBytes = (long)Math.Clamp(_hostRemoteMaxFileTransferMb, 1, 4096) * 1024 * 1024;
-                _ = channel.StartSendFilesAsync(paths, maxBytes);
+                if (WindowsClipboardHelper.HasUnicodeText() &&
+                    WindowsClipboardHelper.TryReadText(out string text) &&
+                    text.Length > 0)
+                {
+                    byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+                    if (_lastHostSyncedClipboardHash != null &&
+                        hash.AsSpan().SequenceEqual(_lastHostSyncedClipboardHash))
+                    {
+                        continue;
+                    }
+
+                    _lastHostSyncedClipboardHash = hash;
+                    channel.SendClipboardText(text, maxClipBytes);
+                    continue;
+                }
+
+                if (WindowsClipboardHelper.HasDibImage() &&
+                    WindowsClipboardHelper.TryReadDib(64 * 1024 * 1024, out byte[] dibBytes))
+                {
+                    byte[] hash = SHA256.HashData(dibBytes);
+                    if (_lastHostSyncedClipboardHash != null &&
+                        hash.AsSpan().SequenceEqual(_lastHostSyncedClipboardHash))
+                    {
+                        continue;
+                    }
+
+                    _lastHostSyncedClipboardHash = hash;
+                    channel.SendClipboardImageDib(dibBytes, maxClipBytes);
+                }
             }
         }, ct);
     }

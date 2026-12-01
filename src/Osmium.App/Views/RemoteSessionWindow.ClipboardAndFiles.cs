@@ -98,10 +98,25 @@ public sealed partial class RemoteSessionWindow : Window
                     : AuxTransferRejectReason.TooLarge;
             }
 
+            var s = App.Engine.SettingsService.Settings;
+            if (type == AuxTransferType.ClipboardText)
+            {
+                if (!_sharedClipboardEnabled) return AuxTransferRejectReason.Disabled;
+                long maxClip = (long)Math.Clamp(s.SharedClipboardMaxSizeMb, 1, 64) * 1024 * 1024 + 65536;
+                return totalBytes <= maxClip ? AuxTransferRejectReason.None : AuxTransferRejectReason.TooLarge;
+            }
+
+            if (type == AuxTransferType.ClipboardImage)
+            {
+                if (!_sharedClipboardEnabled || !s.SharedClipboardSyncImages)
+                    return AuxTransferRejectReason.Disabled;
+                long maxClip = (long)Math.Clamp(s.SharedClipboardMaxSizeMb, 1, 64) * 1024 * 1024 + 65536;
+                return totalBytes <= maxClip ? AuxTransferRejectReason.None : AuxTransferRejectReason.TooLarge;
+            }
+
             if (type != AuxTransferType.FileBatch) return AuxTransferRejectReason.Disabled;
             if (!_fileTransferEnabled) return AuxTransferRejectReason.Disabled;
 
-            var s = App.Engine.SettingsService.Settings;
             if (s.FileTransferDirection != FileTransferDirection.Bidirectional &&
                 s.FileTransferDirection != FileTransferDirection.HostToControllerOnly)
             {
@@ -110,6 +125,23 @@ public sealed partial class RemoteSessionWindow : Window
 
             long maxBytes = (long)Math.Clamp(s.FileTransferMaxSizeMb, 1, 4096) * 1024 * 1024 + 4L * 1024 * 1024;
             return totalBytes <= maxBytes ? AuxTransferRejectReason.None : AuxTransferRejectReason.TooLarge;
+        };
+
+        channel.ClipboardTextReceived += text =>
+        {
+            if (_isClosed || _remoteSessionEnded || !_sharedClipboardEnabled) return;
+            _lastSyncedClipboardHash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+            WindowsClipboardHelper.TrySetText(text,
+                seq => Volatile.Write(ref _lastClientWrittenClipboardSeq, seq));
+        };
+
+        channel.ClipboardImageReceived += dibBytes =>
+        {
+            if (_isClosed || _remoteSessionEnded || !_sharedClipboardEnabled ||
+                !App.Engine.SettingsService.Settings.SharedClipboardSyncImages) return;
+            _lastSyncedClipboardHash = SHA256.HashData(dibBytes);
+            WindowsClipboardHelper.TrySetDib(dibBytes,
+                seq => Volatile.Write(ref _lastClientWrittenClipboardSeq, seq));
         };
 
         channel.DesktopWallpaperReceived += wallpaperBytes =>
@@ -346,35 +378,35 @@ public sealed partial class RemoteSessionWindow : Window
                 return;
 
 
-            if (WindowsClipboardHelper.HasDropFiles())
+            if (WindowsClipboardHelper.HasDropFiles() && CanSendFilesToHostNow())
             {
-                Volatile.Write(ref _lastProcessedClipboardSeq, seq);
-                if (!CanSendFilesToHostNow()) return;
-
-                if (!WindowsClipboardHelper.TryReadDropFiles(out var paths) || paths.Count == 0) return;
-                if (paths.Any(WindowsClipboardHelper.IsInsideStagingDir)) return;
-
-                string sig = $"{seq}|{string.Join('|', paths)}";
-                if (string.Equals(sig, _lastSentFileDropSig, StringComparison.Ordinal)) return;
-
-                bool shouldSendNow = _isWindowFocused || isActivationTrigger ||
-                                     IsSmallFileSelection(paths, BackgroundAutoSendThresholdBytes);
-                if (!shouldSendNow)
+                if (WindowsClipboardHelper.TryReadDropFiles(out var paths) && paths.Count > 0)
                 {
-                    lock (_pendingFileDropLock)
+                    Volatile.Write(ref _lastProcessedClipboardSeq, seq);
+                    if (paths.Any(WindowsClipboardHelper.IsInsideStagingDir)) return;
+
+                    string sig = $"{seq}|{string.Join('|', paths)}";
+                    if (string.Equals(sig, _lastSentFileDropSig, StringComparison.Ordinal)) return;
+
+                    bool shouldSendNow = _isWindowFocused || isActivationTrigger ||
+                                         IsSmallFileSelection(paths, BackgroundAutoSendThresholdBytes);
+                    if (!shouldSendNow)
                     {
-                        _pendingOutgoingFileDropPaths = paths;
-                        _pendingOutgoingFileDropSig = sig;
+                        lock (_pendingFileDropLock)
+                        {
+                            _pendingOutgoingFileDropPaths = paths;
+                            _pendingOutgoingFileDropSig = sig;
+                        }
+
+                        return;
                     }
 
+                    _lastSentFileDropSig = sig;
+                    long maxBytes = (long)Math.Clamp(App.Engine.SettingsService.Settings.FileTransferMaxSizeMb, 1, 4096) *
+                                    1024 * 1024;
+                    _ = ch.StartSendFilesAsync(paths, maxBytes);
                     return;
                 }
-
-                _lastSentFileDropSig = sig;
-                long maxBytes = (long)Math.Clamp(App.Engine.SettingsService.Settings.FileTransferMaxSizeMb, 1, 4096) *
-                                1024 * 1024;
-                _ = ch.StartSendFilesAsync(paths, maxBytes);
-                return;
             }
 
 
@@ -384,7 +416,8 @@ public sealed partial class RemoteSessionWindow : Window
             var settings = App.Engine.SettingsService.Settings;
             long maxClipBytes = (long)Math.Clamp(settings.SharedClipboardMaxSizeMb, 1, 64) * 1024 * 1024;
 
-            if (WindowsClipboardHelper.HasUnicodeText() && WindowsClipboardHelper.TryReadText(out string text))
+            if (WindowsClipboardHelper.HasUnicodeText() && WindowsClipboardHelper.TryReadText(out string text) &&
+                text.Length > 0)
             {
                 byte[] utf8 = Encoding.UTF8.GetBytes(text);
                 byte[] hash = SHA256.HashData(utf8);
