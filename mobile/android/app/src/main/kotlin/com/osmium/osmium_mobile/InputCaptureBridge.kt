@@ -50,8 +50,12 @@ class InputCaptureBridge : EventChannel.StreamHandler {
         val sink = eventSink ?: return false
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_HOVER_MOVE -> {
-                val dx = event.x
-                val dy = event.y
+                var dx = event.x
+                var dy = event.y
+                if (dx == 0f && dy == 0f) {
+                    dx = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X)
+                    dy = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)
+                }
                 if (dx != 0f || dy != 0f) {
                     sink.success(
                         mapOf(
@@ -63,7 +67,14 @@ class InputCaptureBridge : EventChannel.StreamHandler {
                 }
                 emitButtonDiff(event.buttonState)
             }
-            MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE,
+            MotionEvent.ACTION_BUTTON_PRESS -> {
+                val state = event.buttonState or event.actionButton
+                emitButtonDiff(state)
+            }
+            MotionEvent.ACTION_BUTTON_RELEASE -> {
+                val state = event.buttonState and event.actionButton.inv()
+                emitButtonDiff(state)
+            }
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> {
                 emitButtonDiff(event.buttonState)
             }
@@ -82,6 +93,10 @@ class InputCaptureBridge : EventChannel.StreamHandler {
             }
         }
         return true
+    }
+
+    fun releaseCapturedMouseButtons() {
+        emitButtonDiff(0)
     }
 
     private fun emitButtonDiff(newState: Int) {
@@ -113,8 +128,11 @@ class InputCaptureBridge : EventChannel.StreamHandler {
 
     fun handleGamepadKeyEvent(event: KeyEvent): Boolean {
         val source = event.source
-        if ((source and InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD &&
-            (source and InputDevice.SOURCE_DPAD) != InputDevice.SOURCE_DPAD) {
+        val isGamepad = (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+        val isJoystick = (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+        val isStandaloneDpad = (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD &&
+            (source and InputDevice.SOURCE_KEYBOARD) != InputDevice.SOURCE_KEYBOARD
+        if (!isGamepad && !isJoystick && !isStandaloneDpad) {
             return false
         }
         val bit = when (event.keyCode) {

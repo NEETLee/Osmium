@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
@@ -198,6 +199,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
   Timer? _multiTapTimer;
   double _scrollAccumY = 0.0;
   double _scrollAccumX = 0.0;
+  int _physicalMouseButtons = 0;
 
   // Subtle tap feedback ripples, animated by one ticker + repaint notifier.
   final List<_TapRipple> _ripples = [];
@@ -309,6 +311,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
     if (_dragging || _precisionDragging) {
       widget.controller.sendMouseButton(_leftButton, false);
     }
+    _syncPhysicalMouseButtons(0);
     _longPressTimer?.cancel();
     _multiTapTimer?.cancel();
     _doubleTapTimer?.cancel();
@@ -607,8 +610,62 @@ class TouchControlLayerState extends State<TouchControlLayer>
     if (next != _pan) setState(() => _pan = next);
   }
 
+  static bool _isPhysicalMouse(PointerEvent e) =>
+      e.kind == PointerDeviceKind.mouse || e.kind == PointerDeviceKind.trackpad;
+
+  void _syncPhysicalMouseButtons(int nextButtons) {
+    final diff = nextButtons ^ _physicalMouseButtons;
+    if (diff == 0) return;
+    void check(int flutterMask, int osmButton) {
+      if ((diff & flutterMask) != 0) {
+        widget.controller.sendMouseButton(
+          osmButton,
+          (nextButtons & flutterMask) != 0,
+        );
+      }
+    }
+
+    check(kPrimaryMouseButton, _leftButton);
+    check(kSecondaryMouseButton, _rightButton);
+    check(kMiddleMouseButton, 2);
+    check(kBackMouseButton, 4);
+    check(kForwardMouseButton, 5);
+    _physicalMouseButtons = nextButtons;
+  }
+
+  void _onPointerHover(PointerHoverEvent e, Size viewport) {
+    if (!_isPhysicalMouse(e)) return;
+    _pointAt(e.localPosition, viewport);
+    _syncPhysicalMouseButtons(e.buttons);
+  }
+
+  void _onPointerSignal(PointerSignalEvent e, Size viewport) {
+    if (e is! PointerScrollEvent) return;
+    widget.onUserInteraction();
+    final rawDx = e.scrollDelta.dx;
+    final rawDy = e.scrollDelta.dy;
+    int scaleDelta(double d) {
+      if (d == 0) return 0;
+      final scaled = (-d * 3).round().clamp(-600, 600);
+      return scaled == 0 ? (d > 0 ? -1 : 1) : scaled;
+    }
+
+    final dx = scaleDelta(rawDx);
+    final dy = scaleDelta(rawDy);
+    if (dx != 0 || dy != 0) {
+      widget.controller.sendMouseWheel(dx: dx, dy: dy);
+    }
+  }
+
   void _onPointerDown(PointerDownEvent e, Size viewport) {
     widget.onUserInteraction();
+    if (_isPhysicalMouse(e)) {
+      _pointAt(e.localPosition, viewport);
+      _syncPhysicalMouseButtons(
+        e.buttons != 0 ? e.buttons : (_physicalMouseButtons | kPrimaryMouseButton),
+      );
+      return;
+    }
     final nativeTouch =
         widget.controlMode == ControlMode.directTouch &&
         widget.controller.hostStatus.touchInput;
@@ -723,6 +780,11 @@ class TouchControlLayerState extends State<TouchControlLayer>
   }
 
   void _onPointerMove(PointerMoveEvent e, Size viewport) {
+    if (_isPhysicalMouse(e)) {
+      _pointAt(e.localPosition, viewport);
+      _syncPhysicalMouseButtons(e.buttons);
+      return;
+    }
     final remote = _remoteContacts[e.pointer];
     if (remote != null) {
       if (e.pointer == _soloPointer &&
@@ -850,6 +912,11 @@ class TouchControlLayerState extends State<TouchControlLayer>
   }
 
   void _onPointerUp(PointerUpEvent e, Size viewport) {
+    if (_isPhysicalMouse(e)) {
+      _pointAt(e.localPosition, viewport);
+      _syncPhysicalMouseButtons(e.buttons);
+      return;
+    }
     if (_remoteContacts.containsKey(e.pointer)) {
       final tap = e.pointer == _soloPointer;
       _finishRemoteContact(
@@ -903,6 +970,10 @@ class TouchControlLayerState extends State<TouchControlLayer>
   }
 
   void _onPointerCancel(PointerCancelEvent e, Size viewport) {
+    if (_isPhysicalMouse(e)) {
+      _syncPhysicalMouseButtons(0);
+      return;
+    }
     if (_remoteContacts.containsKey(e.pointer)) {
       _finishRemoteContact(
         e,
@@ -1276,6 +1347,8 @@ class TouchControlLayerState extends State<TouchControlLayer>
               onPointerMove: (e) => _onPointerMove(e, viewport),
               onPointerUp: (e) => _onPointerUp(e, viewport),
               onPointerCancel: (e) => _onPointerCancel(e, viewport),
+              onPointerHover: (e) => _onPointerHover(e, viewport),
+              onPointerSignal: (e) => _onPointerSignal(e, viewport),
               child: const SizedBox.expand(),
             ),
 

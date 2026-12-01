@@ -14,12 +14,15 @@ import android.os.Bundle
 import android.util.Base64
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
@@ -33,6 +36,8 @@ class MainActivity : FlutterActivity() {
     private val inputBridge = InputCaptureBridge()
     private val avatarExecutor = Executors.newSingleThreadExecutor()
     private var pointerCaptureActive = false
+    private var pointerCaptureDesired = false
+    private var captureTargetView: View? = null
     private var initialDeepLink: String? = null
     private var deepLinkSink: EventChannel.EventSink? = null
     private var lowLatencyWifiLock: WifiManager.WifiLock? = null
@@ -182,21 +187,76 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun setPointerCaptureEnabled(enabled: Boolean) {
-        val decor = window.decorView
-        if (enabled) {
-            decor.isFocusable = true
-            decor.isFocusableInTouchMode = true
-            decor.requestFocus()
-            decor.setOnCapturedPointerListener { _, event ->
-                inputBridge.handleCapturedPointerEvent(event)
+    private fun findPointerCaptureTarget(): View {
+        val root = findViewById<ViewGroup>(android.R.id.content)
+        fun findFlutterView(view: View?): FlutterView? {
+            if (view is FlutterView) return view
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    val found = findFlutterView(view.getChildAt(i))
+                    if (found != null) return found
+                }
             }
-            decor.requestPointerCapture()
+            return null
+        }
+        return findFlutterView(root) ?: window.currentFocus ?: window.decorView
+    }
+
+    private fun applyPointerCaptureOnTarget() {
+        if (!pointerCaptureDesired || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val target = findPointerCaptureTarget()
+        if (captureTargetView != null && captureTargetView !== target) {
+            captureTargetView?.releasePointerCapture()
+            captureTargetView?.setOnCapturedPointerListener(null)
+        }
+        captureTargetView = target
+        target.isFocusable = true
+        target.isFocusableInTouchMode = true
+        target.setOnCapturedPointerListener { _, event ->
+            inputBridge.handleCapturedPointerEvent(event)
+        }
+        target.requestFocus()
+        target.post {
+            if (pointerCaptureDesired && hasWindowFocus()) {
+                if (!target.hasFocus()) target.requestFocus()
+                target.requestPointerCapture()
+            }
+        }
+    }
+
+    private fun setPointerCaptureEnabled(enabled: Boolean) {
+        pointerCaptureDesired = enabled
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            pointerCaptureActive = false
+            return
+        }
+        if (enabled) {
+            applyPointerCaptureOnTarget()
             pointerCaptureActive = true
         } else {
-            decor.releasePointerCapture()
-            decor.setOnCapturedPointerListener(null)
+            val target = captureTargetView ?: window.decorView
+            target.releasePointerCapture()
+            target.setOnCapturedPointerListener(null)
+            captureTargetView = null
+            inputBridge.releaseCapturedMouseButtons()
             pointerCaptureActive = false
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && pointerCaptureDesired) {
+            applyPointerCaptureOnTarget()
+        } else if (!hasFocus && pointerCaptureActive) {
+            inputBridge.releaseCapturedMouseButtons()
+        }
+    }
+
+    override fun onPointerCaptureChanged(hasCapture: Boolean) {
+        super.onPointerCaptureChanged(hasCapture)
+        pointerCaptureActive = hasCapture
+        if (!hasCapture) {
+            inputBridge.releaseCapturedMouseButtons()
         }
     }
 

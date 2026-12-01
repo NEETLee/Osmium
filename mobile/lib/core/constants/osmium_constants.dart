@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 class OsmiumConstants {
   OsmiumConstants._();
 
@@ -207,5 +209,126 @@ class WinKeys {
     ',': WinKeySpec(vk: 0xBC, scan: 0x33),
     '.': WinKeySpec(vk: 0xBE, scan: 0x34),
     '/': WinKeySpec(vk: 0xBF, scan: 0x35),
+  };
+
+  static const rWin = WinKeySpec(vk: 0x5C, scan: 0x5C, isExtended: true);
+  static const contextMenu = WinKeySpec(vk: 0x5D, scan: 0x5D, isExtended: true);
+  static const numLock = WinKeySpec(vk: 0x90, scan: 0x45, isExtended: true);
+  static const scrollLock = WinKeySpec(vk: 0x91, scan: 0x46);
+  static const pause = WinKeySpec(vk: 0x13, scan: 0x45);
+
+  /// Maps a Flutter [PhysicalKeyboardKey] (USB HID usage) from a Bluetooth or
+  /// USB hardware keyboard to the Windows virtual key + scan code expected by
+  /// the host injector.
+  static WinKeySpec? fromPhysicalKey(PhysicalKeyboardKey key) =>
+      _byPhysicalKey[key];
+
+  static final Map<PhysicalKeyboardKey, WinKeySpec> _byPhysicalKey = {
+    PhysicalKeyboardKey.escape: esc,
+    PhysicalKeyboardKey.tab: tab,
+    PhysicalKeyboardKey.capsLock: capsLock,
+    PhysicalKeyboardKey.shiftLeft: lShift,
+    PhysicalKeyboardKey.shiftRight: rShift,
+    PhysicalKeyboardKey.controlLeft: lCtrl,
+    PhysicalKeyboardKey.controlRight: rCtrl,
+    PhysicalKeyboardKey.altLeft: lAlt,
+    PhysicalKeyboardKey.altRight: rAlt,
+    PhysicalKeyboardKey.metaLeft: lWin,
+    PhysicalKeyboardKey.metaRight: rWin,
+    PhysicalKeyboardKey.contextMenu: contextMenu,
+    PhysicalKeyboardKey.space: space,
+    PhysicalKeyboardKey.enter: enter,
+    PhysicalKeyboardKey.backspace: backspace,
+    PhysicalKeyboardKey.delete: delete,
+    PhysicalKeyboardKey.insert: insert,
+    PhysicalKeyboardKey.home: home,
+    PhysicalKeyboardKey.end: end,
+    PhysicalKeyboardKey.pageUp: pageUp,
+    PhysicalKeyboardKey.pageDown: pageDown,
+    PhysicalKeyboardKey.printScreen: printScreen,
+    PhysicalKeyboardKey.scrollLock: scrollLock,
+    PhysicalKeyboardKey.pause: pause,
+    PhysicalKeyboardKey.numLock: numLock,
+    PhysicalKeyboardKey.arrowUp: arrowUp,
+    PhysicalKeyboardKey.arrowDown: arrowDown,
+    PhysicalKeyboardKey.arrowLeft: arrowLeft,
+    PhysicalKeyboardKey.arrowRight: arrowRight,
+    PhysicalKeyboardKey.f1: f1,
+    PhysicalKeyboardKey.f2: f2,
+    PhysicalKeyboardKey.f3: f3,
+    PhysicalKeyboardKey.f4: f4,
+    PhysicalKeyboardKey.f5: f5,
+    PhysicalKeyboardKey.f6: f6,
+    PhysicalKeyboardKey.f7: f7,
+    PhysicalKeyboardKey.f8: f8,
+    PhysicalKeyboardKey.f9: f9,
+    PhysicalKeyboardKey.f10: f10,
+    PhysicalKeyboardKey.f11: f11,
+    PhysicalKeyboardKey.f12: f12,
+    PhysicalKeyboardKey.digit1: byLabel['1']!,
+    PhysicalKeyboardKey.digit2: byLabel['2']!,
+    PhysicalKeyboardKey.digit3: byLabel['3']!,
+    PhysicalKeyboardKey.digit4: byLabel['4']!,
+    PhysicalKeyboardKey.digit5: byLabel['5']!,
+    PhysicalKeyboardKey.digit6: byLabel['6']!,
+    PhysicalKeyboardKey.digit7: byLabel['7']!,
+    PhysicalKeyboardKey.digit8: byLabel['8']!,
+    PhysicalKeyboardKey.digit9: byLabel['9']!,
+    PhysicalKeyboardKey.digit0: byLabel['0']!,
+    PhysicalKeyboardKey.minus: byLabel['-']!,
+    PhysicalKeyboardKey.equal: byLabel['=']!,
+    PhysicalKeyboardKey.backquote: byLabel['`']!,
+    PhysicalKeyboardKey.keyQ: byLabel['Q']!,
+    PhysicalKeyboardKey.keyW: byLabel['W']!,
+    PhysicalKeyboardKey.keyE: byLabel['E']!,
+    PhysicalKeyboardKey.keyR: byLabel['R']!,
+    PhysicalKeyboardKey.keyT: byLabel['T']!,
+    PhysicalKeyboardKey.keyY: byLabel['Y']!,
+    PhysicalKeyboardKey.keyU: byLabel['U']!,
+    PhysicalKeyboardKey.keyI: byLabel['I']!,
+    PhysicalKeyboardKey.keyO: byLabel['O']!,
+    PhysicalKeyboardKey.keyP: byLabel['P']!,
+    PhysicalKeyboardKey.bracketLeft: byLabel['[']!,
+    PhysicalKeyboardKey.bracketRight: byLabel[']']!,
+    PhysicalKeyboardKey.backslash: byLabel['\\']!,
+    PhysicalKeyboardKey.keyA: byLabel['A']!,
+    PhysicalKeyboardKey.keyS: byLabel['S']!,
+    PhysicalKeyboardKey.keyD: byLabel['D']!,
+    PhysicalKeyboardKey.keyF: byLabel['F']!,
+    PhysicalKeyboardKey.keyG: byLabel['G']!,
+    PhysicalKeyboardKey.keyH: byLabel['H']!,
+    PhysicalKeyboardKey.keyJ: byLabel['J']!,
+    PhysicalKeyboardKey.keyK: byLabel['K']!,
+    PhysicalKeyboardKey.keyL: byLabel['L']!,
+    PhysicalKeyboardKey.semicolon: byLabel[';']!,
+    PhysicalKeyboardKey.quote: byLabel['\'']!,
+    PhysicalKeyboardKey.keyZ: byLabel['Z']!,
+    PhysicalKeyboardKey.keyX: byLabel['X']!,
+    PhysicalKeyboardKey.keyC: byLabel['C']!,
+    PhysicalKeyboardKey.keyV: byLabel['V']!,
+    PhysicalKeyboardKey.keyB: byLabel['B']!,
+    PhysicalKeyboardKey.keyN: byLabel['N']!,
+    PhysicalKeyboardKey.keyM: byLabel['M']!,
+    PhysicalKeyboardKey.comma: byLabel[',']!,
+    PhysicalKeyboardKey.period: byLabel['.']!,
+    PhysicalKeyboardKey.slash: byLabel['/']!,
+    PhysicalKeyboardKey.numpad0: const WinKeySpec(vk: 0x60, scan: 0x52),
+    PhysicalKeyboardKey.numpad1: const WinKeySpec(vk: 0x61, scan: 0x4F),
+    PhysicalKeyboardKey.numpad2: const WinKeySpec(vk: 0x62, scan: 0x50),
+    PhysicalKeyboardKey.numpad3: const WinKeySpec(vk: 0x63, scan: 0x51),
+    PhysicalKeyboardKey.numpad4: const WinKeySpec(vk: 0x64, scan: 0x4B),
+    PhysicalKeyboardKey.numpad5: const WinKeySpec(vk: 0x65, scan: 0x4C),
+    PhysicalKeyboardKey.numpad6: const WinKeySpec(vk: 0x66, scan: 0x4D),
+    PhysicalKeyboardKey.numpad7: const WinKeySpec(vk: 0x67, scan: 0x47),
+    PhysicalKeyboardKey.numpad8: const WinKeySpec(vk: 0x68, scan: 0x48),
+    PhysicalKeyboardKey.numpad9: const WinKeySpec(vk: 0x69, scan: 0x49),
+    PhysicalKeyboardKey.numpadDecimal: const WinKeySpec(vk: 0x6E, scan: 0x53),
+    PhysicalKeyboardKey.numpadDivide:
+        const WinKeySpec(vk: 0x6F, scan: 0x35, isExtended: true),
+    PhysicalKeyboardKey.numpadMultiply: const WinKeySpec(vk: 0x6A, scan: 0x37),
+    PhysicalKeyboardKey.numpadSubtract: const WinKeySpec(vk: 0x6D, scan: 0x4A),
+    PhysicalKeyboardKey.numpadAdd: const WinKeySpec(vk: 0x6B, scan: 0x4E),
+    PhysicalKeyboardKey.numpadEnter:
+        const WinKeySpec(vk: 0x0D, scan: 0x1C, isExtended: true),
   };
 }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../../core/constants/osmium_constants.dart';
@@ -73,6 +74,7 @@ class _SessionViewState extends State<SessionView>
   // Focus hopping between two fields passes through nothing for a poll or
   // two; the IME waits that out instead of flickering.
   Timer? _lowerTimer;
+  final Map<PhysicalKeyboardKey, WinKeySpec> _heldPhysicalKeys = {};
 
   @override
   void initState() {
@@ -85,12 +87,48 @@ class _SessionViewState extends State<SessionView>
     widget.signals.phase.addListener(_onPhaseChanged);
     widget.signals.firstFrame.addListener(_onFirstFrame);
     widget.signals.textFocus.addListener(_onTextFocus);
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
     _onFirstFrame();
+  }
+
+  bool _onHardwareKey(KeyEvent event) {
+    if (!mounted ||
+        widget.panelOpen ||
+        widget.keyboardMode == KeyboardOverlayMode.systemIme ||
+        widget.signals.phase.value != SessionPhase.streaming) {
+      return false;
+    }
+    final spec = WinKeys.fromPhysicalKey(event.physicalKey);
+    if (spec == null) return false;
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      _heldPhysicalKeys[event.physicalKey] = spec;
+      widget.controller.sendKey(spec, true);
+      return true;
+    }
+    if (event is KeyUpEvent) {
+      _heldPhysicalKeys.remove(event.physicalKey);
+      widget.controller.sendKey(spec, false);
+      return true;
+    }
+    return false;
+  }
+
+  void _releaseHeldPhysicalKeys() {
+    if (_heldPhysicalKeys.isEmpty) return;
+    for (final spec in _heldPhysicalKeys.values) {
+      widget.controller.sendKey(spec, false);
+    }
+    _heldPhysicalKeys.clear();
   }
 
   @override
   void didUpdateWidget(covariant SessionView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if ((widget.panelOpen && !oldWidget.panelOpen) ||
+        (widget.keyboardMode == KeyboardOverlayMode.systemIme &&
+            oldWidget.keyboardMode != KeyboardOverlayMode.systemIme)) {
+      _releaseHeldPhysicalKeys();
+    }
     if (oldWidget.settings.autoShowIme && !widget.settings.autoShowIme) {
       _lowerTimer?.cancel();
       final wasAutoRaised = _imeRaisedByFocus;
@@ -114,6 +152,8 @@ class _SessionViewState extends State<SessionView>
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
+    _releaseHeldPhysicalKeys();
     widget.signals.phase.removeListener(_onPhaseChanged);
     widget.signals.firstFrame.removeListener(_onFirstFrame);
     widget.signals.textFocus.removeListener(_onTextFocus);
@@ -124,6 +164,9 @@ class _SessionViewState extends State<SessionView>
   }
 
   void _onPhaseChanged() {
+    if (widget.signals.phase.value != SessionPhase.streaming) {
+      _releaseHeldPhysicalKeys();
+    }
     if (mounted) setState(() {});
   }
 
