@@ -241,6 +241,7 @@ class _SessionViewState extends State<SessionView>
                   controlMode: settings.controlMode,
                   sensitivity: settings.cursorSensitivity,
                   magnifierEnabled: settings.precisionMagnifierEnabled,
+                  showPrecisionDock: settings.precisionDockEnabled,
                   pinchZoomEnabled: settings.pinchZoomEnabled,
                   enableHaptics: settings.enableHaptics,
                   onUserInteraction: () {},
@@ -257,7 +258,10 @@ class _SessionViewState extends State<SessionView>
             // Clear the docked bottom rail (portrait) and precision mouse dock.
             bottomInset:
                 railBottomInset +
-                (settings.controlMode == ControlMode.precisionMouse ? 52 : 0),
+                (settings.controlMode == ControlMode.precisionMouse &&
+                        settings.precisionDockEnabled
+                    ? 52
+                    : 0),
             onTap: _cycleOsdLevel,
             child: RepaintBoundary(
               child: _OsdHost(

@@ -478,6 +478,12 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               s.copyWith(precisionMagnifierEnabled: v),
             ),
           ),
+          _ToggleRow(
+            label: '底部鼠标栏',
+            value: s.precisionDockEnabled,
+            onChanged: (v) =>
+                widget.onSettingsChanged(s.copyWith(precisionDockEnabled: v)),
+          ),
         ],
         _ToggleRow(
           label: '双指缩放',

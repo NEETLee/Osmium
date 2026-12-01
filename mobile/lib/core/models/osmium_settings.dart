@@ -55,6 +55,7 @@ class OsmiumSettings {
     this.controlMode = ControlMode.directTouch,
     this.cursorSensitivity = 1.15,
     this.precisionMagnifierEnabled = true,
+    this.precisionDockEnabled = true,
     this.pinchZoomEnabled = true,
     this.autoShowIme = false,
     this.enableHaptics = true,
@@ -79,6 +80,7 @@ class OsmiumSettings {
   final ControlMode controlMode;
   final double cursorSensitivity;
   final bool precisionMagnifierEnabled;
+  final bool precisionDockEnabled;
   final bool pinchZoomEnabled;
   final bool autoShowIme;
   final bool enableHaptics;
@@ -153,6 +155,7 @@ class OsmiumSettings {
     ControlMode? controlMode,
     double? cursorSensitivity,
     bool? precisionMagnifierEnabled,
+    bool? precisionDockEnabled,
     bool? pinchZoomEnabled,
     bool? autoShowIme,
     bool? enableHaptics,
@@ -178,6 +181,7 @@ class OsmiumSettings {
       cursorSensitivity: cursorSensitivity ?? this.cursorSensitivity,
       precisionMagnifierEnabled:
           precisionMagnifierEnabled ?? this.precisionMagnifierEnabled,
+      precisionDockEnabled: precisionDockEnabled ?? this.precisionDockEnabled,
       pinchZoomEnabled: pinchZoomEnabled ?? this.pinchZoomEnabled,
       autoShowIme: autoShowIme ?? this.autoShowIme,
       enableHaptics: enableHaptics ?? this.enableHaptics,
@@ -205,6 +209,7 @@ class OsmiumSettings {
     'controlMode': controlMode.index,
     'cursorSensitivity': cursorSensitivity,
     'precisionMagnifierEnabled': precisionMagnifierEnabled,
+    'precisionDockEnabled': precisionDockEnabled,
     'pinchZoomEnabled': pinchZoomEnabled,
     'autoShowIme': autoShowIme,
     'enableHaptics': enableHaptics,
@@ -242,6 +247,7 @@ class OsmiumSettings {
       cursorSensitivity:
           (json['cursorSensitivity'] as num?)?.toDouble() ?? 1.15,
       precisionMagnifierEnabled: json['precisionMagnifierEnabled'] != false,
+      precisionDockEnabled: json['precisionDockEnabled'] != false,
       pinchZoomEnabled: json['pinchZoomEnabled'] != false,
       autoShowIme: json['autoShowIme'] == true,
       enableHaptics: json['enableHaptics'] != false,

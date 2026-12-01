@@ -1525,6 +1525,17 @@ class _MeTabState extends ConsumerState<MeTab> {
                                 ),
                                 const OsmiumCardDivider(),
                                 MiuixSwitchPreference(
+                                  title: '精细鼠标底部栏',
+                                  startAction: const OsmiumPrefIcon(
+                                    Icons.mouse_outlined,
+                                  ),
+                                  value: s.precisionDockEnabled,
+                                  onChanged: (v) => _update(
+                                    s.copyWith(precisionDockEnabled: v),
+                                  ),
+                                ),
+                                const OsmiumCardDivider(),
+                                MiuixSwitchPreference(
                                   title: '双指缩放',
                                   startAction: const OsmiumPrefIcon(
                                     Icons.pinch_outlined,
