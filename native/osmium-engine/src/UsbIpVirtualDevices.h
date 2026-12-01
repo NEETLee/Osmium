@@ -23,6 +23,44 @@ namespace osmium
         int8_t hwheel = 0;
     };
 
+    struct VirtualGamepadReport
+    {
+        uint16_t buttonsMask = 0;
+        uint8_t leftTrigger = 0;
+        uint8_t rightTrigger = 0;
+        int16_t leftThumbX = 0;
+        int16_t leftThumbY = 0;
+        int16_t rightThumbX = 0;
+        int16_t rightThumbY = 0;
+    };
+
+    // Wire InputGamepadPayload follows SDL axis polarity (negative Y = up);
+    // Xbox 360 XUSB 20-byte interrupt-IN reports use XInput polarity (positive Y = up).
+    inline void PackXusbInputReport(const VirtualGamepadReport& rpt, uint8_t out[20])
+    {
+        auto negateAxis = [](int16_t v) -> int16_t
+        {
+            return v == INT16_MIN ? INT16_MAX : static_cast<int16_t>(-v);
+        };
+        auto putLe16 = [](uint8_t* dst, int16_t v)
+        {
+            const auto u = static_cast<uint16_t>(v);
+            dst[0] = static_cast<uint8_t>(u & 0xFFU);
+            dst[1] = static_cast<uint8_t>((u >> 8) & 0xFFU);
+        };
+        memset(out, 0, 20);
+        out[0] = 0x00;
+        out[1] = 0x14;
+        out[2] = static_cast<uint8_t>(rpt.buttonsMask & 0xFFU);
+        out[3] = static_cast<uint8_t>((rpt.buttonsMask >> 8) & 0xFFU);
+        out[4] = rpt.leftTrigger;
+        out[5] = rpt.rightTrigger;
+        putLe16(out + 6, rpt.leftThumbX);
+        putLe16(out + 8, negateAxis(rpt.leftThumbY));
+        putLe16(out + 10, rpt.rightThumbX);
+        putLe16(out + 12, negateAxis(rpt.rightThumbY));
+    }
+
     class UsbIpVirtualDevices
     {
     public:
@@ -56,10 +94,16 @@ namespace osmium
         bool IsHostPlaybackRoutedToVirtualSpeaker() const { return m_DefaultRenderSwitched.load(); }
         bool LastSpeakerRouteFailed() const { return m_LastSpeakerRouteFailed.load(); }
 
+        static constexpr size_t kMaxVirtualGamepads = 4;
+        bool SubmitGamepadState(uint8_t controllerIndex, bool connected, const VirtualGamepadReport& rpt);
+        void SetVirtualGamepadEnabled(uint8_t controllerIndex, bool enabled);
+        void ResetAllVirtualGamepads();
+
     private:
         struct PendingMouseSubmit;
         class VirtualDeviceBase;
         class HidMouseDevice;
+        class XusbGamepadDevice;
         class Uac1AudioBase;
         class UacMicDevice;
         class UacSpeakerDevice;
@@ -88,16 +132,23 @@ namespace osmium
         HidMouseDevice* m_MouseDev = nullptr;
         UacMicDevice* m_MicDev = nullptr;
         UacSpeakerDevice* m_SpeakerDev = nullptr;
+        XusbGamepadDevice* m_GamepadDevs[kMaxVirtualGamepads]{};
 
         int m_MousePort = 0;
         int m_MicPort = 0;
         int m_SpeakerPort = 0;
+        int m_GamepadPorts[kMaxVirtualGamepads]{};
 
         std::atomic<bool> m_MouseActive{false};
         std::atomic<bool> m_MouseHidReady{false};
         std::atomic<bool> m_MicActive{false};
         std::atomic<bool> m_SpeakerActive{false};
+        std::atomic<bool> m_GamepadActive[kMaxVirtualGamepads]{};
         std::atomic<uint8_t> m_MouseButtons{0};
+
+        std::mutex m_GamepadAttachMutex;
+        uint64_t m_GamepadRetryAfterMs[kMaxVirtualGamepads]{};
+        bool m_GamepadLoggedUnavailable = false;
 
         std::mutex m_AudioPolicyMutex;
         std::wstring m_OriginalDefaultRenderId;

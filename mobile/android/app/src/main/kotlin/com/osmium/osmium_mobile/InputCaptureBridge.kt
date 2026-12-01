@@ -156,9 +156,9 @@ class InputCaptureBridge : EventChannel.StreamHandler {
         }
 
         lastLx = normStick(event.getAxisValue(MotionEvent.AXIS_X))
-        lastLy = normStick(-event.getAxisValue(MotionEvent.AXIS_Y))
+        lastLy = normStick(event.getAxisValue(MotionEvent.AXIS_Y))
         lastRx = normStick(event.getAxisValue(MotionEvent.AXIS_Z))
-        lastRy = normStick(-event.getAxisValue(MotionEvent.AXIS_RZ))
+        lastRy = normStick(event.getAxisValue(MotionEvent.AXIS_RZ))
         lastLt = (event.getAxisValue(MotionEvent.AXIS_LTRIGGER).coerceIn(0f, 1f) * 255f).roundToInt()
         lastRt = (event.getAxisValue(MotionEvent.AXIS_RTRIGGER).coerceIn(0f, 1f) * 255f).roundToInt()
 

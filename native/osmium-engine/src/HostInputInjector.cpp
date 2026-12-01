@@ -253,9 +253,16 @@ namespace osmium
             pktType == proto::AppPacketType::InputMouseButton ||
             pktType == proto::AppPacketType::InputMouseWheel ||
             pktType == proto::AppPacketType::InputUnicodeText ||
-            pktType == proto::AppPacketType::InputTouch;
+            pktType == proto::AppPacketType::InputTouch ||
+            pktType == proto::AppPacketType::InputGamepad;
 
         if (!isInputPkt) return;
+
+        if (pktType == proto::AppPacketType::InputGamepad && len >= sizeof(proto::InputGamepadPayload))
+        {
+            HandleGamepad(*reinterpret_cast<const proto::InputGamepadPayload*>(data));
+            return;
+        }
 
         if (pktType == proto::AppPacketType::InputKey && len >= sizeof(proto::InputKeyPayload))
         {
@@ -478,6 +485,10 @@ namespace osmium
     void HostInputInjector::ReleaseAllInputs()
     {
         ReleaseHeldInput();
+        if (m_VirtualDevices)
+        {
+            m_VirtualDevices->ResetAllVirtualGamepads();
+        }
         {
             std::lock_guard<std::mutex> lock(m_RectMutex);
             if (m_Touch) m_Touch->ReleaseAll();
@@ -794,5 +805,19 @@ namespace osmium
             touch = m_Touch.get();
         }
         touch->Submit(data, len);
+    }
+
+    void HostInputInjector::HandleGamepad(const proto::InputGamepadPayload& pkt)
+    {
+        if (!m_VirtualDevices) return;
+        VirtualGamepadReport rpt{};
+        rpt.buttonsMask = pkt.buttonsMask;
+        rpt.leftTrigger = pkt.leftTrigger;
+        rpt.rightTrigger = pkt.rightTrigger;
+        rpt.leftThumbX = pkt.leftThumbX;
+        rpt.leftThumbY = pkt.leftThumbY;
+        rpt.rightThumbX = pkt.rightThumbX;
+        rpt.rightThumbY = pkt.rightThumbY;
+        m_VirtualDevices->SubmitGamepadState(pkt.controllerIndex, pkt.connected != 0, rpt);
     }
 }

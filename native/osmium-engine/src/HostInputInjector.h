@@ -65,6 +65,7 @@ namespace osmium
         void HandleMouseWheel(const proto::InputMouseWheelPayload& pkt);
         void HandleUnicodeText(const uint8_t* data, size_t len);
         void HandleTouch(const uint8_t* data, size_t len);
+        void HandleGamepad(const proto::InputGamepadPayload& pkt);
 
         RECT m_DisplayRect{0, 0, 1920, 1080};
         std::unique_ptr<HostTouchInjector> m_Touch;

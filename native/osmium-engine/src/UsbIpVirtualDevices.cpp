@@ -675,6 +675,289 @@ namespace osmium
         std::deque<VirtualMouseReport> m_Reports;
     };
 
+    // Standard Microsoft Xbox 360 Wired Controller (045e:028e, XUSB 0xFF/0x5D/0x01)
+    // matched natively by Windows' inbox xusb22.sys driver over Osmium's USB/IP bus.
+    class UsbIpVirtualDevices::XusbGamepadDevice final : public VirtualDeviceBase
+    {
+    public:
+        XusbGamepadDevice(const char* busId, uint32_t devNum, const char16_t* serial)
+            : m_BusId(busId), m_DevNum(devNum)
+        {
+            m_DeviceDesc = {
+                18, 0x01, 0x00, 0x02,
+                0xFF, 0xFF, 0xFF, 64,
+                0x5E, 0x04, 0x8E, 0x02,
+                0x14, 0x01, 1, 2, 3, 1
+            };
+
+            // 9 (config) + 9 (if0) + 17 (XUSB class desc) + 7 (EP1 IN) + 7 (EP1 OUT) = 49 bytes
+            m_ConfigDesc = {
+                9, 0x02, 49, 0, 1, 1, 0, 0xA0, 0xFA,
+                9, 0x04, 0, 0, 2, 0xFF, 0x5D, 0x01, 0,
+                17, 0x21, 0x00, 0x01, 0x01, 0x25, 0x81, 0x14, 0x00, 0x00, 0x00, 0x00, 0x13, 0x01, 0x08, 0x00, 0x00,
+                7, 0x05, 0x81, 0x03, 32, 0, 4,
+                7, 0x05, 0x01, 0x03, 32, 0, 8
+            };
+
+            m_Str0 = {4, 0x03, 0x09, 0x04};
+            m_Str1 = MakeUsbStringDesc(u"Microsoft");
+            m_Str2 = MakeUsbStringDesc(u"Controller (Osmium Virtual XBOX 360)");
+            m_Str3 = MakeUsbStringDesc(serial);
+        }
+
+        const char* BusId() const override { return m_BusId.c_str(); }
+        uint32_t DevNum() const override { return m_DevNum; }
+        uint32_t Speed() const override { return kUsbSpeedFull; }
+        uint16_t Vid() const override { return 0x045E; }
+        uint16_t Pid() const override { return 0x028E; }
+        uint8_t NumInterfaces() const override { return 1; }
+
+        UsbipInterfaceWire GetInterfaceSummary(uint8_t) const override
+        {
+            return {0xFF, 0x5D, 0x01, 0};
+        }
+
+        void EnqueueReport(const VirtualGamepadReport& rpt)
+        {
+            std::lock_guard<std::mutex> lock(m_QueueMutex);
+            // Coalesce backlog down to the latest state so sticks never lag behind.
+            if (m_Reports.size() >= 8) m_Reports.pop_front();
+            m_Reports.push_back(rpt);
+            m_QueueCv.notify_all();
+        }
+
+        void ServeConnection(SOCKET sock, std::atomic<bool>& serverStop) override
+        {
+            EnqueueReport(VirtualGamepadReport{});
+            std::mutex writeMutex;
+            std::atomic<bool> connStop{false};
+            std::mutex pendingMutex;
+            std::deque<UsbipHeaderWire> pendingIntIn;
+
+            auto sendReply = [&](const UsbipHeaderWire& req, int32_t status, const uint8_t* payload,
+                                 uint32_t payloadLen) -> bool
+            {
+                UsbipHeaderWire rep{};
+                rep.command = Swap32(kRetSubmit);
+                rep.seqnum = Swap32(req.seqnum);
+                rep.devid = Swap32(req.devid);
+                rep.direction = Swap32(req.direction);
+                rep.ep = Swap32(req.ep);
+                rep.ret_submit.status = Swap32(static_cast<uint32_t>(status));
+                rep.ret_submit.actual_length = Swap32(payloadLen);
+                rep.ret_submit.start_frame = Swap32(0);
+                rep.ret_submit.number_of_packets = Swap32(0xFFFFFFFFU);
+                rep.ret_submit.error_count = Swap32(0);
+
+                std::lock_guard<std::mutex> wl(writeMutex);
+                if (!SendExact(sock, &rep, sizeof(rep))) return false;
+                if (payloadLen > 0 && payload && !SendExact(sock, payload, payloadLen)) return false;
+                return true;
+            };
+
+            std::thread intWorker([&]()
+            {
+                while (!serverStop.load() && !connStop.load())
+                {
+                    VirtualGamepadReport rpt{};
+                    UsbipHeaderWire req{};
+                    bool haveBoth = false;
+                    {
+                        std::unique_lock<std::mutex> ql(m_QueueMutex);
+                        m_QueueCv.wait_for(ql, std::chrono::milliseconds(20), [&]()
+                        {
+                            std::lock_guard<std::mutex> pl(pendingMutex);
+                            return serverStop.load() || connStop.load() ||
+                                (!m_Reports.empty() && !pendingIntIn.empty());
+                        });
+                        if (serverStop.load() || connStop.load()) break;
+                        std::lock_guard<std::mutex> pl(pendingMutex);
+                        if (!m_Reports.empty() && !pendingIntIn.empty())
+                        {
+                            rpt = m_Reports.front();
+                            m_Reports.pop_front();
+                            req = pendingIntIn.front();
+                            pendingIntIn.pop_front();
+                            haveBoth = true;
+                        }
+                    }
+                    if (haveBoth)
+                    {
+                        uint8_t wireRpt[20]{};
+                        PackXusbInputReport(rpt, wireRpt);
+                        const uint32_t len = std::min<uint32_t>(
+                            sizeof(wireRpt),
+                            static_cast<uint32_t>(std::max(0, req.cmd_submit.transfer_buffer_length)));
+                        if (!sendReply(req, 0, wireRpt, len))
+                        {
+                            connStop.store(true);
+                            break;
+                        }
+                    }
+                }
+            });
+
+            while (!serverStop.load() && !connStop.load())
+            {
+                UsbipHeaderWire hdr{};
+                if (!RecvExact(sock, &hdr, sizeof(hdr))) break;
+
+                hdr.command = Swap32(hdr.command);
+                hdr.seqnum = Swap32(hdr.seqnum);
+                hdr.devid = Swap32(hdr.devid);
+                hdr.direction = Swap32(hdr.direction);
+                hdr.ep = Swap32(hdr.ep);
+
+                if (hdr.command == kCmdSubmit)
+                {
+                    hdr.cmd_submit.transfer_flags = Swap32(hdr.cmd_submit.transfer_flags);
+                    hdr.cmd_submit.transfer_buffer_length = static_cast<int32_t>(Swap32(
+                        static_cast<uint32_t>(hdr.cmd_submit.transfer_buffer_length)));
+                    hdr.cmd_submit.start_frame = static_cast<int32_t>(Swap32(
+                        static_cast<uint32_t>(hdr.cmd_submit.start_frame)));
+                    hdr.cmd_submit.number_of_packets = static_cast<int32_t>(Swap32(
+                        static_cast<uint32_t>(hdr.cmd_submit.number_of_packets)));
+                    hdr.cmd_submit.interval = static_cast<int32_t>(Swap32(
+                        static_cast<uint32_t>(hdr.cmd_submit.interval)));
+
+                    std::vector<uint8_t> outPayload;
+                    if (hdr.direction == kDirOut && hdr.cmd_submit.transfer_buffer_length > 0)
+                    {
+                        outPayload.resize(static_cast<size_t>(hdr.cmd_submit.transfer_buffer_length));
+                        if (!RecvExact(sock, outPayload.data(), outPayload.size())) break;
+                    }
+
+                    if (hdr.ep == 0)
+                    {
+                        const uint8_t reqType = hdr.cmd_submit.setup[0];
+                        const uint8_t req = hdr.cmd_submit.setup[1];
+                        const uint16_t wValue = static_cast<uint16_t>(
+                            hdr.cmd_submit.setup[2] | (hdr.cmd_submit.setup[3] << 8));
+                        const uint16_t wLength = static_cast<uint16_t>(
+                            hdr.cmd_submit.setup[6] | (hdr.cmd_submit.setup[7] << 8));
+
+                        std::vector<uint8_t> resp;
+                        int32_t status = 0;
+
+                        if ((reqType & 0x60) == 0x00 && req == 0x06)
+                        {
+                            const uint8_t descType = static_cast<uint8_t>(wValue >> 8);
+                            const uint8_t descIdx = static_cast<uint8_t>(wValue & 0xFF);
+                            if (descType == 0x01) resp = m_DeviceDesc;
+                            else if (descType == 0x02) resp = m_ConfigDesc;
+                            else if (descType == 0x03)
+                            {
+                                if (descIdx == 0) resp = m_Str0;
+                                else if (descIdx == 1) resp = m_Str1;
+                                else if (descIdx == 2) resp = m_Str2;
+                                else if (descIdx == 3) resp = m_Str3;
+                                else status = -32;
+                            }
+                            else
+                            {
+                                status = -32;
+                            }
+                        }
+                        else if (reqType == 0x80 && req == 0x08)
+                        {
+                            resp = {1};
+                        }
+                        else if (reqType == 0x80 && req == 0x00)
+                        {
+                            resp = {0, 0};
+                        }
+                        else if (reqType == 0x81 && req == 0x0A)
+                        {
+                            resp = {0};
+                        }
+                        else if (reqType == 0xC1 && req == 0x01)
+                        {
+                            // XUSB input / output capabilities query from xusb22.sys
+                            if (wValue == 0x0100)
+                            {
+                                resp = {
+                                    0x00, 0x14, 0xFF, 0xF7, 0xFF, 0xFF, 0xC0, 0xFF, 0xC0, 0xFF,
+                                    0xC0, 0xFF, 0xC0, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+                                };
+                            }
+                            else
+                            {
+                                resp = {0x00, 0x08, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00};
+                            }
+                        }
+
+                        if (resp.size() > wLength) resp.resize(wLength);
+                        if (hdr.direction == kDirOut)
+                        {
+                            sendReply(hdr, status, nullptr, static_cast<uint32_t>(outPayload.size()));
+                        }
+                        else
+                        {
+                            sendReply(hdr, status, resp.empty() ? nullptr : resp.data(),
+                                      static_cast<uint32_t>(resp.size()));
+                        }
+                    }
+                    else if (hdr.ep == 1 && hdr.direction == kDirIn)
+                    {
+                        {
+                            std::lock_guard<std::mutex> pl(pendingMutex);
+                            pendingIntIn.push_back(hdr);
+                        }
+                        m_QueueCv.notify_all();
+                    }
+                    else if (hdr.ep == 1 && hdr.direction == kDirOut)
+                    {
+                        // Acknowledge LED / rumble packets from xusb22.sys.
+                        sendReply(hdr, 0, nullptr, static_cast<uint32_t>(outPayload.size()));
+                    }
+                    else
+                    {
+                        sendReply(hdr, -32, nullptr, 0);
+                    }
+                }
+                else if (hdr.command == kCmdUnlink)
+                {
+                    uint32_t targetSeq = Swap32(hdr.cmd_unlink.unlink_seqnum);
+                    bool found = false;
+                    {
+                        std::lock_guard<std::mutex> pl(pendingMutex);
+                        for (auto it = pendingIntIn.begin(); it != pendingIntIn.end(); ++it)
+                        {
+                            if (it->seqnum == targetSeq)
+                            {
+                                pendingIntIn.erase(it);
+                                found = true;
+                                break;
+                            }
+                        }
+                    }
+                    UsbipHeaderWire rep{};
+                    rep.command = Swap32(kRetUnlink);
+                    rep.seqnum = Swap32(hdr.seqnum);
+                    rep.ret_unlink.status = Swap32(static_cast<uint32_t>(found ? -104 : 0));
+                    std::lock_guard<std::mutex> wl(writeMutex);
+                    if (!SendExact(sock, &rep, sizeof(rep))) break;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            connStop.store(true);
+            m_QueueCv.notify_all();
+            if (intWorker.joinable()) intWorker.join();
+        }
+
+    private:
+        std::string m_BusId;
+        uint32_t m_DevNum = 4;
+        std::vector<uint8_t> m_DeviceDesc, m_ConfigDesc, m_Str0, m_Str1, m_Str2, m_Str3;
+        std::mutex m_QueueMutex;
+        std::condition_variable m_QueueCv;
+        std::deque<VirtualGamepadReport> m_Reports;
+    };
+
     class UsbIpVirtualDevices::Uac1AudioBase : public UsbIpVirtualDevices::VirtualDeviceBase
     {
     public:
@@ -1111,6 +1394,18 @@ namespace osmium
             if (!m_MouseDev) m_MouseDev = new HidMouseDevice();
             if (!m_MicDev) m_MicDev = new UacMicDevice();
             if (!m_SpeakerDev) m_SpeakerDev = new UacSpeakerDevice();
+            static constexpr const char* kGamepadBusIds[kMaxVirtualGamepads] = {"1-4", "1-5", "1-6", "1-7"};
+            static constexpr const char16_t* kGamepadSerials[kMaxVirtualGamepads] = {
+                u"OSMXBOX001", u"OSMXBOX002", u"OSMXBOX003", u"OSMXBOX004"
+            };
+            for (size_t i = 0; i < kMaxVirtualGamepads; ++i)
+            {
+                if (!m_GamepadDevs[i])
+                {
+                    m_GamepadDevs[i] = new XusbGamepadDevice(kGamepadBusIds[i], static_cast<uint32_t>(4 + i),
+                                                             kGamepadSerials[i]);
+                }
+            }
         }
 
         m_ListenSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -1143,6 +1438,10 @@ namespace osmium
         SetVirtualMouseEnabled(false);
         SetVirtualMicEnabled(false);
         SetVirtualSpeakerEnabled(false);
+        for (size_t i = 0; i < kMaxVirtualGamepads; ++i)
+        {
+            SetVirtualGamepadEnabled(static_cast<uint8_t>(i), false);
+        }
         RestoreDefaultPlaybackDevice();
         DetachAllOsmiumPorts();
 
@@ -1170,6 +1469,11 @@ namespace osmium
         m_MicDev = nullptr;
         delete m_SpeakerDev;
         m_SpeakerDev = nullptr;
+        for (size_t i = 0; i < kMaxVirtualGamepads; ++i)
+        {
+            delete m_GamepadDevs[i];
+            m_GamepadDevs[i] = nullptr;
+        }
     }
 
     void UsbIpVirtualDevices::AcceptLoop()
@@ -1207,9 +1511,11 @@ namespace osmium
                 if (!RecvExact(clientSock, &reserved, 4)) break;
 
                 std::lock_guard<std::mutex> dl(m_DeviceMutex);
-                VirtualDeviceBase* devs[] = {m_MouseDev, m_MicDev, m_SpeakerDev};
                 std::vector<VirtualDeviceBase*> active;
-                for (auto* d : devs) if (d) active.push_back(d);
+                if (m_MouseDev) active.push_back(m_MouseDev);
+                if (m_MicDev) active.push_back(m_MicDev);
+                if (m_SpeakerDev) active.push_back(m_SpeakerDev);
+                for (auto* gp : m_GamepadDevs) if (gp) active.push_back(gp);
 
                 UsbipOpCommon rep{Swap16(kUsbipVersion), Swap16(kOpRepDevlist), Swap32(0)};
                 uint32_t ndev = Swap32(static_cast<uint32_t>(active.size()));
@@ -1239,6 +1545,17 @@ namespace osmium
                     if (m_MouseDev && strcmp(busId, m_MouseDev->BusId()) == 0) chosen = m_MouseDev;
                     else if (m_MicDev && strcmp(busId, m_MicDev->BusId()) == 0) chosen = m_MicDev;
                     else if (m_SpeakerDev && strcmp(busId, m_SpeakerDev->BusId()) == 0) chosen = m_SpeakerDev;
+                    else
+                    {
+                        for (auto* gp : m_GamepadDevs)
+                        {
+                            if (gp && strcmp(busId, gp->BusId()) == 0)
+                            {
+                                chosen = gp;
+                                break;
+                            }
+                        }
+                    }
                 }
 
                 if (!chosen)
@@ -1315,6 +1632,7 @@ namespace osmium
         DetachPort(m_MousePort);
         DetachPort(m_MicPort);
         DetachPort(m_SpeakerPort);
+        for (int& port : m_GamepadPorts) DetachPort(port);
     }
 
     bool UsbIpVirtualDevices::SetVirtualMouseEnabled(bool enabled)
@@ -1569,5 +1887,86 @@ namespace osmium
     {
         if (!m_SpeakerActive.load() || !m_SpeakerDev) return 0;
         return m_SpeakerDev->PopPcm(outSamples, maxFrames);
+    }
+
+    void UsbIpVirtualDevices::SetVirtualGamepadEnabled(uint8_t controllerIndex, bool enabled)
+    {
+        if (controllerIndex >= kMaxVirtualGamepads) return;
+        std::lock_guard<std::mutex> lock(m_GamepadAttachMutex);
+        if (!enabled)
+        {
+            if (m_GamepadActive[controllerIndex].exchange(false))
+            {
+                if (m_GamepadDevs[controllerIndex])
+                {
+                    m_GamepadDevs[controllerIndex]->EnqueueReport(VirtualGamepadReport{});
+                    Sleep(10);
+                }
+                DetachPort(m_GamepadPorts[controllerIndex]);
+            }
+            return;
+        }
+        if (m_GamepadActive[controllerIndex].load()) return;
+
+        const uint64_t nowMs = GetTickCount64();
+        if (nowMs < m_GamepadRetryAfterMs[controllerIndex]) return;
+
+        static constexpr const char* kGamepadBusIds[kMaxVirtualGamepads] = {"1-4", "1-5", "1-6", "1-7"};
+        if (!IsDriverAvailable())
+        {
+            m_GamepadRetryAfterMs[controllerIndex] = nowMs + 5000ULL;
+            if (!m_GamepadLoggedUnavailable)
+            {
+                m_GamepadLoggedUnavailable = true;
+                OSM_LOG_WARN("Virtual gamepad unavailable: USB/IP driver is not installed");
+            }
+            return;
+        }
+
+        int port = 0;
+        if (!AttachBusId(kGamepadBusIds[controllerIndex], true, port))
+        {
+            m_GamepadRetryAfterMs[controllerIndex] = nowMs + 5000ULL;
+            OSM_LOG_WARN("Failed to attach virtual Xbox 360 gamepad slot %u (%s)",
+                         static_cast<unsigned>(controllerIndex), kGamepadBusIds[controllerIndex]);
+            return;
+        }
+        m_GamepadPorts[controllerIndex] = port;
+        m_GamepadActive[controllerIndex].store(true);
+        m_GamepadRetryAfterMs[controllerIndex] = 0;
+        OSM_LOG_INFO("Attached virtual Xbox 360 gamepad slot %u on USB/IP port %d",
+                     static_cast<unsigned>(controllerIndex), port);
+    }
+
+    bool UsbIpVirtualDevices::SubmitGamepadState(uint8_t controllerIndex, bool connected,
+                                                 const VirtualGamepadReport& rpt)
+    {
+        if (controllerIndex >= kMaxVirtualGamepads) return false;
+        if (!connected)
+        {
+            if (m_GamepadActive[controllerIndex].load())
+            {
+                SetVirtualGamepadEnabled(controllerIndex, false);
+            }
+            return true;
+        }
+        if (!m_GamepadActive[controllerIndex].load())
+        {
+            SetVirtualGamepadEnabled(controllerIndex, true);
+        }
+        if (!m_GamepadActive[controllerIndex].load() || !m_GamepadDevs[controllerIndex]) return false;
+        m_GamepadDevs[controllerIndex]->EnqueueReport(rpt);
+        return true;
+    }
+
+    void UsbIpVirtualDevices::ResetAllVirtualGamepads()
+    {
+        for (size_t i = 0; i < kMaxVirtualGamepads; ++i)
+        {
+            if (m_GamepadActive[i].load() && m_GamepadDevs[i])
+            {
+                m_GamepadDevs[i]->EnqueueReport(VirtualGamepadReport{});
+            }
+        }
     }
 }
