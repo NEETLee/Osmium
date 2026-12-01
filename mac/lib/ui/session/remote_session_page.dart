@@ -225,6 +225,31 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     _session.sendMouseWheel(dx: dx, dy: dy);
   }
 
+  MouseCursor _remoteMouseCursor() {
+    if (_session.pointerCaptureActive) return SystemMouseCursors.none;
+    if (_session.viewOnly ||
+        !_session.settings.absoluteMouse ||
+        _session.hostStatus.screenLocked) {
+      return MouseCursor.defer;
+    }
+    return switch (_session.remoteCursorShape) {
+      0 => SystemMouseCursors.none,
+      32513 => SystemMouseCursors.text,
+      32514 => SystemMouseCursors.wait,
+      32515 => SystemMouseCursors.precise,
+      32642 => SystemMouseCursors.resizeUpLeftDownRight,
+      32643 => SystemMouseCursors.resizeUpRightDownLeft,
+      32644 => SystemMouseCursors.resizeLeftRight,
+      32645 => SystemMouseCursors.resizeUpDown,
+      32646 => SystemMouseCursors.move,
+      32648 => SystemMouseCursors.forbidden,
+      32649 => SystemMouseCursors.click,
+      32650 => SystemMouseCursors.progress,
+      32651 => SystemMouseCursors.help,
+      _ => SystemMouseCursors.basic,
+    };
+  }
+
   Widget _video(BuildContext context) {
     if (!_session.hasReceivedFirstFrame || _session.textureId == null) {
       return const SizedBox.shrink();
@@ -248,25 +273,28 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               onFocusChange: (focused) {
                 if (!focused) _releaseInput();
               },
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerHover: (e) => _move(e, size),
-                onPointerMove: (e) {
-                  _move(e, size);
-                  _updateButtons(e.buttons);
-                },
-                onPointerDown: (e) {
-                  _focus.requestFocus();
-                  _move(e, size);
-                  _updateButtons(e.buttons);
-                },
-                onPointerUp: (e) => _updateButtons(e.buttons),
-                onPointerCancel: (_) => _releaseInput(),
-                onPointerSignal: (e) {
-                  if (e is PointerScrollEvent) _scroll(e.scrollDelta);
-                },
-                child: RepaintBoundary(
-                  child: Texture(textureId: _session.textureId!),
+              child: MouseRegion(
+                cursor: _remoteMouseCursor(),
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerHover: (e) => _move(e, size),
+                  onPointerMove: (e) {
+                    _move(e, size);
+                    _updateButtons(e.buttons);
+                  },
+                  onPointerDown: (e) {
+                    _focus.requestFocus();
+                    _move(e, size);
+                    _updateButtons(e.buttons);
+                  },
+                  onPointerUp: (e) => _updateButtons(e.buttons),
+                  onPointerCancel: (_) => _releaseInput(),
+                  onPointerSignal: (e) {
+                    if (e is PointerScrollEvent) _scroll(e.scrollDelta);
+                  },
+                  child: RepaintBoundary(
+                    child: Texture(textureId: _session.textureId!),
+                  ),
                 ),
               ),
             );
@@ -380,6 +408,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             '${s.desiredFps == fps ? '✓ ' : ''}$fps FPS',
             () => _settings(s.copyWith(desiredFps: fps)),
           ),
+        _item(
+          '${s.enableHdr ? '✓ ' : ''}HDR${status.hdr ? ' (生效中)' : ''}',
+          () => _settings(s.copyWith(enableHdr: !s.enableHdr)),
+        ),
         _item('鼠标与操控', null),
         _item(
           _session.viewOnly ? '启用输入' : '仅查看',
@@ -640,7 +672,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             [
               '${stats.fps} FPS  ·  ${stats.rttMs} ms',
               if (level.index >= OsdLevel.standard.index)
-                '${stats.codecLabel}  ·  ${(stats.bitrateKbps / 1000).toStringAsFixed(1)} Mbps',
+                '${stats.codecLabel}${stats.isHdr ? ' HDR' : ''}  ·  ${(stats.bitrateKbps / 1000).toStringAsFixed(1)} Mbps',
               if (level == OsdLevel.detailed)
                 '丢包 ${stats.packetLossPercent.toStringAsFixed(1)}%  ·  解码 ${stats.decodeTimeMs.toStringAsFixed(1)} ms',
             ].join('  ·  '),

@@ -56,6 +56,7 @@ class SessionSignals {
   final ValueNotifier<HostTextFocus> textFocus = ValueNotifier(
     HostTextFocus.none,
   );
+  final ValueNotifier<int> cursorShape = ValueNotifier(32512);
   final ValueNotifier<SessionVideoInfo> video = ValueNotifier(
     const SessionVideoInfo(),
   );
@@ -109,6 +110,11 @@ class SessionSignals {
     final nextFocus = _controller.textFocus;
     if (textFocus.value != nextFocus) textFocus.value = nextFocus;
 
+    final nextCursor = _controller.pointerCaptureActive
+        ? 0
+        : _controller.remoteCursorShape;
+    if (cursorShape.value != nextCursor) cursorShape.value = nextCursor;
+
     final nextVideo = SessionVideoInfo(
       textureId: _controller.textureId,
       size: Size(
@@ -160,6 +166,7 @@ class SessionSignals {
     transfer.dispose();
     hostStatus.dispose();
     textFocus.dispose();
+    cursorShape.dispose();
     video.dispose();
     revision.dispose();
   }

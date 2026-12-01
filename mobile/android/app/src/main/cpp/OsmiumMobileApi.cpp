@@ -455,6 +455,12 @@ namespace
                         plain.data() + sizeof(osmium::proto::AppPacketHeader),
                         sizeof(osmium::proto::HostTextFocusPayload) - sizeof(osmium::proto::AppPacketHeader));
                 }
+                else if (type == osmium::proto::AppPacketType::HostCursorShape &&
+                         plain.size() >= sizeof(osmium::proto::HostCursorShapePayload))
+                {
+                    const auto* cs = reinterpret_cast<const osmium::proto::HostCursorShapePayload*>(plain.data());
+                    ctx->PushEvent(8, static_cast<int32_t>(cs->shapeId), nullptr, 0);
+                }
                 else if (type == osmium::proto::AppPacketType::Pong &&
                          plain.size() >= sizeof(osmium::proto::PingPongPayload))
                 {
@@ -470,6 +476,38 @@ namespace
                             ctx->audio.RecordClockOffset(
                                 midClientUs - static_cast<int64_t>(pong->hostTimeUs),
                                 static_cast<uint32_t>(std::min<uint64_t>(rttUs, UINT32_MAX)));
+                        }
+                    }
+                }
+                else if (type == osmium::proto::AppPacketType::AudioFrame &&
+                         plain.size() >= sizeof(osmium::proto::AudioFrameHeader))
+                {
+                    if (ctx->config.enableAudio != 0)
+                    {
+                        const auto* hdr = reinterpret_cast<const osmium::proto::AudioFrameHeader*>(plain.data());
+                        const size_t primaryEnd = sizeof(osmium::proto::AudioFrameHeader) + hdr->payloadBytes;
+                        if (plain.size() >= primaryEnd)
+                        {
+                            const uint8_t* redPtr = nullptr;
+                            uint16_t redLen = 0;
+                            if ((hdr->hdr.flags & osmium::proto::kAudioFlagHasPrevRedundant) != 0 &&
+                                hdr->redundantBytes > 0 &&
+                                plain.size() >= primaryEnd + hdr->redundantBytes)
+                            {
+                                redPtr = plain.data() + primaryEnd;
+                                redLen = hdr->redundantBytes;
+                            }
+                            ctx->audio.PushOpusFrame(
+                                plain.data() + sizeof(osmium::proto::AudioFrameHeader),
+                                hdr->payloadBytes,
+                                hdr->sampleRate,
+                                hdr->channels,
+                                hdr->sampleCount,
+                                hdr->sequence,
+                                hdr->captureTimeUs,
+                                hdr->hdr.flags,
+                                redPtr,
+                                redLen);
                         }
                     }
                 }
@@ -1473,7 +1511,8 @@ extern "C"
                 {
                     if (ctx->stopFlag.load(std::memory_order_acquire)) return;
                     MobileTransport* audioTx = ctx->audioTransport.load(std::memory_order_acquire);
-                    if (!audioTx || !audioTx->IsConnected()) return;
+                    MobileTransport* tx = (audioTx && audioTx->IsConnected()) ? audioTx : ctx->transport;
+                    if (!tx || !tx->IsConnected()) return;
                     std::vector<uint8_t> buf(sizeof(osmium::proto::AudioFrameHeader) + payloadBytes);
                     auto* hdr = reinterpret_cast<osmium::proto::AudioFrameHeader*>(buf.data());
                     std::memset(hdr, 0, sizeof(*hdr));
@@ -1484,7 +1523,7 @@ extern "C"
                     hdr->sampleCount = sampleCount;
                     hdr->payloadBytes = payloadBytes;
                     std::memcpy(buf.data() + sizeof(osmium::proto::AudioFrameHeader), opusData, payloadBytes);
-                    audioTx->SendEncrypted(
+                    tx->SendEncrypted(
                         osmium::proto::AppPacketType::ClientMicAudioFrame, buf.data(), buf.size());
                 });
         }

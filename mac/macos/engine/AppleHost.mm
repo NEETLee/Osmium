@@ -34,6 +34,61 @@ bool ScreenIsLocked() {
     CFRelease(session);
     return locked;
 }
+
+bool DisplaySupportsHdrOnMain(CGDirectDisplayID target) {
+    for (NSScreen* screen in NSScreen.screens) {
+        NSNumber* num = screen.deviceDescription[@"NSScreenNumber"];
+        if (num && static_cast<CGDirectDisplayID>(num.unsignedIntValue) == target) {
+            return screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1.0;
+        }
+    }
+    return false;
+}
+
+uint16_t QueryMacStandardCursorIdOnMain() {
+    struct Entry {
+        NSCursor* cursor;
+        NSPoint hotSpot;
+        NSData* tiff;
+        uint16_t winId;
+    };
+    static const std::vector<Entry> table = [] {
+        std::vector<Entry> items;
+        auto add = [&items](NSCursor* c, uint16_t id) {
+            if (!c) return;
+            NSData* tiff = c.image.TIFFRepresentation;
+            if (tiff) items.push_back({c, c.hotSpot, tiff, id});
+        };
+        add([NSCursor arrowCursor], 32512);
+        add([NSCursor IBeamCursor], 32513);
+        add([NSCursor IBeamCursorForVerticalLayout], 32513);
+        add([NSCursor crosshairCursor], 32515);
+        add([NSCursor pointingHandCursor], 32649);
+        add([NSCursor resizeLeftRightCursor], 32644);
+        add([NSCursor resizeLeftCursor], 32644);
+        add([NSCursor resizeRightCursor], 32644);
+        add([NSCursor resizeUpDownCursor], 32645);
+        add([NSCursor resizeUpCursor], 32645);
+        add([NSCursor resizeDownCursor], 32645);
+        add([NSCursor operationNotAllowedCursor], 32648);
+        add([NSCursor openHandCursor], 32646);
+        add([NSCursor closedHandCursor], 32646);
+        return items;
+    }();
+    NSCursor* cur = [NSCursor currentSystemCursor];
+    if (!cur) return 32512;
+    for (const auto& e : table) {
+        if (cur == e.cursor) return e.winId;
+    }
+    const NSPoint hs = cur.hotSpot;
+    NSData* tiff = nil;
+    for (const auto& e : table) {
+        if (std::abs(hs.x - e.hotSpot.x) > 0.5 || std::abs(hs.y - e.hotSpot.y) > 0.5) continue;
+        if (!tiff) tiff = cur.image.TIFFRepresentation;
+        if (tiff && [tiff isEqualToData:e.tiff]) return e.winId;
+    }
+    return 32512;
+}
 }
 
 @interface OsmiumPrivacyScreen : NSObject
@@ -324,6 +379,13 @@ struct Host {
     uint64_t lastFocusCheck = 0;
     std::atomic<bool> screenLocked{ScreenIsLocked()};
     uint64_t lastLockCheck = 0;
+    struct CursorShapeState {
+        std::atomic<uint16_t> shapeId{32512};
+        std::atomic<bool> inFlight{false};
+    };
+    const std::shared_ptr<CursorShapeState> cursorShape = std::make_shared<CursorShapeState>();
+    uint64_t lastCursorCheck = 0;
+    uint16_t lastSentCursorShape = 0xFFFF;
     uint16_t focusSerial = 0;
     AXUIElementRef focusedText = nullptr;
     const bool allowCursor;
@@ -334,6 +396,9 @@ struct Host {
     OsmiumPrivacyScreen* privacyScreen = nil;
     const std::shared_ptr<std::atomic<bool>> stopFromPrivacy = std::make_shared<std::atomic<bool>>(false);
     bool showCursor;
+    bool hostHdrEnabled = false;
+    bool hdrActive = false;
+    bool hdrFallback = false;
     proto::AuthRequestPayload profile;
     std::array<int, 256> keys;
     std::mutex gamepadMutex;
@@ -406,7 +471,8 @@ struct Host {
     void SendStatus();
     bool CanMuteSpeaker() const {
         auto* audio = audioTransport.load();
-        return !viewOnly && captureAudio && audio && audio->IsConnected();
+        const bool audioReady = (audio && audio->IsConnected()) || transport.IsConnected();
+        return !viewOnly && captureAudio && audioReady;
     }
     void SendTextFocus();
     void Gamepad(const proto::InputGamepadPayload& input);
@@ -543,6 +609,10 @@ void Host::RunCapture() {
             if (screen.displayID == display) { selected = screen; break; }
         activeDisplay = static_cast<int>(std::find(displays.begin(), displays.end(), display) - displays.begin());
         bounds = CGDisplayBounds(display);
+        __block bool displayHdr = false;
+        const auto targetDisplay = display;
+        dispatch_sync(dispatch_get_main_queue(), ^{ displayHdr = DisplaySupportsHdrOnMain(targetDisplay); });
+        hostHdrEnabled = displayHdr;
         SCContentFilter* filter = nil;
         if (selected && privacyRequested) {
             const auto pid = NSProcessInfo.processInfo.processIdentifier;
@@ -572,7 +642,17 @@ void Host::RunCapture() {
         auto* config = [SCStreamConfiguration new];
         config.width = width;
         config.height = height;
-        config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+        if (hdrActive) {
+            config.pixelFormat = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
+            config.colorSpaceName = kCGColorSpaceITUR_2100_PQ;
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
+            if (@available(macOS 15.0, *)) {
+                config.captureDynamicRange = SCCaptureDynamicRangeHDRLocalDisplay;
+            }
+#endif
+        } else {
+            config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+        }
         config.minimumFrameInterval = CMTimeMake(1, fps);
         config.queueDepth = 3;
         config.showsCursor = showCursor;
@@ -630,6 +710,23 @@ void Host::RunCapture() {
                         lastFocusCheck = now;
                         SendTextFocus();
                     }
+                    if (now - lastCursorCheck >= 50) {
+                        lastCursorCheck = now;
+                        if (!cursorShape->inFlight.exchange(true)) {
+                            const auto state = cursorShape;
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                state->shapeId.store(QueryMacStandardCursorIdOnMain());
+                                state->inFlight.store(false);
+                            });
+                        }
+                        const uint16_t shapeId = cursorShape->shapeId.load();
+                        if (shapeId != lastSentCursorShape) {
+                            lastSentCursorShape = shapeId;
+                            proto::HostCursorShapePayload cs{};
+                            cs.shapeId = shapeId;
+                            transport.SendEncrypted(Type::HostCursorShape, &cs, sizeof(cs));
+                        }
+                    }
                     if (now - lastLockCheck >= 500) {
                         lastLockCheck = now;
                         const bool locked = ScreenIsLocked();
@@ -646,7 +743,13 @@ void Host::RunCapture() {
                 }
             }
         } else if (!Stopping()) {
-            status.store(-2);
+            if (hdrActive && !hdrFallback) {
+                hdrFallback = true;
+                hdrActive = false;
+                reconfigure = true;
+            } else {
+                status.store(-2);
+            }
         }
         @synchronized (output) { output.host = nullptr; }
         [stream stopCaptureWithCompletionHandler:nil];
@@ -700,18 +803,28 @@ bool Host::SetupEncoder() {
                 if (result == noErr && sample) static_cast<Host*>(ctx)->SendFrame(sample);
             }, this, &encoder) == noErr;
     };
+    const bool wantHdr = profile.enableHdr != 0 && hostHdrEnabled && !hdrFallback;
     const auto preferred = profile.codecPreference > 0 ? profile.codecPreference : config.codec;
-    codec = preferred == static_cast<int>(proto::VideoCodecId::HEVC) ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264;
+    codec = (wantHdr || preferred == static_cast<int>(proto::VideoCodecId::HEVC))
+        ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264;
     if (!create()) {
         if (codec == kCMVideoCodecType_H264) return false;
         codec = kCMVideoCodecType_H264;
         if (!create()) return false;
     }
+    hdrActive = false;
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ExpectedFrameRate, (__bridge CFNumberRef)@(fps));
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(bitrate * 1000));
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, (__bridge CFNumberRef)@2);
+    if (wantHdr && codec == kCMVideoCodecType_HEVC &&
+        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_HEVC_Main10_AutoLevel) == noErr) {
+        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_2020);
+        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ);
+        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_2020);
+        hdrActive = true;
+    }
     return VTCompressionSessionPrepareToEncodeFrames(encoder) == noErr;
 }
 
@@ -732,8 +845,9 @@ void Host::OnSample(CMSampleBufferRef sample) {
 }
 
 void Host::OnAudioSample(CMSampleBufferRef sample) {
-    auto* channel = audioTransport.load();
-    if (!channel || Stopping() || audioMuted.load() || !CMSampleBufferIsValid(sample)) {
+    auto* audio = audioTransport.load();
+    auto* channel = (audio && audio->IsConnected()) ? audio : &transport;
+    if (!channel->IsConnected() || Stopping() || audioMuted.load() || !CMSampleBufferIsValid(sample)) {
         audioUsed = 0;
         return;
     }
@@ -883,6 +997,7 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     hdr->isKeyFrame = keyframe;
     hdr->width = static_cast<uint16_t>(width);
     hdr->height = static_cast<uint16_t>(height);
+    hdr->colorFlags = hdrActive ? proto::kVideoFlagHdr : 0;
     hdr->captureTimeUs = MobileTransport::NowMicros();
     for (size_t i = 0; i < chunks && !Stopping(); ++i) {
         hdr->chunkIndex = static_cast<uint16_t>(i);
@@ -917,7 +1032,8 @@ void Host::SendStatus() {
         @"platform": @"macos", @"inputAllowed": @(!viewOnly), @"activeDisplayIndex": @(activeDisplay), @"nativeWidth": @(nativeW), @"nativeHeight": @(nativeH),
         @"streamWidth": @(width), @"streamHeight": @(height), @"fps": @(fps),
         @"bitrateKbps": @(bitrate), @"displays": screens,
-        @"micPlayback": @(!viewOnly && audioTransport.load() != nullptr),
+        @"hostHdrEnabled": @(hostHdrEnabled), @"hdr": @(hdrActive),
+        @"micPlayback": @(!viewOnly && ((audioTransport.load() != nullptr) || transport.IsConnected())),
         @"speakerMuteSupported": @(speakerMute.supported()), @"virtualSpeakerActive": @(speakerMute.active()),
         @"allowPrivacyScreen": @(allowPrivacyScreen), @"privacyScreenActive": @(privacyScreen != nil),
         @"screenLocked": @(screenLocked.load()),
@@ -1020,6 +1136,10 @@ void Host::Process(const std::vector<uint8_t>& packet) {
     const auto* hdr = reinterpret_cast<const proto::AppPacketHeader*>(data);
     const auto type = static_cast<Type>(hdr->type);
     const size_t len = packet.size();
+    if (type == Type::AudioPing || type == Type::AudioControl || type == Type::ClientMicAudioFrame) {
+        ProcessAudio(transport, packet);
+        return;
+    }
     if (type == Type::AuthRequest && len == sizeof(proto::AuthRequestPayload)) {
         auto* retry = reinterpret_cast<const proto::AuthRequestPayload*>(data);
         if (SameTag(retry->authTag, profile.authTag)) ReplyAuth(transport, true);
@@ -1034,6 +1154,7 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         if (index >= 0 && static_cast<size_t>(index) < displays.size() && index != activeDisplay) {
             for (size_t i = 0; i < buttons.size(); ++i) if (buttons[i]) Button(i, false, Cursor());
             display = displays[index];
+            hdrFallback = false;
             reconfigure = true;
         }
     } else if (type == Type::ControlVideoParams && len == sizeof(proto::ControlVideoParamsPayload)) {
@@ -1042,12 +1163,16 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         const auto h = params->targetHeight >= 0 ? params->targetHeight : profile.desiredHeight;
         const auto f = params->fps > 0 ? params->fps : profile.desiredFps;
         const auto b = params->bitrateKbps > 0 ? params->bitrateKbps : profile.desiredBitrateKbps;
+        const auto hdrReq = params->enableHdr != 0 ? 1 : 0;
+        const bool hdrChanged = hdrReq != (profile.enableHdr != 0 ? 1 : 0);
+        if (hdrChanged) hdrFallback = false;
         reconfigure = w != profile.desiredWidth || h != profile.desiredHeight ||
-            f != profile.desiredFps || b != profile.desiredBitrateKbps;
+            f != profile.desiredFps || b != profile.desiredBitrateKbps || hdrChanged;
         profile.desiredWidth = w;
         profile.desiredHeight = h;
         profile.desiredFps = f;
         profile.desiredBitrateKbps = b;
+        profile.enableHdr = hdrReq;
     } else if (type == Type::ControlTextFocus && !viewOnly && len == sizeof(proto::ControlTextFocusPayload)) {
         trackTextFocus = reinterpret_cast<const proto::ControlTextFocusPayload*>(data)->enabled != 0;
         lastFocusCheck = 0;
@@ -1056,6 +1181,7 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         const bool visible = allowCursor && !reinterpret_cast<const proto::ControlMouseModePayload*>(data)->hideHostCursor;
         reconfigure = visible != showCursor;
         showCursor = visible;
+        lastSentCursorShape = 0xFFFF;
     } else if (type == Type::AuxData && !viewOnly && len > sizeof(*hdr) && len <= sizeof(*hdr) + auxCapacity) {
         std::lock_guard lock(auxMutex);
         if (auxPackets.size() < 256) auxPackets.emplace_back(packet.begin() + sizeof(*hdr), packet.end());

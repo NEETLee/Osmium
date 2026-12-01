@@ -248,6 +248,9 @@ class RemoteSessionController extends ChangeNotifier {
   bool _textFocusAnswered = false;
   Timer? _textFocusTimer;
 
+  int _remoteCursorShape = 32512;
+  int get remoteCursorShape => _remoteCursorShape;
+
   bool _audioMuted = false;
   bool _windowFocused = true;
   bool get audioMuted => _audioMuted;
@@ -1666,6 +1669,7 @@ class RemoteSessionController extends ChangeNotifier {
               _firstFrameTimer?.cancel();
               _confirmSessionAfterFirstFrame();
               _requestTextFocus();
+              _syncMouseMode();
               notifyListeners();
             }
             break;
@@ -1691,6 +1695,14 @@ class RemoteSessionController extends ChangeNotifier {
                 }
               }
               if (!canUseMic && _micEnabled) _setMic(false);
+              if (next.screenLocked && _pointerCaptureActive) {
+                releaseHeldInput();
+                unawaited(togglePointerCapture());
+              }
+              if (next.screenLocked != prev.screenLocked ||
+                  next.inputAllowed != prev.inputAllowed) {
+                _syncMouseMode();
+              }
               if (!next.inputAllowed && !_viewOnly) {
                 releaseHeldInput();
                 _viewOnly = true;
@@ -1764,6 +1776,12 @@ class RemoteSessionController extends ChangeNotifier {
           case 7: // RequestSurfaceRebind (native watchdog detected stale/missing surface)
             unawaited(_rebindSurfaceForRecovery());
             break;
+          case 8: // HostCursorShape
+            if (ev.flags != _remoteCursorShape) {
+              _remoteCursorShape = ev.flags;
+              notifyListeners();
+            }
+            break;
         }
       }
     });
@@ -1778,6 +1796,7 @@ class RemoteSessionController extends ChangeNotifier {
         _firstFrameTimer?.cancel();
         _confirmSessionAfterFirstFrame();
         _requestTextFocus();
+        _syncMouseMode();
       }
       _stats = next;
       notifyListeners();
@@ -1817,11 +1836,7 @@ class RemoteSessionController extends ChangeNotifier {
         if (_pointerCaptureActive) {
           _pointerCaptureActive = false;
           releaseHeldInput();
-          engine.setMouseMode(
-            _sessionHandle,
-            mouseMode: 0,
-            hideHostCursor: false,
-          );
+          _syncMouseMode();
           notifyListeners();
         }
         break;
@@ -2137,6 +2152,8 @@ class RemoteSessionController extends ChangeNotifier {
     final multiControllerChanged =
         _settings.multiController != next.multiController;
     final focusMuteChanged = _settings.muteOnFocusLoss != next.muteOnFocusLoss;
+    final absoluteMouseChanged =
+        _settings.absoluteMouse != next.absoluteMouse;
     if (_settings.gamepadMouse != next.gamepadMouse ||
         multiControllerChanged ||
         _settings.swapMouseButtons != next.swapMouseButtons) {
@@ -2144,6 +2161,7 @@ class RemoteSessionController extends ChangeNotifier {
     }
     _settings = next;
     if (focusMuteChanged) _updateAudioMute();
+    if (absoluteMouseChanged) _syncMouseMode();
     if (auxChanged) _publishAuxSettings();
     if (multiControllerChanged && !_viewOnly) {
       for (final pad in _gamepads.entries.where((entry) => entry.key != 0)) {
@@ -2230,15 +2248,27 @@ class RemoteSessionController extends ChangeNotifier {
     engine.setMicCaptureEnabled(_sessionHandle, enabled);
   }
 
+  bool get _shouldHideHostCursor =>
+      !_pointerCaptureActive &&
+      !_viewOnly &&
+      _settings.absoluteMouse &&
+      !_hostStatus.screenLocked;
+
+  void _syncMouseMode() {
+    final sess = _sessionHandle;
+    if (sess == null) return;
+    engine.setMouseMode(
+      sess,
+      mouseMode: _pointerCaptureActive ? 1 : 0,
+      hideHostCursor: _shouldHideHostCursor,
+    );
+  }
+
   Future<void> togglePointerCapture() async {
     final next = !_pointerCaptureActive;
     final ok = await platformBridge.setPointerCapture(next);
     _pointerCaptureActive = ok;
-    engine.setMouseMode(
-      _sessionHandle,
-      mouseMode: ok ? 1 : 0,
-      hideHostCursor: false,
-    );
+    _syncMouseMode();
     notifyListeners();
   }
 
@@ -2251,6 +2281,7 @@ class RemoteSessionController extends ChangeNotifier {
       releaseHeldInput();
       if (_micEnabled) _setMic(false);
     }
+    _syncMouseMode();
     if (_settings.captureSystemKeys) {
       unawaited(platformBridge.setSystemKeyCapture(!_viewOnly));
     }
@@ -2359,6 +2390,7 @@ class RemoteSessionController extends ChangeNotifier {
     _textFocusTimer = null;
     _textFocusAnswered = false;
     _textFocus = HostTextFocus.none;
+    _remoteCursorShape = 32512;
     _statsTimer?.cancel();
     _statsTimer = null;
     _firstFrameTimer?.cancel();

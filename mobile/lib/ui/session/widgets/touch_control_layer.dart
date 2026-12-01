@@ -1341,15 +1341,37 @@ class TouchControlLayerState extends State<TouchControlLayer>
             ),
 
             // Gesture surface
-            Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: (e) => _onPointerDown(e, viewport),
-              onPointerMove: (e) => _onPointerMove(e, viewport),
-              onPointerUp: (e) => _onPointerUp(e, viewport),
-              onPointerCancel: (e) => _onPointerCancel(e, viewport),
-              onPointerHover: (e) => _onPointerHover(e, viewport),
-              onPointerSignal: (e) => _onPointerSignal(e, viewport),
-              child: const SizedBox.expand(),
+            ValueListenableBuilder<int>(
+              valueListenable: widget.signals.cursorShape,
+              builder: (_, shape, child) => MouseRegion(
+                cursor: switch (shape) {
+                  0 => SystemMouseCursors.none,
+                  32513 => SystemMouseCursors.text,
+                  32514 => SystemMouseCursors.wait,
+                  32515 => SystemMouseCursors.precise,
+                  32642 => SystemMouseCursors.resizeUpLeftDownRight,
+                  32643 => SystemMouseCursors.resizeUpRightDownLeft,
+                  32644 => SystemMouseCursors.resizeLeftRight,
+                  32645 => SystemMouseCursors.resizeUpDown,
+                  32646 => SystemMouseCursors.move,
+                  32648 => SystemMouseCursors.forbidden,
+                  32649 => SystemMouseCursors.click,
+                  32650 => SystemMouseCursors.progress,
+                  32651 => SystemMouseCursors.help,
+                  _ => SystemMouseCursors.basic,
+                },
+                child: child!,
+              ),
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (e) => _onPointerDown(e, viewport),
+                onPointerMove: (e) => _onPointerMove(e, viewport),
+                onPointerUp: (e) => _onPointerUp(e, viewport),
+                onPointerCancel: (e) => _onPointerCancel(e, viewport),
+                onPointerHover: (e) => _onPointerHover(e, viewport),
+                onPointerSignal: (e) => _onPointerSignal(e, viewport),
+                child: const SizedBox.expand(),
+              ),
             ),
 
             // Precision virtual cursor & optional fine-control crosshair loupe

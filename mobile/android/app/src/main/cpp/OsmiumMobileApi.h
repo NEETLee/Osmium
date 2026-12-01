@@ -63,6 +63,8 @@ typedef struct OsmiumMobileGamepadState
 // 4 = SessionEnded (UTF-8 reason payload)
 // 5 = RelayOutgoingPacket (wire packet to send over WSS relay; flags = isDroppable)
 // 6 = HostTextFocus (u8 active, u8 hasRect, u16 serial, f32 x/y/w/h; little-endian)
+// 7 = RequestSurfaceRebind (no payload)
+// 8 = HostCursorShape (flags = Win32 IDC_* standard cursor id, 0 = hidden; no payload)
 typedef struct OsmiumMobileEvent
 {
     int32_t type;

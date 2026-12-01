@@ -245,6 +245,9 @@ class RemoteSessionController extends ChangeNotifier {
   bool _textFocusAnswered = false;
   Timer? _textFocusTimer;
 
+  int _remoteCursorShape = 32512;
+  int get remoteCursorShape => _remoteCursorShape;
+
   bool _audioMuted = false;
   bool get audioMuted => _audioMuted;
 
@@ -1621,6 +1624,9 @@ class RemoteSessionController extends ChangeNotifier {
                   next.streamHeight != prev.streamHeight;
               _hostStatus = next;
               _virtualSpeaker = next.virtualSpeakerActive;
+              if (next.screenLocked && _pointerCaptureActive) {
+                unawaited(togglePointerCapture());
+              }
               if (actionChanged) {
                 if (next.lastAction == 'VIRTUAL_SPEAKER_ROUTE_FAILED') {
                   _emitToast('被控端静音切换失败，请重试');
@@ -1672,6 +1678,12 @@ class RemoteSessionController extends ChangeNotifier {
             break;
           case 7: // RequestSurfaceRebind (native watchdog detected stale/missing surface)
             unawaited(_rebindSurfaceForRecovery());
+            break;
+          case 8: // HostCursorShape
+            if (ev.flags != _remoteCursorShape) {
+              _remoteCursorShape = ev.flags;
+              notifyListeners();
+            }
             break;
         }
       }
@@ -2119,6 +2131,7 @@ class RemoteSessionController extends ChangeNotifier {
     _textFocusTimer = null;
     _textFocusAnswered = false;
     _textFocus = HostTextFocus.none;
+    _remoteCursorShape = 32512;
     _statsTimer?.cancel();
     _statsTimer = null;
     _videoCommunityRelay?.close();
