@@ -141,7 +141,29 @@ class _MeTabState extends ConsumerState<MeTab> {
   ];
 
   static const _fpsList = OsmiumConstants.fpsPresets;
-  static const _bitrates = <int>[6000, 12000, 20000, 35000, 50000];
+  static const _bitratesStandard = <int>[
+    6000,
+    12000,
+    20000,
+    35000,
+    50000,
+    80000,
+    100000,
+    150000,
+  ];
+  static const _bitratesUnlocked = <int>[
+    6000,
+    12000,
+    20000,
+    35000,
+    50000,
+    80000,
+    100000,
+    150000,
+    250000,
+    350000,
+    500000,
+  ];
 
   @override
   void dispose() {
@@ -1605,32 +1627,78 @@ class _MeTabState extends ConsumerState<MeTab> {
                                   },
                                 ),
                                 const OsmiumCardDivider(),
-                                MiuixOverlayDropdownPreference(
-                                  title: '码率',
-                                  startAction: const OsmiumPrefIcon(
-                                    Icons.data_usage_rounded,
-                                  ),
-                                  items: [
-                                    '自动',
-                                    ..._bitrates.map((b) => '${b ~/ 1000} Mbps'),
-                                  ],
-                                  selectedIndex: s.autoBitrate
-                                      ? 0
-                                      : _bitrates
-                                                .indexOf(s.desiredBitrateKbps)
-                                                .clamp(0, _bitrates.length - 1) +
-                                            1,
-                                  onSelectedIndexChange: (i) {
-                                    _update(
-                                      i == 0
-                                          ? s.copyWith(autoBitrate: true)
-                                          : s.copyWith(
-                                              autoBitrate: false,
-                                              desiredBitrateKbps:
-                                                  _bitrates[i - 1],
+                                Builder(
+                                  builder: (_) {
+                                    final options = s.unlockBitrate
+                                        ? _bitratesUnlocked
+                                        : _bitratesStandard;
+                                    final exactIdx = options.indexOf(
+                                      s.desiredBitrateKbps,
+                                    );
+                                    final list = exactIdx >= 0 || s.autoBitrate
+                                        ? options
+                                        : [
+                                            ...options,
+                                            s.desiredBitrateKbps.clamp(
+                                              2000,
+                                              s.maxBitrateKbps,
                                             ),
+                                          ]..sort();
+                                    return MiuixOverlayDropdownPreference(
+                                      title: '码率',
+                                      startAction: const OsmiumPrefIcon(
+                                        Icons.data_usage_rounded,
+                                      ),
+                                      items: [
+                                        '自动',
+                                        ...list.map((b) => '${b ~/ 1000} Mbps'),
+                                      ],
+                                      selectedIndex: s.autoBitrate
+                                          ? 0
+                                          : list
+                                                    .indexOf(
+                                                      s.desiredBitrateKbps
+                                                          .clamp(
+                                                            2000,
+                                                            s.maxBitrateKbps,
+                                                          ),
+                                                    )
+                                                    .clamp(0, list.length - 1) +
+                                                1,
+                                      onSelectedIndexChange: (i) {
+                                        _update(
+                                          i == 0
+                                              ? s.copyWith(autoBitrate: true)
+                                              : s.copyWith(
+                                                  autoBitrate: false,
+                                                  desiredBitrateKbps:
+                                                      list[i - 1],
+                                                ),
+                                        );
+                                      },
                                     );
                                   },
+                                ),
+                                const OsmiumCardDivider(),
+                                MiuixSwitchPreference(
+                                  title: '解锁高码率上限 (500 Mbps)',
+                                  summary: '默认最高 150 Mbps，开启后最高支持 500 Mbps',
+                                  startAction: const OsmiumPrefIcon(
+                                    Icons.speed_rounded,
+                                  ),
+                                  value: s.unlockBitrate,
+                                  onChanged: (v) => _update(
+                                    s.copyWith(
+                                      unlockBitrate: v,
+                                      desiredBitrateKbps: v
+                                          ? s.desiredBitrateKbps
+                                          : s.desiredBitrateKbps.clamp(
+                                              2000,
+                                              OsmiumSettings
+                                                  .defaultMaxBitrateKbps,
+                                            ),
+                                    ),
+                                  ),
                                 ),
                                 const OsmiumCardDivider(),
                                 MiuixOverlayDropdownPreference(

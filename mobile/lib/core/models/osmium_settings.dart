@@ -64,6 +64,7 @@ class OsmiumSettings {
     this.desiredFps = 60,
     this.desiredBitrateKbps = 12000,
     this.autoBitrate = true,
+    this.unlockBitrate = false,
     this.codecPref = VideoCodecPref.auto,
     this.enableHdr = false,
     this.enableYuv444 = false,
@@ -89,19 +90,29 @@ class OsmiumSettings {
   final int desiredFps;
   final int desiredBitrateKbps;
   final bool autoBitrate;
+  final bool unlockBitrate;
   final VideoCodecPref codecPref;
+
+  static const int defaultMaxBitrateKbps = 150000;
+  static const int unlockedMaxBitrateKbps = 500000;
+
+  int get maxBitrateKbps =>
+      unlockBitrate ? unlockedMaxBitrateKbps : defaultMaxBitrateKbps;
+
+  double get maxBitrateMbps => maxBitrateKbps / 1000.0;
 
   /// Bitrate ceiling sent to the host. In auto mode it follows resolution and
   /// frame rate (same table as the desktop client); the host's congestion
   /// control then adapts below it to what the link carries.
-  int get streamBitrateKbps => autoBitrate
-      ? recommendedBitrateKbps(
-          desiredWidth,
-          desiredHeight,
-          desiredFps,
-          yuv444: enableYuv444,
-        )
-      : desiredBitrateKbps;
+  int get streamBitrateKbps => (autoBitrate
+          ? recommendedBitrateKbps(
+              desiredWidth,
+              desiredHeight,
+              desiredFps,
+              yuv444: enableYuv444,
+            )
+          : desiredBitrateKbps)
+      .clamp(1000, maxBitrateKbps);
 
   static int recommendedBitrateKbps(
     int width,
@@ -164,6 +175,7 @@ class OsmiumSettings {
     int? desiredFps,
     int? desiredBitrateKbps,
     bool? autoBitrate,
+    bool? unlockBitrate,
     VideoCodecPref? codecPref,
     bool? enableHdr,
     bool? enableYuv444,
@@ -190,6 +202,7 @@ class OsmiumSettings {
       desiredFps: desiredFps ?? this.desiredFps,
       desiredBitrateKbps: desiredBitrateKbps ?? this.desiredBitrateKbps,
       autoBitrate: autoBitrate ?? this.autoBitrate,
+      unlockBitrate: unlockBitrate ?? this.unlockBitrate,
       codecPref: codecPref ?? this.codecPref,
       enableHdr: enableHdr ?? this.enableHdr,
       enableYuv444: enableYuv444 ?? this.enableYuv444,
@@ -218,6 +231,7 @@ class OsmiumSettings {
     'desiredFps': desiredFps,
     'desiredBitrateKbps': desiredBitrateKbps,
     'autoBitrate': autoBitrate,
+    'unlockBitrate': unlockBitrate,
     'codecPref': codecPref.index,
     'enableHdr': enableHdr,
     'enableYuv444': enableYuv444,
@@ -260,6 +274,7 @@ class OsmiumSettings {
       desiredBitrateKbps:
           (json['desiredBitrateKbps'] as num?)?.toInt() ?? 12000,
       autoBitrate: json['autoBitrate'] != false,
+      unlockBitrate: json['unlockBitrate'] == true,
       codecPref: enumAt(
         VideoCodecPref.values,
         json['codecPref'],

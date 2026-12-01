@@ -595,18 +595,35 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           onChanged: (v) => applyVideo(
             s.copyWith(
               autoBitrate: v,
-              desiredBitrateKbps: v ? null : s.streamBitrateKbps.clamp(2000, 50000),
+              desiredBitrateKbps: v
+                  ? null
+                  : s.streamBitrateKbps.clamp(2000, s.maxBitrateKbps),
             ),
           ),
+        ),
+        _ToggleRow(
+          label: '解锁 500M 上限',
+          value: s.unlockBitrate,
+          onChanged: (v) {
+            final cap = v
+                ? OsmiumSettings.unlockedMaxBitrateKbps
+                : OsmiumSettings.defaultMaxBitrateKbps;
+            applyVideo(
+              s.copyWith(
+                unlockBitrate: v,
+                desiredBitrateKbps: s.desiredBitrateKbps.clamp(2000, cap),
+              ),
+            );
+          },
         ),
         if (!s.autoBitrate)
           _SliderRow(
             label: '码率',
             valueText:
-                '${(s.desiredBitrateKbps / 1000).toStringAsFixed(0)} Mbps',
-            value: (s.desiredBitrateKbps / 1000.0).clamp(2.0, 50.0),
+                '${(s.desiredBitrateKbps.clamp(2000, s.maxBitrateKbps) / 1000).toStringAsFixed(0)} Mbps',
+            value: (s.desiredBitrateKbps / 1000.0).clamp(2.0, s.maxBitrateMbps),
             min: 2.0,
-            max: 50.0,
+            max: s.maxBitrateMbps,
             onChanged: (v) =>
                 applyVideo(s.copyWith(desiredBitrateKbps: v.round() * 1000)),
           ),
