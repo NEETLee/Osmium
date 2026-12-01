@@ -86,6 +86,7 @@ namespace osmium
 
         std::string GetEncoderName() const { return m_EncoderName; }
         std::string GetCodecName() const { return m_CodecName; }
+        std::string GetLastErrorCode() const { return m_LastErrorCode; }
         std::string GetGpuName() const { return m_ActiveGpuName; }
         std::string GetGpuId() const { return m_ActiveGpuId; }
         proto::VideoCodecId GetCodecId() const { return m_CodecId; }
@@ -153,6 +154,7 @@ namespace osmium
 
         std::string m_EncoderName;
         std::string m_CodecName;
+        std::string m_LastErrorCode;
         std::string m_ActiveGpuName;
         std::string m_ActiveGpuId;
         proto::VideoCodecId m_CodecId = proto::VideoCodecId::H264;

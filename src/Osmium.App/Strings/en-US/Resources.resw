@@ -105,6 +105,7 @@
   <data name="Host_SecPermissions" xml:space="preserve"><value>Audio &amp; Permissions</value></data>
   <data name="Host_RowDisplay" xml:space="preserve"><value>Captured Display</value></data>
   <data name="Host_RowMaxRes" xml:space="preserve"><value>Max Output Resolution</value></data>
+  <data name="Host_RowMaxResDesc" xml:space="preserve"><value>Caps the stream encoding size (scales down proportionally; does not change display resolution)</value></data>
   <data name="Host_ResNative" xml:space="preserve"><value>Native Display Resolution</value></data>
   <data name="Host_LimitVideoRates" xml:space="preserve"><value>Limit Remote Frame Rate and Bitrate</value></data>
   <data name="Host_RowMaxFps" xml:space="preserve"><value>Max Frame Rate Cap</value></data>
@@ -166,6 +167,7 @@
   <data name="Tray_Exit" xml:space="preserve"><value>Exit Osmium</value></data>
   <data name="Tray_TooltipControlling" xml:space="preserve"><value>Osmium - Remote Control Active</value></data>
   <data name="Set_ResTitle" xml:space="preserve"><value>Resolution</value></data>
+  <data name="Set_ResDesc" xml:space="preserve"><value>Stream encoding size cap; scales down proportionally without changing the remote display mode</value></data>
   <data name="Set_ResAutoHost" xml:space="preserve"><value>Follow Host Native Resolution</value></data>
   <data name="Set_ResNativeLabel" xml:space="preserve"><value>Display {0} - {1}×{2}</value></data>
   <data name="Set_ResCustomLabel" xml:space="preserve"><value>Custom - {0}×{1}</value></data>
@@ -424,6 +426,13 @@
   <data name="Session_CopyBtn" xml:space="preserve"><value>Copy</value></data>
   <data name="Session_EndedByHost" xml:space="preserve"><value>Host ended the session</value></data>
   <data name="Session_EndedFmt" xml:space="preserve"><value>Disconnected: {0}</value></data>
+  <data name="Session_EndedHostCaptureFailed" xml:space="preserve"><value>Host screen capture initialization failed</value></data>
+  <data name="Session_EndedHostHwEncoderUnavailable" xml:space="preserve"><value>Host hardware encoder is unavailable. Switch to Auto encoding or check GPU drivers</value></data>
+  <data name="Session_EndedHostHwEncoderUnavailableFmt" xml:space="preserve"><value>Host does not support or failed to start {0} hardware encoding. Switch codec or use Auto encoding</value></data>
+  <data name="Session_EndedHostEncoderUnsupported" xml:space="preserve"><value>Host does not support the requested encoder configuration</value></data>
+  <data name="Session_EndedHostEncoderUnsupportedFmt" xml:space="preserve"><value>Host does not support the requested {0} encoder mode</value></data>
+  <data name="Session_EndedHostEncoderFailed" xml:space="preserve"><value>Host video encoder initialization failed</value></data>
+  <data name="Session_EndedHostEncoderFailedFmt" xml:space="preserve"><value>Host {0} video encoder initialization failed</value></data>
   <data name="Session_ToastLinkInterruptedFmt" xml:space="preserve"><value>Network interrupted, reconnecting… ({0}s)</value></data>
   <data name="Session_ToastLinkRestored" xml:space="preserve"><value>Connection restored</value></data>
   <data name="Session_LinkLostReason" xml:space="preserve"><value>network interrupted for over 20 seconds</value></data>
@@ -440,6 +449,8 @@
   <data name="Session_NoticeDriverUninstallFailed" xml:space="preserve"><value>Host virtual peripheral driver uninstall failed</value></data>
   <data name="Session_NoticeDriverMgmtDisabled" xml:space="preserve"><value>Host disabled remote virtual driver management</value></data>
   <data name="Session_NoticeDriverMgmtDenied" xml:space="preserve"><value>Host user declined remote driver operation</value></data>
+  <data name="Session_NoticeAudioDriverUnavailable" xml:space="preserve"><value>Host virtual audio driver is unavailable</value></data>
+  <data name="Session_NoticeVirtualSpeakerFailed" xml:space="preserve"><value>Failed to mute host speakers via virtual audio. Please retry</value></data>
   <data name="Session_RouteLan" xml:space="preserve"><value>LAN Direct</value></data>
   <data name="Session_RouteIpv6" xml:space="preserve"><value>IPv6 Direct</value></data>
   <data name="Session_RouteDirect" xml:space="preserve"><value>Direct</value></data>

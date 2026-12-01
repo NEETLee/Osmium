@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <map>
 #include <regex>
 #include <sstream>
 #include <unordered_map>
@@ -36,31 +37,41 @@ namespace osmium
             return false;
         }
 
-        enum class IPv4Class { Invalid, Loopback, Lan, Public };
-
-        IPv4Class ClassifyIPv4(uint32_t ipHost)
+        std::string WideToAsciiLossy(const wchar_t* s)
         {
-            if ((ipHost >> 24) == 0 || ipHost >= 0xE0000000U) return IPv4Class::Invalid;
-            if ((ipHost >> 24) == 127) return IPv4Class::Loopback;
-            if ((ipHost & 0xFFC00000U) == 0x64400000U) return IPv4Class::Invalid;
-            if ((ipHost >> 16) == 0xA9FEU) return IPv4Class::Invalid;
-            if ((ipHost & 0xFFFE0000U) == 0xC6120000U) return IPv4Class::Invalid;
-            if ((ipHost & 0xFFFFFF00U) == 0xC0000000U ||
-                (ipHost & 0xFFFFFF00U) == 0xC0000200U ||
-                (ipHost & 0xFFFFFF00U) == 0xC6336400U ||
-                (ipHost & 0xFFFFFF00U) == 0xCB007100U)
+            std::string out;
+            if (!s) return out;
+            for (; *s; ++s)
             {
-                return IPv4Class::Invalid;
+                out.push_back((*s < 128) ? static_cast<char>(*s) : ' ');
             }
+            return out;
+        }
 
-            if ((ipHost >> 24) == 10 ||
-                (ipHost & 0xFFF00000U) == 0xAC100000U ||
-                (ipHost >> 16) == 0xC0A8U)
+        bool IsWindowsVirtualMeshAdapter(const IP_ADAPTER_ADDRESSES* adapter)
+        {
+            if (!adapter) return false;
+            if (adapter->IfType == IF_TYPE_TUNNEL || adapter->IfType == IF_TYPE_PROP_VIRTUAL) return true;
+            return natpunch::IsVirtualMeshAdapterText(WideToAsciiLossy(adapter->FriendlyName).c_str()) ||
+                   natpunch::IsVirtualMeshAdapterText(WideToAsciiLossy(adapter->Description).c_str());
+        }
+
+        std::string SummarizeCandidateTypes(const std::vector<CandidateEndpoint>& list)
+        {
+            std::map<std::string, int> counts;
+            for (const auto& c : list)
             {
-                return IPv4Class::Lan;
+                ++counts[c.type.empty() ? "unknown" : c.type];
             }
-
-            return IPv4Class::Public;
+            std::ostringstream oss;
+            bool first = true;
+            for (const auto& kv : counts)
+            {
+                if (!first) oss << ",";
+                first = false;
+                oss << kv.first << ":" << kv.second;
+            }
+            return oss.str();
         }
 
         bool IsPublicDynamicIPv6(const in6_addr& a6)
@@ -88,9 +99,7 @@ namespace osmium
             if (ss.ss_family == AF_INET)
             {
                 uint32_t ipHost = ntohl(reinterpret_cast<const sockaddr_in*>(&ss)->sin_addr.s_addr);
-                auto cls = ClassifyIPv4(ipHost);
-                if (cls == IPv4Class::Lan || cls == IPv4Class::Loopback) return 1;
-                return 3;
+                return natpunch::ClassifyIncomingIPv4Tier(ipHost);
             }
             if (ss.ss_family == AF_INET6)
             {
@@ -360,7 +369,9 @@ namespace osmium
             for (auto* cur = addresses; cur != nullptr; cur = cur->Next)
             {
                 if (cur->OperStatus != IfOperStatusUp) continue;
-                if (cur->IfType == IF_TYPE_SOFTWARE_LOOPBACK || cur->IfType == IF_TYPE_TUNNEL) continue;
+                if (cur->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+                const bool isTunnel = (cur->IfType == IF_TYPE_TUNNEL);
+                const bool isVirtualMesh = IsWindowsVirtualMeshAdapter(cur);
 
                 for (auto* ua = cur->FirstUnicastAddress; ua != nullptr; ua = ua->Next)
                 {
@@ -370,27 +381,30 @@ namespace osmium
                     {
                         auto* sa = reinterpret_cast<sockaddr_in*>(ua->Address.lpSockaddr);
                         uint32_t ipHost = ntohl(sa->sin_addr.s_addr);
-                        IPv4Class cls = ClassifyIPv4(ipHost);
-                        if (cls == IPv4Class::Invalid || cls == IPv4Class::Loopback) continue;
+                        const char* candType = nullptr;
+                        int candTier = 0;
+                        if (!natpunch::ClassifyLocalIPv4Candidate(ipHost, isVirtualMesh, candType, candTier)) continue;
 
                         CandidateEndpoint ep;
                         memcpy(&ep.addr, sa, sizeof(sockaddr_in));
                         reinterpret_cast<sockaddr_in*>(&ep.addr)->sin_port = htons(m_LocalPort4);
                         ep.addrLen = sizeof(sockaddr_in);
-                        if (cls == IPv4Class::Lan)
+                        ep.type = candType;
+                        ep.tier = candTier;
+                        bool dup = false;
+                        for (const auto& existing : candidates)
                         {
-                            ep.type = "lan4";
-                            ep.tier = 1;
+                            if (IsSameAddr(existing.addr, ep.addr))
+                            {
+                                dup = true;
+                                break;
+                            }
                         }
-                        else
-                        {
-                            ep.type = "pub4";
-                            ep.tier = 3;
-                        }
-                        candidates.push_back(ep);
+                        if (!dup) candidates.push_back(ep);
                     }
                     else if (ua->Address.lpSockaddr->sa_family == AF_INET6 && m_Sock6 != INVALID_SOCKET)
                     {
+                        if (isTunnel) continue;
                         if (ua->DadState != IpDadStatePreferred || ua->ValidLifetime == 0 || ua->PreferredLifetime == 0)
                         {
                             continue;
@@ -579,7 +593,7 @@ namespace osmium
                     if (stunResolved) continue;
                     srflxPort = mappedPort;
 
-                    if (ClassifyIPv4(mappedHostIp) != IPv4Class::Invalid)
+                    if (natpunch::IsValidStunMappedIPv4(mappedHostIp))
                     {
                         CandidateEndpoint srflx;
                         memcpy(&srflx.addr, &mapped4, sizeof(sockaddr_in));
@@ -676,7 +690,8 @@ namespace osmium
             m_LocalNat = natpunch::ClassifyNat(natObs);
             const std::string natType = natpunch::EncodeNatType(m_LocalNat);
             const uint16_t natPort = natpunch::NatCandidatePort(natObs, srflxPort);
-            if (!natType.empty() && natPort != 0 && ClassifyIPv4(m_LocalNat.publicIp) == IPv4Class::Public)
+            if (!natType.empty() && natPort != 0 &&
+                natpunch::ClassifyIPv4(m_LocalNat.publicIp) == natpunch::IPv4Class::Public)
             {
                 sockaddr_in nat4{};
                 nat4.sin_family = AF_INET;
@@ -709,19 +724,22 @@ namespace osmium
 
         outCandidatesJson = BuildCandidatesJson(candidates);
         {
-            std::string lan4Str, pub6Str, srflxStr, lbStr;
+            std::string lan4Str, pub6Str, srflxStr, vpn4Str, lbStr;
             for (const auto& c : candidates)
             {
                 std::string s = SockAddrToString(c.addr);
                 if (c.type == "lan4" && lan4Str.empty()) lan4Str = s;
                 else if (c.type == "pub6" && pub6Str.empty()) pub6Str = s;
                 else if ((c.type == "srflx" || c.type == "pub4") && srflxStr.empty()) srflxStr = s;
+                else if (c.type == "vpn4" && vpn4Str.empty()) vpn4Str = s;
                 else if (c.type == "loopback" && lbStr.empty()) lbStr = s;
             }
             std::lock_guard<std::mutex> sl(m_StatsMutex);
             m_LocalEndpointStr = !lan4Str.empty()
                                      ? lan4Str
-                                     : (!pub6Str.empty() ? pub6Str : (!srflxStr.empty() ? srflxStr : lbStr));
+                                     : (!pub6Str.empty()
+                                            ? pub6Str
+                                            : (!srflxStr.empty() ? srflxStr : (!vpn4Str.empty() ? vpn4Str : lbStr)));
         }
         OSM_LOG_INFO("Direct UDP transport bound (v4=%u, v6=%u, hasPubV6=%d), candidates=%s",
                      m_LocalPort4, m_LocalPort6, m_HasPublicV6 ? 1 : 0, outCandidatesJson.c_str());
@@ -781,8 +799,8 @@ namespace osmium
                 if (inet_pton(AF_INET, ipStr.c_str(), &sa4.sin_addr) == 1)
                 {
                     uint32_t ipHost = ntohl(sa4.sin_addr.s_addr);
-                    IPv4Class cls = ClassifyIPv4(ipHost);
-                    if (cls == IPv4Class::Invalid) continue;
+                    int tier = 0;
+                    if (!natpunch::ClassifyPeerIPv4Candidate(ipHost, candType, tier)) continue;
 
                     sa4.sin_family = AF_INET;
                     sa4.sin_port = htons(static_cast<uint16_t>(portVal));
@@ -790,7 +808,7 @@ namespace osmium
                     memcpy(&ep.addr, &sa4, sizeof(sockaddr_in));
                     ep.addrLen = sizeof(sockaddr_in);
                     ep.type = candType;
-                    ep.tier = (cls == IPv4Class::Lan || cls == IPv4Class::Loopback) ? 1 : 3;
+                    ep.tier = tier;
                     result.push_back(ep);
                     continue;
                 }
@@ -886,7 +904,7 @@ namespace osmium
 
         bool hasTier1 = false, hasTier2 = false, hasTier3 = false;
         {
-            std::string pLan4, pPub6, pSrflx;
+            std::string pLan4, pPub6, pSrflx, pVpn4;
             for (const auto& c : peerCandidates)
             {
                 std::string s = SockAddrToString(c.addr);
@@ -905,9 +923,15 @@ namespace osmium
                     hasTier3 = true;
                     if (pSrflx.empty()) pSrflx = s;
                 }
+                else if (c.tier == 4)
+                {
+                    if (pVpn4.empty()) pVpn4 = s;
+                }
             }
             std::lock_guard<std::mutex> sl(m_StatsMutex);
-            m_RemotePeerHintStr = !pLan4.empty() ? pLan4 : (!pPub6.empty() ? pPub6 : pSrflx);
+            m_RemotePeerHintStr = !pLan4.empty()
+                                      ? pLan4
+                                      : (!pPub6.empty() ? pPub6 : (!pSrflx.empty() ? pSrflx : pVpn4));
         }
 
         if (peerCandidates.empty())
@@ -999,6 +1023,9 @@ namespace osmium
         SOCKET bestSock = INVALID_SOCKET;
         uint64_t lastSprayMs = 0;
         int sweepSent = 0;
+        int txFailCount = 0;
+        int lastTxErr = 0;
+        int lastRxErr = 0;
         std::vector<uint16_t> sweepBatch;
         std::vector<SOCKET> punchSocks;
         std::vector<WSAPOLLFD> pollFds;
@@ -1026,7 +1053,12 @@ namespace osmium
                     SOCKET txSock = (cand.addr.ss_family == AF_INET6) ? m_Sock6 : m_Sock4;
                     if (txSock != INVALID_SOCKET)
                     {
-                        RawSendTo(txSock, cand.addr, cand.addrLen, punchPkt, sizeof(punchPkt));
+                        if (!RawSendTo(txSock, cand.addr, cand.addrLen, punchPkt, sizeof(punchPkt)))
+                        {
+                            ++txFailCount;
+                            int err = m_LastTxErr.load(std::memory_order_relaxed);
+                            if (err != 0) lastTxErr = err;
+                        }
                     }
                 }
                 if (m_HasStunKeepaliveAddr && elapsed >= 450ULL && (lastStunKaMs == 0 || now - lastStunKaMs >= 350ULL))
@@ -1099,7 +1131,12 @@ namespace osmium
             if (m_Sock6 != INVALID_SOCKET) pollFds.push_back(WSAPOLLFD{m_Sock6, POLLRDNORM, 0});
             for (SOCKET xs : m_ExtraSocks) pollFds.push_back(WSAPOLLFD{xs, POLLRDNORM, 0});
             int sel = WSAPoll(pollFds.data(), static_cast<ULONG>(pollFds.size()), 10);
-            if (sel > 0)
+            if (sel == SOCKET_ERROR)
+            {
+                int err = WSAGetLastError();
+                if (err != WSAEINTR) lastRxErr = err;
+            }
+            else if (sel > 0)
             {
                 for (const auto& pfd : pollFds)
                 {
@@ -1112,7 +1149,15 @@ namespace osmium
                         int fromLen = sizeof(from);
                         int n = recvfrom(rs, reinterpret_cast<char*>(buf), sizeof(buf), 0,
                                          reinterpret_cast<sockaddr*>(&from), &fromLen);
-                        if (n <= 0) break;
+                        if (n <= 0)
+                        {
+                            if (n == SOCKET_ERROR)
+                            {
+                                int err = WSAGetLastError();
+                                if (err != WSAEWOULDBLOCK && err != WSAEINTR) lastRxErr = err;
+                            }
+                            break;
+                        }
                         if (n >= 24 && memcmp(buf, proto::kMagic, 4) == 0 && buf[4] == proto::kVersion)
                         {
                             auto type = static_cast<proto::WireMsgType>(buf[5]);
@@ -1170,9 +1215,12 @@ namespace osmium
 
         if (!receivedPunch || bestSock == INVALID_SOCKET)
         {
+            const std::string peerTypeSummary = SummarizeCandidateTypes(peerCandidates);
             OSM_LOG_WARN("Direct LAN/IPv6/P2P hole punch did not complete; eligible for cloud relay fallback "
-                         "(local=%s peer=%s sweepProbes=%d)",
+                         "(attempt=%d timeout=%dms local=%s peer=%s peerTypes=%s txFail=%d txErr=%d rxErr=%d sweepProbes=%d)",
+                         attempt, punchTimeoutMs,
                          natpunch::NatKindName(m_LocalNat.kind), natpunch::NatKindName(peerNat),
+                         peerTypeSummary.c_str(), txFailCount, lastTxErr, lastRxErr,
                          sweepSent * static_cast<int>(std::max<size_t>(punchSocks.size(), 1)));
             return false;
         }

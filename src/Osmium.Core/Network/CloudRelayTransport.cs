@@ -86,6 +86,7 @@ public sealed class CloudRelayTransport : IDisposable
         socket.Options.HttpVersion = HttpVersion.Version11;
         socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
         socket.Options.DangerousDeflateOptions = null;
+        socket.Options.CollectHttpResponseDetails = true;
         return socket;
     }
 
@@ -374,14 +375,16 @@ public sealed class CloudRelayTransport : IDisposable
             bool ready = await _peerReadyTcs.Task;
             if (!ready)
             {
-                _log.Warn($"CloudRelayTransport timed out waiting for peer ({(localRole == 2 ? "host" : "client")})");
+                _log.Warn(RelayDiagnostics.FormatFailure(relayUri, localRole, "peer_ready_timeout",
+                    _ws.HttpStatusCode, _ws.HttpResponseHeaders, null));
             }
 
             return ready;
         }
         catch (Exception ex)
         {
-            _log.Warn($"CloudRelayTransport connect failed: {ex.GetType().Name}");
+            _log.Warn(RelayDiagnostics.FormatFailure(relayUri, localRole, "connect",
+                _ws.HttpStatusCode, _ws.HttpResponseHeaders, ex));
             return false;
         }
     }

@@ -12,6 +12,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <map>
 #include <regex>
 #include <sched.h>
 #include <sstream>
@@ -45,29 +46,22 @@ namespace osmium::mobile
             return false;
         }
 
-        enum class IPv4Class { Invalid, Loopback, Lan, Public };
-
-        IPv4Class ClassifyIPv4(uint32_t ipHost)
+        std::string SummarizeCandidateTypes(const std::vector<CandidateEndpoint>& list)
         {
-            if ((ipHost >> 24) == 0 || ipHost >= 0xE0000000U) return IPv4Class::Invalid;
-            if ((ipHost >> 24) == 127) return IPv4Class::Loopback;
-            if ((ipHost & 0xFFC00000U) == 0x64400000U) return IPv4Class::Invalid; // 100.64/10 CGNAT
-            if ((ipHost >> 16) == 0xA9FEU) return IPv4Class::Invalid;             // 169.254/16
-            if ((ipHost & 0xFFFE0000U) == 0xC6120000U) return IPv4Class::Invalid;
-            if ((ipHost & 0xFFFFFF00U) == 0xC0000000U ||
-                (ipHost & 0xFFFFFF00U) == 0xC0000200U ||
-                (ipHost & 0xFFFFFF00U) == 0xC6336400U ||
-                (ipHost & 0xFFFFFF00U) == 0xCB007100U)
+            std::map<std::string, int> counts;
+            for (const auto& c : list)
             {
-                return IPv4Class::Invalid;
+                ++counts[c.type.empty() ? "unknown" : c.type];
             }
-            if ((ipHost >> 24) == 10 ||
-                (ipHost & 0xFFF00000U) == 0xAC100000U ||
-                (ipHost >> 16) == 0xC0A8U)
+            std::ostringstream oss;
+            bool first = true;
+            for (const auto& kv : counts)
             {
-                return IPv4Class::Lan;
+                if (!first) oss << ",";
+                first = false;
+                oss << kv.first << ":" << kv.second;
             }
-            return IPv4Class::Public;
+            return oss.str();
         }
 
         bool IsPublicDynamicIPv6(const in6_addr& a6)
@@ -92,9 +86,7 @@ namespace osmium::mobile
             if (ss.ss_family == AF_INET)
             {
                 uint32_t ipHost = ntohl(reinterpret_cast<const sockaddr_in*>(&ss)->sin_addr.s_addr);
-                auto cls = ClassifyIPv4(ipHost);
-                if (cls == IPv4Class::Lan || cls == IPv4Class::Loopback) return 1;
-                return 3;
+                return natpunch::ClassifyIncomingIPv4Tier(ipHost);
             }
             if (ss.ss_family == AF_INET6) return 2;
             return 3;
@@ -302,16 +294,27 @@ namespace osmium::mobile
                 {
                     auto* sa4 = reinterpret_cast<sockaddr_in*>(ifa->ifa_addr);
                     uint32_t ipHost = ntohl(sa4->sin_addr.s_addr);
-                    IPv4Class cls = ClassifyIPv4(ipHost);
-                    if (cls == IPv4Class::Invalid || cls == IPv4Class::Loopback) continue;
+                    const bool isVirtualMesh = natpunch::IsVirtualMeshInterfaceName(ifa->ifa_name);
+                    const char* candType = nullptr;
+                    int candTier = 0;
+                    if (!natpunch::ClassifyLocalIPv4Candidate(ipHost, isVirtualMesh, candType, candTier)) continue;
 
                     CandidateEndpoint ep;
                     std::memcpy(&ep.addr, sa4, sizeof(sockaddr_in));
                     reinterpret_cast<sockaddr_in*>(&ep.addr)->sin_port = htons(m_LocalPort4);
                     ep.addrLen = sizeof(sockaddr_in);
-                    ep.type = (cls == IPv4Class::Lan) ? "lan4" : "pub4";
-                    ep.tier = (cls == IPv4Class::Lan) ? 1 : 3;
-                    candidates.push_back(ep);
+                    ep.type = candType;
+                    ep.tier = candTier;
+                    bool dup = false;
+                    for (const auto& existing : candidates)
+                    {
+                        if (IsSameAddr(existing.addr, ep.addr))
+                        {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if (!dup) candidates.push_back(ep);
                 }
                 else if (ifa->ifa_addr->sa_family == AF_INET6 && m_Sock6 >= 0)
                 {
@@ -479,7 +482,7 @@ namespace osmium::mobile
                     }
                     if (stunResolved) continue;
                     srflxPort = mappedPort;
-                    if (ClassifyIPv4(ntohl(mapped4.sin_addr.s_addr)) != IPv4Class::Invalid)
+                    if (natpunch::IsValidStunMappedIPv4(ntohl(mapped4.sin_addr.s_addr)))
                     {
                         CandidateEndpoint srflx;
                         std::memcpy(&srflx.addr, &mapped4, sizeof(sockaddr_in));
@@ -561,7 +564,8 @@ namespace osmium::mobile
             m_LocalNat = natpunch::ClassifyNat(natObs);
             const std::string natType = natpunch::EncodeNatType(m_LocalNat);
             const uint16_t natPort = natpunch::NatCandidatePort(natObs, srflxPort);
-            if (!natType.empty() && natPort != 0 && ClassifyIPv4(m_LocalNat.publicIp) == IPv4Class::Public)
+            if (!natType.empty() && natPort != 0 &&
+                natpunch::ClassifyIPv4(m_LocalNat.publicIp) == natpunch::IPv4Class::Public)
             {
                 sockaddr_in nat4{};
                 nat4.sin_family = AF_INET;
@@ -669,15 +673,18 @@ namespace osmium::mobile
             if (inet_pton(AF_INET, ipStr.c_str(), &sa4.sin_addr) == 1)
             {
                 uint32_t ipHost = ntohl(sa4.sin_addr.s_addr);
-                IPv4Class cls = ClassifyIPv4(ipHost);
-                if (cls == IPv4Class::Invalid) continue;
+                const natpunch::IPv4Class cls = natpunch::ClassifyIPv4(ipHost);
+                std::string resolvedType =
+                    typeStr.empty() ? (cls == natpunch::IPv4Class::Lan ? "lan4" : "srflx") : typeStr;
+                int tier = 0;
+                if (!natpunch::ClassifyPeerIPv4Candidate(ipHost, resolvedType, tier)) continue;
                 sa4.sin_family = AF_INET;
                 sa4.sin_port = htons(static_cast<uint16_t>(portVal));
                 CandidateEndpoint ep;
                 std::memcpy(&ep.addr, &sa4, sizeof(sockaddr_in));
                 ep.addrLen = sizeof(sockaddr_in);
-                ep.type = typeStr.empty() ? (cls == IPv4Class::Lan ? "lan4" : "srflx") : typeStr;
-                ep.tier = (cls == IPv4Class::Lan || cls == IPv4Class::Loopback) ? 1 : 3;
+                ep.type = resolvedType;
+                ep.tier = tier;
                 result.push_back(ep);
                 continue;
             }
@@ -844,6 +851,9 @@ namespace osmium::mobile
         int bestSock = -1;
         uint64_t lastSprayMs = 0;
         int sweepSent = 0;
+        int txFailCount = 0;
+        int lastTxErr = 0;
+        int lastRxErr = 0;
         std::vector<uint16_t> sweepBatch;
         std::vector<int> punchSocks;
         std::vector<pollfd> pfds;
@@ -868,7 +878,11 @@ namespace osmium::mobile
                     if (cand.tier == 2 && (elapsed < tStartTier2 || m_Sock6 < 0)) continue;
                     if (cand.tier == 3 && elapsed < tStartTier3) continue;
                     int txSock = (cand.addr.ss_family == AF_INET6) ? m_Sock6 : m_Sock4;
-                    if (txSock >= 0) RawSendTo(txSock, cand.addr, cand.addrLen, punchPkt, sizeof(punchPkt));
+                    if (txSock >= 0 && !RawSendTo(txSock, cand.addr, cand.addrLen, punchPkt, sizeof(punchPkt)))
+                    {
+                        ++txFailCount;
+                        if (errno != 0) lastTxErr = errno;
+                    }
                 }
                 if (m_HasStunKeepaliveAddr && (attempt >= 2 || elapsed >= 450ULL) &&
                     (lastStunKeepaliveMs == 0 || now - lastStunKeepaliveMs >= 350ULL))
@@ -941,6 +955,7 @@ namespace osmium::mobile
             const nfds_t nfds = static_cast<nfds_t>(pfds.size());
 
             int sel = ::poll(pfds.data(), nfds, 12);
+            if (sel < 0 && errno != EINTR) lastRxErr = errno;
             if (sel > 0)
             {
                 for (nfds_t i = 0; i < nfds; ++i)
@@ -954,7 +969,14 @@ namespace osmium::mobile
                         socklen_t fromLen = sizeof(from);
                         ssize_t n = ::recvfrom(rs, buf, sizeof(buf), 0,
                                                reinterpret_cast<sockaddr*>(&from), &fromLen);
-                        if (n <= 0) break;
+                        if (n <= 0)
+                        {
+                            if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+                            {
+                                lastRxErr = errno;
+                            }
+                            break;
+                        }
                         if (n >= 24 && std::memcmp(buf, proto::kMagic, 4) == 0 && buf[4] == proto::kVersion)
                         {
                             auto type = static_cast<proto::WireMsgType>(buf[5]);
@@ -1006,8 +1028,10 @@ namespace osmium::mobile
 
         if (!receivedPunch || bestSock < 0)
         {
-            LOGW("P2P punch attempt %d did not complete within %dms (local=%s peer=%s sweepProbes=%d)", attempt,
-                 punchTimeoutMs, natpunch::NatKindName(m_LocalNat.kind), natpunch::NatKindName(peerNat),
+            const std::string peerTypeSummary = SummarizeCandidateTypes(peerCandidates);
+            LOGW("P2P punch attempt %d did not complete within %dms (local=%s peer=%s peerTypes=%s txFail=%d txErr=%d rxErr=%d sweepProbes=%d)",
+                 attempt, punchTimeoutMs, natpunch::NatKindName(m_LocalNat.kind), natpunch::NatKindName(peerNat),
+                 peerTypeSummary.c_str(), txFailCount, lastTxErr, lastRxErr,
                  sweepSent * static_cast<int>(std::max<size_t>(punchSocks.size(), 1)));
             return false;
         }

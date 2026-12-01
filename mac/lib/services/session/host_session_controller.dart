@@ -1026,9 +1026,23 @@ class _HostRelay {
       final paired =
           await attempt.race(ready.future, const Duration(seconds: 12)) ??
           false;
-      if (!paired && identical(_ws, ws)) _closeSocket();
+      if (!paired) {
+        if (attempt.active && !closed()) {
+          debugPrint(
+            '[OsmiumRelay] host peer_ready_timeout (node=${uri.scheme}://${uri.authority}${uri.path}, session=${uri.queryParameters['sessionId'] ?? ''})',
+          );
+        }
+        if (identical(_ws, ws)) _closeSocket();
+      }
       return paired && !closed();
-    } catch (_) {
+    } catch (e) {
+      final sanitized = e.toString().replaceAll(
+        RegExp("([?&]token=)[^&\\s\"']+", caseSensitive: false),
+        r'$1<redacted>',
+      );
+      debugPrint(
+        '[OsmiumRelay] host connect failed (node=${uri.scheme}://${uri.authority}${uri.path}, session=${uri.queryParameters['sessionId'] ?? ''}): $sanitized',
+      );
       return false;
     }
   }

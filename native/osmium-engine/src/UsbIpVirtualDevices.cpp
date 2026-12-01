@@ -1501,6 +1501,7 @@ namespace osmium
         }
         if (virtId.empty())
         {
+            OSM_LOG_WARN("Timed out waiting for Osmium Virtual Speaker audio endpoint");
             return false;
         }
 
@@ -1514,6 +1515,7 @@ namespace osmium
             OSM_LOG_INFO("Switched host default playback endpoint to Osmium Virtual Speaker");
             return true;
         }
+        OSM_LOG_WARN("Failed to switch host default playback endpoint to Osmium Virtual Speaker");
         return false;
     }
 
@@ -1530,7 +1532,9 @@ namespace osmium
 
     bool UsbIpVirtualDevices::SetVirtualSpeakerEnabled(bool enabled)
     {
-        if (enabled == m_SpeakerActive.load()) return true;
+        m_LastSpeakerRouteFailed.store(false);
+        if (enabled && m_SpeakerActive.load() && m_DefaultRenderSwitched.load()) return true;
+        if (!enabled && !m_SpeakerActive.load()) return true;
         if (!enabled)
         {
             RestoreDefaultPlaybackDevice();
@@ -1539,14 +1543,25 @@ namespace osmium
             return true;
         }
 
-        int port = 0;
-        if (!AttachBusId("1-3", false, port))
+        int port = m_SpeakerPort;
+        if (!m_SpeakerActive.load())
         {
+            port = 0;
+            if (!AttachBusId("1-3", false, port))
+            {
+                return false;
+            }
+            m_SpeakerPort = port;
+        }
+        if (!SwitchDefaultPlaybackToVirtualSpeaker())
+        {
+            m_LastSpeakerRouteFailed.store(true);
+            RestoreDefaultPlaybackDevice();
+            DetachPort(m_SpeakerPort);
+            m_SpeakerActive.store(false);
             return false;
         }
-        m_SpeakerPort = port;
         m_SpeakerActive.store(true);
-        SwitchDefaultPlaybackToVirtualSpeaker();
         return true;
     }
 

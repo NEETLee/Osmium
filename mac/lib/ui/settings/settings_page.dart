@@ -341,6 +341,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
           _Row(
             title: '最大采集分辨率',
+            caption: '仅限制串流编码尺寸上限，超出时等比缩小，不会改变显示器物理分辨率',
             trailing: _Popup<(int, int)>(
               value: (s.hostMaxWidth, s.hostMaxHeight),
               options: {
@@ -779,6 +780,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           _Row(
             icon: CupertinoIcons.viewfinder,
             title: '分辨率',
+            caption: '串流编码尺寸上限，超出时等比缩小，不会修改远端显示器分辨率',
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

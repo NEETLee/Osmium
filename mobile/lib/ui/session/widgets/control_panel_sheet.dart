@@ -559,7 +559,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             ),
           ),
         _LabeledRow(
-          label: '分辨率',
+          label: '串流分辨率',
           child: _Segmented(
             mono: true,
             labels: [for (final r in resolutions) r.$3],

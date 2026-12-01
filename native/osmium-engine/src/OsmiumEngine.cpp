@@ -300,6 +300,8 @@ namespace
         bool virtualSpeakerRequested = false;
         bool virtualMicRequested = false;
         std::string lastActionMsg;
+        uint32_t lastActionSeq = 0;
+        std::string fatalEndReason;
         std::wstring privacyWallpaperPath;
 
         std::atomic<bool> allowPrivacyScreen{false};
@@ -424,6 +426,7 @@ namespace
         bool locked = HostSystemAgent::IsSessionLocked();
         bool hasUsb = ctx->cachedHasUsb;
         std::string lastAct;
+        uint32_t lastActSeq = 0;
 
         {
             std::lock_guard<std::mutex> lock(ctx->cfgMutex);
@@ -432,6 +435,7 @@ namespace
             mMode = ctx->mouseMode;
             smartEng = ctx->smartEngaged;
             lastAct = ctx->lastActionMsg;
+            lastActSeq = ctx->lastActionSeq;
         }
 
         for (const auto& d : displays)
@@ -468,6 +472,7 @@ namespace
             << ",\"privacyScreenActive\":" << (ctx->privacyScreen.IsActive() ? "true" : "false")
             << ",\"touchInput\":" << (HostTouchInjector::IsSupported() ? "true" : "false")
             << ",\"lastAction\":\"" << EscapeJson(lastAct.c_str()) << "\""
+            << ",\"lastActionSeq\":" << lastActSeq
             << ",\"displays\":[";
 
         size_t maxDisp = std::min<size_t>(displays.size(), 8);
@@ -763,10 +768,12 @@ namespace
         int32_t drainSkipFrames = 0;
         bool lastPrivacyActivity = false;
         bool allowGpuEncoderInput = true;
+        std::string pipelineFailReason;
         // bitrateOverrideKbps > 0 reopens the encoder at a congestion-control bitrate while keeping
         // the session's configured ceiling and controller state.
         auto reconfigurePipeline = [&](bool forceInitCapture, int32_t bitrateOverrideKbps = 0) -> bool
         {
+            pipelineFailReason.clear();
             int dispIdx = 0;
             bool capCursor = false;
             HostVideoSettings settings;
@@ -789,6 +796,7 @@ namespace
                     }
                     else
                     {
+                        pipelineFailReason = "HOST_CAPTURE_INIT_FAILED";
                         return false;
                     }
                 }
@@ -829,6 +837,8 @@ namespace
                                          ctx->preferredEncoderGpuId, allowGpuEncoderInput && !effectiveHdr,
                                          isWanOrRelay))
             {
+                pipelineFailReason = ctx->encoder.GetLastErrorCode();
+                if (pipelineFailReason.empty()) pipelineFailReason = "HOST_ENCODER_INIT_FAILED";
                 return false;
             }
             const bool acceptsNv12 = ctx->encoder.AcceptsNv12();
@@ -858,9 +868,16 @@ namespace
 
         if (!reconfigurePipeline(true))
         {
+            const std::string failReason = pipelineFailReason.empty()
+                                               ? "HOST_ENCODER_INIT_FAILED"
+                                               : pipelineFailReason;
+            {
+                std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                ctx->fatalEndReason = failReason;
+            }
             if (ctx->callbacks.onEnded)
             {
-                ctx->callbacks.onEnded(-1, "Failed to initialize screen capture or video encoder");
+                ctx->callbacks.onEnded(-1, failReason.c_str());
             }
             return;
         }
@@ -2024,7 +2041,13 @@ namespace
                     bool micOk = ctx->virtualUsb.SetVirtualMicEnabled(p->virtualMicEnabled != 0);
                     {
                         std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                        if ((p->virtualSpeakerEnabled && !spkOk) || (p->virtualMicEnabled && !micOk))
+                        if (p->virtualSpeakerEnabled && !spkOk)
+                        {
+                            ctx->lastActionMsg = ctx->virtualUsb.LastSpeakerRouteFailed()
+                                                     ? "VIRTUAL_SPEAKER_ROUTE_FAILED"
+                                                     : "AUDIO_DRIVER_UNAVAILABLE";
+                        }
+                        else if (p->virtualMicEnabled && !micOk)
                         {
                             ctx->lastActionMsg = "AUDIO_DRIVER_UNAVAILABLE";
                         }
@@ -2032,6 +2055,7 @@ namespace
                         {
                             ctx->lastActionMsg = "AUDIO_UPDATED";
                         }
+                        ++ctx->lastActionSeq;
                     }
                     NotifyHostStatusDirty(ctx);
                 }
@@ -2723,6 +2747,8 @@ namespace
 
         std::atomic<bool> stopFlag{false};
         std::atomic<bool> remoteEnded{false};
+        std::mutex endReasonMutex;
+        std::string remoteEndReason;
 
         std::mutex queueMutex;
         std::condition_variable queueCv;
@@ -3208,6 +3234,18 @@ namespace
                 }
                 else if (type == proto::AppPacketType::Disconnect)
                 {
+                    if (plain.size() > sizeof(proto::AppPacketHeader))
+                    {
+                        const size_t n = std::min<size_t>(plain.size() - sizeof(proto::AppPacketHeader), 256);
+                        std::string payload(
+                            reinterpret_cast<const char*>(plain.data() + sizeof(proto::AppPacketHeader)), n);
+                        while (!payload.empty() && payload.back() == '\0') payload.pop_back();
+                        if (!payload.empty())
+                        {
+                            std::lock_guard<std::mutex> lock(ctx->endReasonMutex);
+                            ctx->remoteEndReason = std::move(payload);
+                        }
+                    }
                     ctx->remoteEnded.store(true);
                     ctx->queueCv.notify_all();
                     ended = true;
@@ -3797,7 +3835,12 @@ namespace
 
         if (ctx->callbacks.onEnded && ctx->remoteEnded.load())
         {
-            ctx->callbacks.onEnded(0, "Host ended the session");
+            std::string reason;
+            {
+                std::lock_guard<std::mutex> lock(ctx->endReasonMutex);
+                reason = ctx->remoteEndReason;
+            }
+            ctx->callbacks.onEnded(0, reason.empty() ? "Host ended the session" : reason.c_str());
         }
     }
 }
@@ -4516,10 +4559,20 @@ OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
 
         if (ctx->transport)
         {
-            proto::AppPacketHeader bye{};
+            std::string fatalReason;
+            {
+                std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                fatalReason = ctx->fatalEndReason;
+            }
+            const size_t reasonLen = std::min<size_t>(fatalReason.size(), 256);
+            std::vector<uint8_t> byePkt(sizeof(proto::AppPacketHeader) + reasonLen, 0);
+            if (reasonLen > 0)
+            {
+                memcpy(byePkt.data() + sizeof(proto::AppPacketHeader), fatalReason.data(), reasonLen);
+            }
             for (int i = 0; i < 4; ++i)
             {
-                ctx->transport->SendEncrypted(proto::AppPacketType::Disconnect, &bye, sizeof(bye));
+                ctx->transport->SendEncrypted(proto::AppPacketType::Disconnect, byePkt.data(), byePkt.size());
                 if (i < 3) Sleep(3);
             }
             ctx->transport->Close();
@@ -5209,6 +5262,8 @@ OSMIUM_API int32_t Osmium_RunClientSession(
     std::atomic<uint32_t> droppedFrames{0};
     std::atomic<uint64_t> bytesRecvWindow{0};
     std::atomic<bool> remoteEnded{false};
+    std::mutex remoteEndReasonMutex;
+    std::string remoteEndReason;
 
     std::thread recvThread([&]()
     {
@@ -5370,6 +5425,18 @@ OSMIUM_API int32_t Osmium_RunClientSession(
             }
             else if (type == proto::AppPacketType::Disconnect)
             {
+                if (plain.size() > sizeof(proto::AppPacketHeader))
+                {
+                    const size_t n = std::min<size_t>(plain.size() - sizeof(proto::AppPacketHeader), 256);
+                    std::string payload(
+                        reinterpret_cast<const char*>(plain.data() + sizeof(proto::AppPacketHeader)), n);
+                    while (!payload.empty() && payload.back() == '\0') payload.pop_back();
+                    if (!payload.empty())
+                    {
+                        std::lock_guard<std::mutex> lock(remoteEndReasonMutex);
+                        remoteEndReason = std::move(payload);
+                    }
+                }
                 remoteEnded.store(true);
                 break;
             }
@@ -5535,7 +5602,17 @@ OSMIUM_API int32_t Osmium_RunClientSession(
 
     if (callbacks && callbacks->onEnded)
     {
-        callbacks->onEnded(0, remoteEnded.load() ? "Host ended the session" : "Session closed by user");
+        std::string reason;
+        if (remoteEnded.load())
+        {
+            std::lock_guard<std::mutex> lock(remoteEndReasonMutex);
+            reason = remoteEndReason;
+        }
+        callbacks->onEnded(
+            0,
+            remoteEnded.load()
+                ? (reason.empty() ? "Host ended the session" : reason.c_str())
+                : "Session closed by user");
     }
     return 0;
 }

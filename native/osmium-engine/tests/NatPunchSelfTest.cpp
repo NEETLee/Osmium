@@ -112,6 +112,45 @@ int main()
     CHECK(BlastProbesDue(kBlastSpreadMs / 2) == kBlastPortsPerSocket / 2 + 1);
     CHECK(BlastProbesDue(kBlastSpreadMs * 3) == kBlastPortsPerSocket);
 
+    // Virtual mesh IPv4 (Tailscale 100.64/10) vs carrier CGNAT filtering.
+    const uint32_t tailscaleIp = (100U << 24) | (101U << 16) | (102U << 8) | 103U;
+    const uint32_t lanIp = (192U << 24) | (168U << 16) | (1U << 8) | 10U;
+    const uint32_t pubIp = (8U << 24) | (8U << 16) | (8U << 8) | 8U;
+    const uint32_t benchIp = (198U << 24) | (18U << 16) | (0U << 8) | 1U;
+    CHECK(ClassifyIPv4(tailscaleIp) == IPv4Class::SharedCgnat);
+    CHECK(!IsValidStunMappedIPv4(tailscaleIp));
+    CHECK(IsValidStunMappedIPv4(pubIp));
+    CHECK(ClassifyIPv4(benchIp) == IPv4Class::Invalid);
+
+    const char* localType = nullptr;
+    int tier = 0;
+    CHECK(!ClassifyLocalIPv4Candidate(tailscaleIp, false, localType, tier)); // physical/WWAN CGNAT skipped
+    CHECK(ClassifyLocalIPv4Candidate(tailscaleIp, true, localType, tier) && std::string(localType) == "vpn4" &&
+          tier == 4);
+    CHECK(ClassifyLocalIPv4Candidate(lanIp, false, localType, tier) && std::string(localType) == "lan4" && tier == 1);
+    CHECK(ClassifyLocalIPv4Candidate(lanIp, true, localType, tier) && std::string(localType) == "vpn4" && tier == 4);
+    CHECK(ClassifyLocalIPv4Candidate(pubIp, false, localType, tier) && std::string(localType) == "pub4" && tier == 3);
+    CHECK(!ClassifyLocalIPv4Candidate(pubIp, true, localType, tier));
+
+    CHECK(ClassifyPeerIPv4Candidate(tailscaleIp, "vpn4", tier) && tier == 4);
+    CHECK(!ClassifyPeerIPv4Candidate(tailscaleIp, "srflx", tier));
+    CHECK(!ClassifyPeerIPv4Candidate(tailscaleIp, "lan4", tier));
+    CHECK(ClassifyPeerIPv4Candidate(lanIp, "lan4", tier) && tier == 1);
+    CHECK(ClassifyPeerIPv4Candidate(lanIp, "vpn4", tier) && tier == 4);
+    CHECK(ClassifyIncomingIPv4Tier(tailscaleIp) == 4);
+    CHECK(ClassifyIncomingIPv4Tier(lanIp) == 1);
+    CHECK(ClassifyIncomingIPv4Tier(pubIp) == 3);
+
+    CHECK(IsVirtualMeshInterfaceName("tun0"));
+    CHECK(IsVirtualMeshInterfaceName("utun4"));
+    CHECK(IsVirtualMeshInterfaceName("tailscale0"));
+    CHECK(IsVirtualMeshInterfaceName("wg0"));
+    CHECK(!IsVirtualMeshInterfaceName("rmnet_data0"));
+    CHECK(!IsVirtualMeshInterfaceName("wlan0"));
+    CHECK(IsVirtualMeshAdapterText("Tailscale Tunnel"));
+    CHECK(IsVirtualMeshAdapterText("Wintun Userspace Tunnel"));
+    CHECK(!IsVirtualMeshAdapterText("Intel(R) Wi-Fi 6 AX200"));
+
     std::printf(g_Failures == 0 ? "NatPunchSelfTest: all passed\n" : "NatPunchSelfTest: %d failure(s)\n",
                 g_Failures);
     return g_Failures == 0 ? 0 : 1;

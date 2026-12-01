@@ -1123,8 +1123,9 @@ class RemoteSessionController extends ChangeNotifier {
     void Function()? connectionLost,
     RelayFallbackEvent? allocation,
   }) async {
+    Uri? relayUri;
     try {
-      final relayUri = _buildRelayUri(
+      relayUri = _buildRelayUri(
         relayPath: relayPath,
         sessionId: sessionId,
         relayToken: relayToken,
@@ -1222,6 +1223,9 @@ class RemoteSessionController extends ChangeNotifier {
         onTimeout: () => false,
       );
       if (!ready || aborted() || !identical(_relayWs, ws)) {
+        if (!ready && !aborted()) {
+          _logRelayFailure('peer_ready_timeout', relayUri, sessionId, null);
+        }
         if (identical(_relayWs, ws)) {
           _relayPumpTimer?.cancel();
           _relayPumpTimer = null;
@@ -1231,9 +1235,42 @@ class RemoteSessionController extends ChangeNotifier {
         return false;
       }
       return true;
-    } catch (_) {
+    } catch (e) {
+      _logRelayFailure('connect', relayUri, sessionId, e);
       return false;
     }
+  }
+
+  static void _logRelayFailure(
+    String stage,
+    Uri? relayUri,
+    String sessionId,
+    Object? err,
+  ) {
+    final node = relayUri == null
+        ? 'unknown'
+        : '${relayUri.scheme}://${relayUri.authority}${relayUri.path}';
+    final rawErr = err?.toString() ?? '';
+    final sanitizedErr = rawErr.replaceAll(
+      RegExp("([?&]token=)[^&\\s\"']+", caseSensitive: false),
+      r'$1<redacted>',
+    );
+    final httpMatch = RegExp(
+      r'HTTP status code:\s*(\d{3})',
+      caseSensitive: false,
+    ).firstMatch(sanitizedErr);
+    final sockCode = err is SocketException ? err.osError?.errorCode : null;
+    final parts = <String>[
+      'stage=$stage',
+      'node=$node',
+      if (sessionId.isNotEmpty) 'session=$sessionId',
+      if (httpMatch != null) 'http=${httpMatch.group(1)}',
+      if (sockCode != null) 'sockErr=$sockCode',
+    ];
+    debugPrint(
+      '[OsmiumRelay] failed (${parts.join(', ')})'
+      '${sanitizedErr.isNotEmpty ? ': $sanitizedErr' : ''}',
+    );
   }
 
   void _flushRelayOutgoing(WebSocket ws, Pointer<Void> transport) {
@@ -1574,11 +1611,23 @@ class RemoteSessionController extends ChangeNotifier {
               final map =
                   jsonDecode(utf8.decode(ev.payload)) as Map<String, dynamic>;
               final next = HostSessionStatusDto.fromJson(map);
+              final prev = _hostStatus;
+              final actionChanged = next.lastAction.isNotEmpty &&
+                  ((next.lastActionSeq > 0 &&
+                          next.lastActionSeq != prev.lastActionSeq) ||
+                      next.lastAction != prev.lastAction);
               final sizeChanged =
-                  next.streamWidth != _hostStatus.streamWidth ||
-                  next.streamHeight != _hostStatus.streamHeight;
+                  next.streamWidth != prev.streamWidth ||
+                  next.streamHeight != prev.streamHeight;
               _hostStatus = next;
               _virtualSpeaker = next.virtualSpeakerActive;
+              if (actionChanged) {
+                if (next.lastAction == 'VIRTUAL_SPEAKER_ROUTE_FAILED') {
+                  _emitToast('被控端静音切换失败，请重试');
+                } else if (next.lastAction == 'AUDIO_DRIVER_UNAVAILABLE') {
+                  _emitToast('被控端虚拟音频驱动未就绪，无法启用');
+                }
+              }
               _restoreProfile();
               if (sizeChanged &&
                   next.streamWidth > 0 &&
@@ -1725,13 +1774,52 @@ class RemoteSessionController extends ChangeNotifier {
     });
   }
 
+  String _formatRemoteEndReason(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty ||
+        trimmed == 'Host disconnected' ||
+        trimmed.toLowerCase().contains('host ended')) {
+      return '被控端已主动断开连接';
+    }
+    if (trimmed == 'HOST_CAPTURE_INIT_FAILED') {
+      return '被控端屏幕采集初始化失败';
+    }
+    String codecArg(String s) {
+      final idx = s.indexOf(':');
+      if (idx < 0 || idx + 1 >= s.length) return '';
+      final v = s.substring(idx + 1).trim();
+      return v.toUpperCase() == 'AUTO' ? '' : v;
+    }
+
+    if (trimmed.startsWith('HOST_HW_ENCODER_UNAVAILABLE')) {
+      final c = codecArg(trimmed);
+      return c.isEmpty
+          ? '被控端硬件编码不可用，请改用自动编码或检查显卡驱动'
+          : '被控端不支持或无法启动 $c 硬件编码，请切换编码格式或改用自动编码';
+    }
+    if (trimmed.startsWith('HOST_ENCODER_UNSUPPORTED')) {
+      final c = codecArg(trimmed);
+      return c.isEmpty
+          ? '被控端不支持当前编码配置'
+          : '被控端不支持当前 $c 编码模式';
+    }
+    if (trimmed.startsWith('HOST_ENCODER_INIT_FAILED')) {
+      final c = codecArg(trimmed);
+      return c.isEmpty
+          ? '被控端视频编码器初始化失败'
+          : '被控端 $c 视频编码器初始化失败';
+    }
+    return trimmed;
+  }
+
   void _handleRemoteEnded(String reason) {
     // The peer already ended the session; never answer with another end.
     _signalingEndSent = true;
     _cleanupNative(notifySignaling: false);
+    final display = _formatRemoteEndReason(reason);
     _phase = SessionPhase.ended;
-    _statusText = reason;
-    _errorMessage = reason;
+    _statusText = display;
+    _errorMessage = display;
     notifyListeners();
   }
 

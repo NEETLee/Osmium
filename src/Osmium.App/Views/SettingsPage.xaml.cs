@@ -577,6 +577,7 @@ public sealed partial class SettingsPage : Page
 
         RowHostDisplay.Title = LocalizationService.GetString("Host_RowDisplay");
         RowHostMaxRes.Title = LocalizationService.GetString("Host_RowMaxRes");
+        RowHostMaxRes.Description = LocalizationService.GetString("Host_RowMaxResDesc");
         RowHostLimitVideoRates.Title = LocalizationService.GetString("Host_LimitVideoRates");
         RowHostMaxFps.Title = LocalizationService.GetString("Host_RowMaxFps");
         RowHostMaxBitrate.Title = LocalizationService.GetString("Host_RowMaxBitrate");
@@ -661,6 +662,7 @@ public sealed partial class SettingsPage : Page
             ("Host_PolicyOnStartup", "2"));
 
         RowClientRes.Title = LocalizationService.GetString("Set_ResTitle");
+        RowClientRes.Description = LocalizationService.GetString("Set_ResDesc");
         BtnCustomRes.Content = LocalizationService.GetString("Set_CustomBtn");
         RowClientFps.Title = LocalizationService.GetString("Set_FpsTitle");
         BtnCustomFps.Content = LocalizationService.GetString("Set_CustomBtn");

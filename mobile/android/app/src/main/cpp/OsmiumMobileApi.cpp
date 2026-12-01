@@ -485,7 +485,15 @@ namespace
                 else if (type == osmium::proto::AppPacketType::Disconnect)
                 {
                     ctx->sessionActive.store(false, std::memory_order_release);
-                    ctx->PushStringEvent(4, "Host disconnected");
+                    std::string reason = "Host disconnected";
+                    if (plain.size() > sizeof(osmium::proto::AppPacketHeader))
+                    {
+                        const size_t n = std::min<size_t>(plain.size() - sizeof(osmium::proto::AppPacketHeader), 256);
+                        std::string payload(reinterpret_cast<const char*>(plain.data() + sizeof(osmium::proto::AppPacketHeader)), n);
+                        while (!payload.empty() && payload.back() == '\0') payload.pop_back();
+                        if (!payload.empty()) reason = std::move(payload);
+                    }
+                    ctx->PushStringEvent(4, reason);
                     ended = true;
                     break;
                 }

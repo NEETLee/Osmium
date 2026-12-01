@@ -105,6 +105,7 @@
   <data name="Host_SecPermissions" xml:space="preserve"><value>声音与权限</value></data>
   <data name="Host_RowDisplay" xml:space="preserve"><value>共享显示器</value></data>
   <data name="Host_RowMaxRes" xml:space="preserve"><value>最大输出分辨率</value></data>
+  <data name="Host_RowMaxResDesc" xml:space="preserve"><value>仅限制串流编码尺寸上限，超出时等比缩小，不会改变显示器物理分辨率</value></data>
   <data name="Host_ResNative" xml:space="preserve"><value>保持显示器原生分辨率</value></data>
   <data name="Host_LimitVideoRates" xml:space="preserve"><value>限制远程帧率和码率</value></data>
   <data name="Host_RowMaxFps" xml:space="preserve"><value>最高帧率上限</value></data>
@@ -166,6 +167,7 @@
   <data name="Tray_Exit" xml:space="preserve"><value>退出Osmium</value></data>
   <data name="Tray_TooltipControlling" xml:space="preserve"><value>Osmium - 正在被远程控制</value></data>
   <data name="Set_ResTitle" xml:space="preserve"><value>分辨率</value></data>
+  <data name="Set_ResDesc" xml:space="preserve"><value>串流编码尺寸上限，超出时等比缩小，不会修改远端显示器分辨率</value></data>
   <data name="Set_ResAutoHost" xml:space="preserve"><value>跟随被控端原生分辨率</value></data>
   <data name="Set_ResNativeLabel" xml:space="preserve"><value>显示器{0} - {1}×{2}</value></data>
   <data name="Set_ResCustomLabel" xml:space="preserve"><value>自定义 - {0}×{1}</value></data>
@@ -424,6 +426,13 @@
   <data name="Session_CopyBtn" xml:space="preserve"><value>复制</value></data>
   <data name="Session_EndedByHost" xml:space="preserve"><value>被控端已主动断开连接</value></data>
   <data name="Session_EndedFmt" xml:space="preserve"><value>连接已断开: {0}</value></data>
+  <data name="Session_EndedHostCaptureFailed" xml:space="preserve"><value>被控端屏幕采集初始化失败</value></data>
+  <data name="Session_EndedHostHwEncoderUnavailable" xml:space="preserve"><value>被控端硬件编码不可用，请改用自动编码或检查显卡驱动</value></data>
+  <data name="Session_EndedHostHwEncoderUnavailableFmt" xml:space="preserve"><value>被控端不支持或无法启动 {0} 硬件编码，请切换编码格式或改用自动编码</value></data>
+  <data name="Session_EndedHostEncoderUnsupported" xml:space="preserve"><value>被控端不支持当前编码配置</value></data>
+  <data name="Session_EndedHostEncoderUnsupportedFmt" xml:space="preserve"><value>被控端不支持当前 {0} 编码模式</value></data>
+  <data name="Session_EndedHostEncoderFailed" xml:space="preserve"><value>被控端视频编码器初始化失败</value></data>
+  <data name="Session_EndedHostEncoderFailedFmt" xml:space="preserve"><value>被控端 {0} 视频编码器初始化失败</value></data>
   <data name="Session_ToastLinkInterruptedFmt" xml:space="preserve"><value>网络波动，正在恢复连接…（已中断 {0} 秒）</value></data>
   <data name="Session_ToastLinkRestored" xml:space="preserve"><value>连接已恢复</value></data>
   <data name="Session_LinkLostReason" xml:space="preserve"><value>网络中断超过 20 秒</value></data>
@@ -440,6 +449,8 @@
   <data name="Session_NoticeDriverUninstallFailed" xml:space="preserve"><value>被控端虚拟外设驱动卸载失败</value></data>
   <data name="Session_NoticeDriverMgmtDisabled" xml:space="preserve"><value>被控端未开启允许远程安装/卸载虚拟驱动权限</value></data>
   <data name="Session_NoticeDriverMgmtDenied" xml:space="preserve"><value>被控端用户拒绝了本次远程驱动操作请求</value></data>
+  <data name="Session_NoticeAudioDriverUnavailable" xml:space="preserve"><value>被控端虚拟音频驱动未就绪，无法启用</value></data>
+  <data name="Session_NoticeVirtualSpeakerFailed" xml:space="preserve"><value>被控端静音切换失败，请重试</value></data>
   <data name="Session_RouteLan" xml:space="preserve"><value>局域网直连</value></data>
   <data name="Session_RouteIpv6" xml:space="preserve"><value>IPv6公网直连</value></data>
   <data name="Session_RouteDirect" xml:space="preserve"><value>直接连接</value></data>

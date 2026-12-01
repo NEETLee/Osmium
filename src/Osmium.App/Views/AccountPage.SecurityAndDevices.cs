@@ -1757,10 +1757,44 @@ public sealed partial class AccountPage : Page
                 IsEnabled = !hostControlled
             };
             string targetId = dev.DeviceId;
+            string normTargetId = DeviceIdentity.NormalizeDeviceId(targetId);
             removeBtn.Click += async (_, _) =>
             {
+                if (App.Engine.Coordinator.IsHostStreaming) return;
                 removeBtn.IsEnabled = false;
-                await App.Engine.AccountService.RemoveDeviceAsync(targetId);
+                try
+                {
+                    var res = await App.Engine.AccountService.RemoveDeviceAsync(targetId);
+                    if (res.Ok)
+                    {
+                        var s = App.Engine.SettingsService.Settings;
+                        if (s.HiddenSidebarDeviceIds != null && s.HiddenSidebarDeviceIds.Remove(normTargetId))
+                        {
+                            App.Engine.SettingsService.SaveSettings();
+                        }
+
+                        App.MainWindowInstance?.SyncSameAccountPeerNavItems();
+                        ShowStatus(
+                            InfoBarSeverity.Success,
+                            LocalizationService.GetString("Set_DeviceSignOutSuccess"));
+                        if (res.Data == null)
+                        {
+                            RenderDevicesList(App.Engine.AccountService.SameAccountDevices);
+                        }
+                    }
+                    else
+                    {
+                        ShowStatus(
+                            InfoBarSeverity.Error,
+                            App.Engine.AccountService.FormatFriendlyError(res.Code, res.HttpStatusCode));
+                        removeBtn.IsEnabled = !App.Engine.Coordinator.IsHostStreaming;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ShowStatus(InfoBarSeverity.Error, ex.Message);
+                    removeBtn.IsEnabled = !App.Engine.Coordinator.IsHostStreaming;
+                }
             };
             rightStack.Children.Add(removeBtn);
 

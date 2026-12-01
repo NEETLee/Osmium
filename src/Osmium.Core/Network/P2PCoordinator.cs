@@ -217,6 +217,13 @@ public sealed class HostSessionStatusDto
         set;
     } = string.Empty;
 
+    [JsonPropertyName("lastActionSeq")]
+    public uint LastActionSeq
+    {
+        get;
+        set;
+    }
+
     [JsonPropertyName("displays")]
     public List<HostStatusDisplayDto> Displays
     {

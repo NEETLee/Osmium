@@ -1561,7 +1561,7 @@ class _MeTabState extends ConsumerState<MeTab> {
                             child: Column(
                               children: [
                                 MiuixOverlayDropdownPreference(
-                                  title: '分辨率',
+                                  title: '串流分辨率上限',
                                   startAction: const OsmiumPrefIcon(
                                     Icons.aspect_ratio_rounded,
                                   ),

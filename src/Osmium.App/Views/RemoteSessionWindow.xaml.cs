@@ -784,7 +784,8 @@ public sealed partial class RemoteSessionWindow : Window
             bool nativeSizeChanged = dto.NativeWidth != _hostStatus.NativeWidth ||
                                      dto.NativeHeight != _hostStatus.NativeHeight;
             bool lastActionChanged = !string.IsNullOrEmpty(dto.LastAction) &&
-                                     dto.LastAction != _hostStatus.LastAction;
+                                     ((dto.LastActionSeq > 0 && dto.LastActionSeq != _hostStatus.LastActionSeq) ||
+                                      dto.LastAction != _hostStatus.LastAction);
 
             if (_pendingDisplaySwitchIndex >= 0)
             {
@@ -839,12 +840,30 @@ public sealed partial class RemoteSessionWindow : Window
 
             if (lastActionChanged)
             {
+                if (dto.LastAction is "AUDIO_UPDATED" or "AUDIO_DRIVER_UNAVAILABLE" or "VIRTUAL_SPEAKER_ROUTE_FAILED")
+                {
+                    _virtualSpeakerEnabled = dto.VirtualSpeakerActive;
+                    _virtualMicEnabled = dto.VirtualMicActive;
+                    _isUpdatingUi = true;
+                    try
+                    {
+                        VirtualSpeakerMenuItem.IsChecked = _virtualSpeakerEnabled;
+                        VirtualMicMenuItem.IsChecked = _virtualMicEnabled;
+                    }
+                    finally
+                    {
+                        _isUpdatingUi = false;
+                    }
+                }
+
                 string? noticeKey = dto.LastAction switch
                 {
                     "SAS_SENT" => "Session_NoticeSasSent",
                     "SAS_NEEDS_ADMIN" => "Session_NoticeSasNeedsAdmin",
                     "TASKMGR_OPENED" => "Session_NoticeTaskMgrOpened",
                     "PRIVACY_SCREEN_UNAVAILABLE" => "Session_PrivacyScreenUnavailable",
+                    "AUDIO_DRIVER_UNAVAILABLE" => "Session_NoticeAudioDriverUnavailable",
+                    "VIRTUAL_SPEAKER_ROUTE_FAILED" => "Session_NoticeVirtualSpeakerFailed",
                     "DRIVER_INSTALLED" => "Session_NoticeDriverInstalled",
                     "DRIVER_INSTALL_FAILED" => "Session_NoticeDriverInstallFailed",
                     "DRIVER_UNINSTALLED" => "Session_NoticeDriverUninstalled",

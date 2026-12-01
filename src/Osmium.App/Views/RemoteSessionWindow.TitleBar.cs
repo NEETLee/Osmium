@@ -939,9 +939,52 @@ public sealed partial class RemoteSessionWindow : Window
     }
 
     private static string BuildSessionEndedText(string? msg)
-        => string.IsNullOrWhiteSpace(msg) || msg.Contains("Host ended", StringComparison.OrdinalIgnoreCase)
-            ? LocalizationService.GetString("Session_EndedByHost")
-            : LocalizationService.Format("Session_EndedFmt", msg);
+    {
+        if (string.IsNullOrWhiteSpace(msg) || msg.Contains("Host ended", StringComparison.OrdinalIgnoreCase))
+        {
+            return LocalizationService.GetString("Session_EndedByHost");
+        }
+
+        string trimmed = msg.Trim();
+        if (trimmed == "HOST_CAPTURE_INIT_FAILED")
+        {
+            return LocalizationService.GetString("Session_EndedHostCaptureFailed");
+        }
+
+        if (trimmed.StartsWith("HOST_HW_ENCODER_UNAVAILABLE", StringComparison.Ordinal))
+        {
+            string codec = ExtractEndedCodeArg(trimmed);
+            return string.IsNullOrEmpty(codec)
+                ? LocalizationService.GetString("Session_EndedHostHwEncoderUnavailable")
+                : LocalizationService.Format("Session_EndedHostHwEncoderUnavailableFmt", codec);
+        }
+
+        if (trimmed.StartsWith("HOST_ENCODER_UNSUPPORTED", StringComparison.Ordinal))
+        {
+            string codec = ExtractEndedCodeArg(trimmed);
+            return string.IsNullOrEmpty(codec)
+                ? LocalizationService.GetString("Session_EndedHostEncoderUnsupported")
+                : LocalizationService.Format("Session_EndedHostEncoderUnsupportedFmt", codec);
+        }
+
+        if (trimmed.StartsWith("HOST_ENCODER_INIT_FAILED", StringComparison.Ordinal))
+        {
+            string codec = ExtractEndedCodeArg(trimmed);
+            return string.IsNullOrEmpty(codec)
+                ? LocalizationService.GetString("Session_EndedHostEncoderFailed")
+                : LocalizationService.Format("Session_EndedHostEncoderFailedFmt", codec);
+        }
+
+        return LocalizationService.Format("Session_EndedFmt", trimmed);
+    }
+
+    private static string ExtractEndedCodeArg(string code)
+    {
+        int idx = code.IndexOf(':');
+        if (idx < 0 || idx + 1 >= code.Length) return string.Empty;
+        string arg = code[(idx + 1)..].Trim();
+        return string.Equals(arg, "AUTO", StringComparison.OrdinalIgnoreCase) ? string.Empty : arg;
+    }
 
     private void HandleRemoteSessionEnded(string? msg)
     {

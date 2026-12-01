@@ -54,6 +54,7 @@ namespace osmium
         bool IsVirtualSpeakerActive() const { return m_SpeakerActive.load(); }
         size_t PopSpeakerPcm48kStereo(int16_t* outSamples, size_t maxFrames);
         bool IsHostPlaybackRoutedToVirtualSpeaker() const { return m_DefaultRenderSwitched.load(); }
+        bool LastSpeakerRouteFailed() const { return m_LastSpeakerRouteFailed.load(); }
 
     private:
         struct PendingMouseSubmit;
@@ -101,5 +102,6 @@ namespace osmium
         std::mutex m_AudioPolicyMutex;
         std::wstring m_OriginalDefaultRenderId;
         std::atomic<bool> m_DefaultRenderSwitched{false};
+        std::atomic<bool> m_LastSpeakerRouteFailed{false};
     };
 }

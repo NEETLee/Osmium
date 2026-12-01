@@ -277,4 +277,138 @@ namespace osmium::natpunch
         return static_cast<int>(static_cast<int64_t>(kBlastPortsPerSocket) * static_cast<int64_t>(elapsedMs) /
                                 kBlastSpreadMs) + 1;
     }
+
+    enum class IPv4Class : uint8_t
+    {
+        Invalid,
+        Loopback,
+        Lan,
+        SharedCgnat,
+        Public
+    };
+
+    inline IPv4Class ClassifyIPv4(uint32_t ipHost)
+    {
+        if ((ipHost >> 24) == 0 || ipHost >= 0xE0000000U) return IPv4Class::Invalid;
+        if ((ipHost >> 24) == 127) return IPv4Class::Loopback;
+        if ((ipHost & 0xFFC00000U) == 0x64400000U) return IPv4Class::SharedCgnat; // 100.64.0.0/10 (RFC 6598 / Tailscale)
+        if ((ipHost >> 16) == 0xA9FEU) return IPv4Class::Invalid;                 // 169.254.0.0/16
+        if ((ipHost & 0xFFFE0000U) == 0xC6120000U) return IPv4Class::Invalid;     // 198.18.0.0/15
+        if ((ipHost & 0xFFFFFF00U) == 0xC0000000U ||
+            (ipHost & 0xFFFFFF00U) == 0xC0000200U ||
+            (ipHost & 0xFFFFFF00U) == 0xC6336400U ||
+            (ipHost & 0xFFFFFF00U) == 0xCB007100U)
+        {
+            return IPv4Class::Invalid;
+        }
+        if ((ipHost >> 24) == 10 ||
+            (ipHost & 0xFFF00000U) == 0xAC100000U ||
+            (ipHost >> 16) == 0xC0A8U)
+        {
+            return IPv4Class::Lan;
+        }
+        return IPv4Class::Public;
+    }
+
+    // STUN reflexive addresses inside 100.64/10 are carrier CGNAT, not reachable overlay peers.
+    inline bool IsValidStunMappedIPv4(uint32_t ipHost)
+    {
+        const IPv4Class cls = ClassifyIPv4(ipHost);
+        return cls != IPv4Class::Invalid && cls != IPv4Class::SharedCgnat;
+    }
+
+    inline std::string ToLowerAscii(const char* text)
+    {
+        std::string out;
+        if (!text) return out;
+        for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p; ++p)
+        {
+            const unsigned char c = *p;
+            out.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : static_cast<char>(c));
+        }
+        return out;
+    }
+
+    inline bool IsVirtualMeshInterfaceName(const char* ifName)
+    {
+        const std::string lower = ToLowerAscii(ifName);
+        if (lower.empty()) return false;
+        static constexpr const char* kPrefixes[] = {
+            "tun", "utun", "tap", "wg", "tailscale", "zerotier", "zt", "easytier", "nebula", "headscale"
+        };
+        for (const char* prefix : kPrefixes)
+        {
+            if (lower.rfind(prefix, 0) == 0) return true;
+        }
+        return false;
+    }
+
+    inline bool IsVirtualMeshAdapterText(const char* text)
+    {
+        const std::string lower = ToLowerAscii(text);
+        if (lower.empty()) return false;
+        static constexpr const char* kTokens[] = {
+            "tailscale", "wireguard", "wintun", "zerotier", "easytier", "nebula", "headscale"
+        };
+        for (const char* tok : kTokens)
+        {
+            if (lower.find(tok) != std::string::npos) return true;
+        }
+        return false;
+    }
+
+    inline bool ClassifyLocalIPv4Candidate(uint32_t ipHost, bool isVirtualMesh, const char*& outType, int& outTier)
+    {
+        const IPv4Class cls = ClassifyIPv4(ipHost);
+        if (cls == IPv4Class::Invalid || cls == IPv4Class::Loopback) return false;
+        if (cls == IPv4Class::SharedCgnat)
+        {
+            if (!isVirtualMesh) return false;
+            outType = "vpn4";
+            outTier = 4;
+            return true;
+        }
+        if (cls == IPv4Class::Lan)
+        {
+            outType = isVirtualMesh ? "vpn4" : "lan4";
+            outTier = isVirtualMesh ? 4 : 1;
+            return true;
+        }
+        if (isVirtualMesh) return false;
+        outType = "pub4";
+        outTier = 3;
+        return true;
+    }
+
+    inline bool ClassifyPeerIPv4Candidate(uint32_t ipHost, const std::string& candType, int& outTier)
+    {
+        const IPv4Class cls = ClassifyIPv4(ipHost);
+        if (cls == IPv4Class::Invalid) return false;
+        if (cls == IPv4Class::SharedCgnat)
+        {
+            if (candType != "vpn4") return false;
+            outTier = 4;
+            return true;
+        }
+        if (cls == IPv4Class::Loopback)
+        {
+            outTier = 1;
+            return true;
+        }
+        if (cls == IPv4Class::Lan)
+        {
+            outTier = (candType == "vpn4") ? 4 : 1;
+            return true;
+        }
+        outTier = 3;
+        return true;
+    }
+
+    inline int ClassifyIncomingIPv4Tier(uint32_t ipHost)
+    {
+        const IPv4Class cls = ClassifyIPv4(ipHost);
+        if (cls == IPv4Class::Lan || cls == IPv4Class::Loopback) return 1;
+        if (cls == IPv4Class::SharedCgnat) return 4;
+        return 3;
+    }
 }

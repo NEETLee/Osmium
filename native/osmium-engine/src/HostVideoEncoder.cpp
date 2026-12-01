@@ -430,6 +430,7 @@ namespace osmium
         m_OutHeight = std::max(144, m_OutHeight);
         m_Pts = 0;
         m_IsWanRoute = isWanRoute;
+        m_LastErrorCode.clear();
         m_HdrActive = false;
         m_Yuv444Active = false;
         m_ForcedIdrMissCount = 0;
@@ -816,7 +817,28 @@ namespace osmium
             }
         }
 
-        OSM_LOG_ERROR("No suitable video encoder could be initialized");
+        const char* requestedCodecLabel = (codecPreference == 1)
+                                              ? "H.264"
+                                              : (codecPreference == 2 ? "HEVC" : (codecPreference == 3 ? "AV1" : "AUTO"));
+        if (ordered.empty())
+        {
+            m_LastErrorCode = std::string("HOST_ENCODER_UNSUPPORTED:") + requestedCodecLabel;
+            OSM_LOG_ERROR("No encoder candidate matches requested codec=%s encoderPreference=%d",
+                          requestedCodecLabel, encoderPreference);
+            return false;
+        }
+
+        if (encoderPreference == 1)
+        {
+            m_LastErrorCode = std::string("HOST_HW_ENCODER_UNAVAILABLE:") + requestedCodecLabel;
+        }
+        else
+        {
+            m_LastErrorCode = std::string("HOST_ENCODER_INIT_FAILED:") + requestedCodecLabel;
+        }
+        OSM_LOG_ERROR("No suitable video encoder could be initialized (code=%s, codecPref=%d, encPref=%d, %dx%d, hdr=%d, yuv444=%d)",
+                      m_LastErrorCode.c_str(), codecPreference, encoderPreference,
+                      m_OutWidth, m_OutHeight, enableHdr ? 1 : 0, enableYuv444 ? 1 : 0);
         return false;
     }
 
@@ -1000,8 +1022,16 @@ namespace osmium
             }
         }
 
-        if (avcodec_open2(ctx, codec, nullptr) < 0)
+        const int openErr = avcodec_open2(ctx, codec, nullptr);
+        if (openErr < 0)
         {
+            char errBuf[AV_ERROR_MAX_STRING_SIZE] = {};
+            av_make_error_string(errBuf, sizeof(errBuf), openErr);
+            OSM_LOG_WARN("HostVideoEncoder: %s open failed (codec=%s, gpu=%s, %dx%d, hdr=%d, yuv444=%d, d3d11=%d, compat=%d): %s (%d)",
+                         cand.ffmpegName, cand.codecDisplay,
+                         (gpuTarget && !gpuTarget->gpuName.empty()) ? gpuTarget->gpuName.c_str() : "Auto",
+                         m_OutWidth, m_OutHeight, wantHdr ? 1 : 0, wantYuv444 ? 1 : 0,
+                         usedHwFrames ? 1 : 0, compatMode ? 1 : 0, errBuf, openErr);
             avcodec_free_context(&ctx);
             if (isNvenc && !compatMode)
             {

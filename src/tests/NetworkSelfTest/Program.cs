@@ -22,6 +22,23 @@ using var socket = await StaggeredTcpConnect.ConnectAsync(
     [IPAddress.Parse("127.0.0.2"), IPAddress.Loopback], ((IPEndPoint)listener.LocalEndpoint).Port,
     () => new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp), timeout.Token);
 Check(((IPEndPoint)socket.RemoteEndPoint!).Address.Equals(IPAddress.Loopback));
+
+var relayUri = new Uri("wss://relay.example.com/relay?sessionId=sess-1234&role=client&token=super-secret-token&flow=1");
+var headers = new Dictionary<string, IEnumerable<string>>
+{
+    ["X-Request-Id"] = ["req-abc-999"]
+};
+var relayEx = new System.Net.WebSockets.WebSocketException(
+    System.Net.WebSockets.WebSocketError.NotAWebSocket,
+    $"Server returned 500 for {relayUri}");
+string diag = RelayDiagnostics.FormatFailure(
+    relayUri, 1, "connect", HttpStatusCode.InternalServerError, headers, relayEx);
+Check(diag.Contains("node=wss://relay.example.com/relay", StringComparison.Ordinal));
+Check(diag.Contains("session=sess-1234", StringComparison.Ordinal));
+Check(diag.Contains("http=500", StringComparison.Ordinal));
+Check(diag.Contains("reqId=X-Request-Id=req-abc-999", StringComparison.Ordinal));
+Check(!diag.Contains("super-secret-token", StringComparison.Ordinal));
+
 Console.WriteLine("Relay send window and connection fallback passed.");
 
 static void Check(bool condition)
