@@ -21,7 +21,7 @@
                             IsHitTestVisible="False" />
 
             <controls:CursorLockGrid x:Name="VideoInputSurface"
-                                     Background="#01000000"
+                                     Background="Transparent"
                                      ManipulationMode="None"
                                      IsTabStop="True"
                                      UseSystemFocusVisuals="False"

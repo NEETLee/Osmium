@@ -282,6 +282,7 @@ public sealed partial class QuickLaunchPage : Page
             DeviceFilterCombo.IsEnabled = false;
             RefreshBtn.IsEnabled = false;
             LoggedOutStatePanel.Visibility = Visibility.Visible;
+            LoadingPanelRing.IsActive = false;
             LoadingPanel.Visibility = Visibility.Collapsed;
             EmptyStatePanel.Visibility = Visibility.Collapsed;
             AppsScrollViewer.Visibility = Visibility.Collapsed;
@@ -374,6 +375,7 @@ public sealed partial class QuickLaunchPage : Page
         if (!App.Engine.AccountService.IsLoggedIn)
         {
             LoggedOutStatePanel.Visibility = Visibility.Visible;
+            LoadingPanelRing.IsActive = false;
             LoadingPanel.Visibility = Visibility.Collapsed;
             EmptyStatePanel.Visibility = Visibility.Collapsed;
             AppsScrollViewer.Visibility = Visibility.Collapsed;
@@ -384,11 +386,13 @@ public sealed partial class QuickLaunchPage : Page
         if (_isLoading && _apps.Count == 0)
         {
             LoadingPanel.Visibility = Visibility.Visible;
+            LoadingPanelRing.IsActive = true;
             EmptyStatePanel.Visibility = Visibility.Collapsed;
             AppsScrollViewer.Visibility = Visibility.Collapsed;
             return;
         }
 
+        LoadingPanelRing.IsActive = false;
         LoadingPanel.Visibility = Visibility.Collapsed;
 
         var filtered = _selectedDeviceFilter == "ALL"

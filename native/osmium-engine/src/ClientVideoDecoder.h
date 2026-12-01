@@ -121,7 +121,11 @@ namespace osmium
         bool PresentSoftwareFrame(AVFrame* frame, bool srcHdr, const OsmiumClientStats& stats,
                                   bool forceImmediatePresent);
         bool RenderHwSurfaceLocked(ID3D11Texture2D* srcTex, UINT subresource, int frameW, int frameH, bool srcHdr,
-                                   UINT syncInterval, const OsmiumClientStats* stats);
+                                   bool fullRange, UINT syncInterval, const OsmiumClientStats* stats);
+        bool RenderYuvShaderLocked(ID3D11Texture2D* srcTex, UINT subresource, const D3D11_TEXTURE2D_DESC& srcDesc,
+                                   int frameW, int frameH, bool srcHdr, bool fullRange, UINT syncInterval,
+                                   const OsmiumClientStats* stats);
+        void ClearHwViewCaches();
         bool RenderQuadSrvLocked(ID3D11ShaderResourceView* srv, int fw, int fh, bool srcHdr, UINT syncInterval,
                                  const OsmiumClientStats* stats);
         bool RenderBgraQuadLocked(int fw, int fh, bool srcHdr, UINT syncInterval, const OsmiumClientStats* stats);
@@ -174,13 +178,26 @@ namespace osmium
 
         Microsoft::WRL::ComPtr<ID3D11VertexShader> m_VS;
         Microsoft::WRL::ComPtr<ID3D11PixelShader> m_PS;
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> m_YuvPS;
         Microsoft::WRL::ComPtr<ID3D11Buffer> m_QuadCb;
+        Microsoft::WRL::ComPtr<ID3D11Buffer> m_YuvCb;
         Microsoft::WRL::ComPtr<ID3D11SamplerState> m_Sampler;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_BgraTex;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_BgraSrv;
         DXGI_FORMAT m_BgraTexFmt = DXGI_FORMAT_UNKNOWN;
         int m_BgraTexW = 0;
         int m_BgraTexH = 0;
+
+        // Cached per-slice views for the active D3D11VA texture array to avoid per-frame COM/driver allocations.
+        struct YuvSliceSrvs
+        {
+            Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> ySrv;
+            Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> uvSrv;
+        };
+        ID3D11Texture2D* m_CachedYuvTex = nullptr;
+        std::map<UINT, YuvSliceSrvs> m_CachedYuvSrvs;
+        ID3D11Texture2D* m_CachedVpTex = nullptr;
+        std::map<UINT, Microsoft::WRL::ComPtr<ID3D11VideoProcessorInputView>> m_CachedVpInViews;
 
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_HdrIntermTex;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_HdrIntermSrv;
@@ -189,10 +206,14 @@ namespace osmium
         int m_HdrIntermH = 0;
 
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_LastHwTex;
+        int m_LastHwTexW = 0;
+        int m_LastHwTexH = 0;
         int m_LastHwW = 0;
         int m_LastHwH = 0;
         DXGI_FORMAT m_LastHwFmt = DXGI_FORMAT_UNKNOWN;
         bool m_LastHwHdr = false;
+        bool m_LastHwFullRange = false;
+        uint64_t m_LastHwSnapshotMs = 0;
         bool m_HasLastFrame = false;
         bool m_LastWasHw = false;
         bool m_VpOutputHdr = false;

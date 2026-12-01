@@ -111,7 +111,7 @@
                             VerticalAlignment="Center"
                             Spacing="10"
                             Visibility="Collapsed">
-                    <ProgressRing IsActive="True" Width="30" Height="30" />
+                    <ProgressRing x:Name="LoadingPanelRing" IsActive="False" Width="30" Height="30" />
                     <TextBlock x:Name="LoadingText"
                                FontSize="12.5"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
