@@ -76,6 +76,7 @@ namespace osmium::mobile
         m_ConfiguredMaxInput = 0;
         m_ConsecutiveNoOutput = 0;
         m_FlushAttempts = 0;
+        m_IsHdr = false;
         m_InFlightFrames.store(0, std::memory_order_relaxed);
     }
 
@@ -113,14 +114,17 @@ namespace osmium::mobile
         uint8_t codecId,
         uint16_t width,
         uint16_t height,
+        uint8_t colorFlags,
         size_t minInputBytes)
     {
         if (!m_Window || width == 0 || height == 0) return false;
 
+        const bool isHdr = (colorFlags & proto::kVideoFlagHdr) != 0;
         if (m_Codec &&
             m_CodecId.load(std::memory_order_relaxed) == codecId &&
             m_Width.load(std::memory_order_relaxed) == width &&
             m_Height.load(std::memory_order_relaxed) == height &&
+            m_IsHdr == isHdr &&
             (m_ConfiguredMaxInput == 0 || minInputBytes <= m_ConfiguredMaxInput))
         {
             return true;
@@ -156,6 +160,11 @@ namespace osmium::mobile
             if (profile <= 1)
             {
                 AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, maxInputSize);
+                // Explicitly tag surface dataspace so SDR<->HDR transitions configure
+                // BT.2020 PQ (6/6) or BT.709 SDR (1/3) cleanly without washed-out grey output.
+                AMediaFormat_setInt32(fmt, "color-standard", isHdr ? 6 : 1);
+                AMediaFormat_setInt32(fmt, "color-transfer", isHdr ? 6 : 3);
+                AMediaFormat_setInt32(fmt, "color-range", 2);
             }
             if (profile == 0)
             {
@@ -213,12 +222,14 @@ namespace osmium::mobile
         m_CodecId.store(codecId, std::memory_order_relaxed);
         m_Width.store(width, std::memory_order_relaxed);
         m_Height.store(height, std::memory_order_relaxed);
+        m_IsHdr = isHdr;
         m_ConfiguredMaxInput = (usedProfile <= 1) ? static_cast<size_t>(maxInputSize) : 0;
         m_ConsecutiveNoOutput = 0;
         m_FlushAttempts = 0;
         m_InFlightFrames.store(0, std::memory_order_relaxed);
         m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
-        LOGI("AMediaCodec started: %s %ux%u (profile=%d, maxIn=%d)", mime, width, height, usedProfile, maxInputSize);
+        LOGI("AMediaCodec started: %s %ux%u hdr=%d (profile=%d, maxIn=%d)",
+             mime, width, height, isHdr ? 1 : 0, usedProfile, maxInputSize);
         return true;
     }
 
@@ -328,7 +339,7 @@ namespace osmium::mobile
         if (frame.payload.empty()) return 0;
 
         std::lock_guard<std::mutex> lock(m_Mutex);
-        if (!EnsureConfiguredLocked(frame.codecId, frame.width, frame.height, frame.payload.size()))
+        if (!EnsureConfiguredLocked(frame.codecId, frame.width, frame.height, frame.colorFlags, frame.payload.size()))
         {
             return 0;
         }

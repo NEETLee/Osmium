@@ -48,7 +48,11 @@ namespace osmium
         void OnWindowResized(int width, int height, float dpiScale = 1.0f);
         void RepaintIfResized();
         void SetVsync(bool enableVsync) { m_Vsync.store(enableVsync); }
-        void SetHdrRequested(bool hdr) { m_WantHdr.store(hdr); }
+        void SetHdrRequested(bool hdr)
+        {
+            m_WantHdr.store(hdr);
+            m_ForceHdrRefresh.store(true);
+        }
         void SetOverlayVisible(bool visible) { m_ShowOverlay.store(visible); }
         void ToggleOverlay() { m_ShowOverlay.store(!m_ShowOverlay.load()); }
 
@@ -109,7 +113,8 @@ namespace osmium
         bool InitD3D11Composition(IUnknown* panelUnk, bool hdr);
         bool TryOpenHwDecoderOnDevice(const AVCodec* decoder, ID3D11Device* dev, ID3D11DeviceContext* ctx,
                                       int width, int height);
-        bool InitVideoProcessor(int srcW, int srcH, DXGI_FORMAT srcFmt, bool srcHdr);
+        bool InitVideoProcessor(int srcW, int srcH, DXGI_FORMAT srcFmt, bool srcHdr, bool outputHdr);
+        bool EnsureHdrIntermediate(int w, int h);
         bool InitQuadRenderer();
         bool EnsureDecoder(proto::VideoCodecId codecId, int width, int height, uint8_t colorFlags, bool isKeyFrame);
         bool PresentD3D11Frame(AVFrame* frame, bool srcHdr, const OsmiumClientStats& stats, bool forceImmediatePresent);
@@ -117,6 +122,8 @@ namespace osmium
                                   bool forceImmediatePresent);
         bool RenderHwSurfaceLocked(ID3D11Texture2D* srcTex, UINT subresource, int frameW, int frameH, bool srcHdr,
                                    UINT syncInterval, const OsmiumClientStats* stats);
+        bool RenderQuadSrvLocked(ID3D11ShaderResourceView* srv, int fw, int fh, bool srcHdr, UINT syncInterval,
+                                 const OsmiumClientStats* stats);
         bool RenderBgraQuadLocked(int fw, int fh, bool srcHdr, UINT syncInterval, const OsmiumClientStats* stats);
         void DrawOverlay(const OsmiumClientStats& stats);
         void ResizeSwapChainIfNeeded(bool srcHdr);
@@ -131,6 +138,7 @@ namespace osmium
         float m_DpiScale = 1.0f;
         std::atomic<bool> m_Vsync{true};
         std::atomic<bool> m_WantHdr{false};
+        std::atomic<bool> m_ForceHdrRefresh{false};
         bool m_SwapChainIsHdr = false;
         bool m_ClientOutputIsHdr = false;
         float m_ClientSdrWhiteScale = 1.0f;
@@ -173,6 +181,12 @@ namespace osmium
         DXGI_FORMAT m_BgraTexFmt = DXGI_FORMAT_UNKNOWN;
         int m_BgraTexW = 0;
         int m_BgraTexH = 0;
+
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> m_HdrIntermTex;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_HdrIntermSrv;
+        Microsoft::WRL::ComPtr<ID3D11VideoProcessorOutputView> m_HdrIntermVpOutView;
+        int m_HdrIntermW = 0;
+        int m_HdrIntermH = 0;
 
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_LastHwTex;
         int m_LastHwW = 0;

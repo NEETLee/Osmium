@@ -262,6 +262,11 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         m_BgraTexFmt = DXGI_FORMAT_UNKNOWN;
         m_BgraTexW = 0;
         m_BgraTexH = 0;
+        m_HdrIntermVpOutView.Reset();
+        m_HdrIntermSrv.Reset();
+        m_HdrIntermTex.Reset();
+        m_HdrIntermW = 0;
+        m_HdrIntermH = 0;
         m_LastHwTex.Reset();
         m_LastHwW = 0;
         m_LastHwH = 0;
@@ -559,7 +564,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         m_LastSrcHdr = false;
         RefreshClientHdrState(true);
 
-        if (!InitD3D11Composition(swapChainPanelUnk, false))
+        if (!InitD3D11Composition(swapChainPanelUnk, enableHdr && m_ClientOutputIsHdr))
         {
             return false;
         }
@@ -709,6 +714,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                         if (SUCCEEDED(sc3->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)))
                         {
                             m_SwapChainIsHdr = true;
+                            ApplySwapChainHdrMetadata(true);
                         }
                     }
                 }
@@ -791,6 +797,10 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
 
     void ClientVideoDecoder::RefreshClientHdrState(bool force)
     {
+        if (m_ForceHdrRefresh.exchange(false))
+        {
+            force = true;
+        }
         if (!force && !m_WantHdr.load(std::memory_order_relaxed) && !m_SwapChainIsHdr)
         {
             return;
@@ -917,16 +927,17 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         sc4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, sizeof(meta), &meta);
     }
 
-    bool ClientVideoDecoder::InitVideoProcessor(int srcW, int srcH, DXGI_FORMAT srcFmt, bool srcHdr)
+    bool ClientVideoDecoder::InitVideoProcessor(int srcW, int srcH, DXGI_FORMAT srcFmt, bool srcHdr, bool outputHdr)
     {
         if (!m_VideoDevice || !m_VideoContext) return false;
         if (m_Vp && m_VpSrcW == srcW && m_VpSrcH == srcH && m_VpSrcFmt == srcFmt &&
-            m_VpSrcHdr == srcHdr && m_VpOutputHdr == m_SwapChainIsHdr)
+            m_VpSrcHdr == srcHdr && m_VpOutputHdr == outputHdr)
         {
             return true;
         }
 
         m_BackbufferVpOutView.Reset();
+        m_HdrIntermVpOutView.Reset();
         m_Vp.Reset();
         m_VpEnum.Reset();
 
@@ -934,8 +945,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         content.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
         content.InputWidth = static_cast<UINT>(srcW);
         content.InputHeight = static_cast<UINT>(srcH);
-        content.OutputWidth = static_cast<UINT>(std::max(1, m_WindowWidth));
-        content.OutputHeight = static_cast<UINT>(std::max(1, m_WindowHeight));
+        content.OutputWidth = static_cast<UINT>(std::max(1, outputHdr && !m_SwapChainIsHdr ? srcW : m_WindowWidth));
+        content.OutputHeight = static_cast<UINT>(std::max(1, outputHdr && !m_SwapChainIsHdr ? srcH : m_WindowHeight));
         content.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
 
         if (FAILED(m_VideoDevice->CreateVideoProcessorEnumerator(&content, &m_VpEnum)) ||
@@ -954,7 +965,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                 srcHdr ? DXGI_COLOR_SPACE_YCBCR_STUDIO_G2084_LEFT_P2020 : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
             vc1->VideoProcessorSetOutputColorSpace1(
                 m_Vp.Get(),
-                m_SwapChainIsHdr
+                outputHdr
                     ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
                     : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
         }
@@ -973,7 +984,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                 vc2->VideoProcessorSetStreamHDRMetaData(m_Vp.Get(), 0, DXGI_HDR_METADATA_TYPE_NONE, 0, nullptr);
             }
 
-            if (m_SwapChainIsHdr)
+            if (outputHdr)
             {
                 vc2->VideoProcessorSetOutputHDRMetaData(m_Vp.Get(), DXGI_HDR_METADATA_TYPE_HDR10, sizeof(hdrMeta),
                                                         &hdrMeta);
@@ -988,8 +999,48 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         m_VpSrcH = srcH;
         m_VpSrcFmt = srcFmt;
         m_VpSrcHdr = srcHdr;
-        m_VpOutputHdr = m_SwapChainIsHdr;
+        m_VpOutputHdr = outputHdr;
         return true;
+    }
+
+    bool ClientVideoDecoder::EnsureHdrIntermediate(int w, int h)
+    {
+        if (!m_Device || !m_VideoDevice || !m_VpEnum || w <= 0 || h <= 0) return false;
+        if (m_HdrIntermTex && m_HdrIntermSrv && m_HdrIntermVpOutView &&
+            m_HdrIntermW == w && m_HdrIntermH == h)
+        {
+            return true;
+        }
+        m_HdrIntermVpOutView.Reset();
+        if (!m_HdrIntermTex || !m_HdrIntermSrv || m_HdrIntermW != w || m_HdrIntermH != h)
+        {
+            m_HdrIntermSrv.Reset();
+            m_HdrIntermTex.Reset();
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width = static_cast<UINT>(w);
+            td.Height = static_cast<UINT>(h);
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DEFAULT;
+            td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            if (FAILED(m_Device->CreateTexture2D(&td, nullptr, &m_HdrIntermTex)) ||
+                FAILED(m_Device->CreateShaderResourceView(m_HdrIntermTex.Get(), nullptr, &m_HdrIntermSrv)))
+            {
+                m_HdrIntermTex.Reset();
+                m_HdrIntermSrv.Reset();
+                m_HdrIntermW = 0;
+                m_HdrIntermH = 0;
+                return false;
+            }
+            m_HdrIntermW = w;
+            m_HdrIntermH = h;
+        }
+        D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ovDesc{};
+        ovDesc.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+        return SUCCEEDED(m_VideoDevice->CreateVideoProcessorOutputView(
+            m_HdrIntermTex.Get(), m_VpEnum.Get(), &ovDesc, &m_HdrIntermVpOutView));
     }
 
     void ClientVideoDecoder::OnWindowResized(int width, int height, float dpiScale)
@@ -1055,6 +1106,33 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         DXGI_FORMAT targetFmt = wantHdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
         HRESULT hr = m_SwapChain->ResizeBuffers(0, static_cast<UINT>(m_WindowWidth), static_cast<UINT>(m_WindowHeight),
                                                 targetFmt, 0);
+        if (FAILED(hr) && wantHdr && m_IsComposition && m_Factory && m_Device && m_PanelUnk)
+        {
+            // DirectComposition swapchains on some drivers reject cross-format ResizeBuffers (BGRA8 -> RGB10A2);
+            // recreate the composition swapchain in-place on the SwapChainPanel so native HDR10 PQ still activates.
+            ComPtr<ISwapChainPanelNativeWinUI3> panelNative;
+            if (SUCCEEDED(m_PanelUnk.As(&panelNative)) && panelNative)
+            {
+                DXGI_SWAP_CHAIN_DESC1 scDesc{};
+                scDesc.Width = static_cast<UINT>(m_WindowWidth);
+                scDesc.Height = static_cast<UINT>(m_WindowHeight);
+                scDesc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
+                scDesc.SampleDesc.Count = 1;
+                scDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+                scDesc.BufferCount = 2;
+                scDesc.Scaling = DXGI_SCALING_STRETCH;
+                scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+                scDesc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+                ComPtr<IDXGISwapChain1> newSc;
+                if (SUCCEEDED(m_Factory->CreateSwapChainForComposition(m_Device.Get(), &scDesc, nullptr, &newSc)) &&
+                    newSc && SUCCEEDED(panelNative->SetSwapChain(newSc.Get())))
+                {
+                    m_SwapChain = std::move(newSc);
+                    hr = S_OK;
+                    hdrModeChanged = true;
+                }
+            }
+        }
         if (FAILED(hr) && wantHdr)
         {
             wantHdr = false;
@@ -1454,8 +1532,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                 return renderedAny;
             }
 
-            const bool srcHdr = ((colorFlags & proto::kVideoFlagHdr) != 0) &&
-                (m_Frame->color_trc != AVCOL_TRC_BT709);
+            const bool srcHdr = (colorFlags & proto::kVideoFlagHdr) != 0;
             m_LastSrcHdr = srcHdr;
 
             outDecodeMs = static_cast<double>(NowMicros() - t0) / 1000.0;
@@ -1566,10 +1643,13 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     {
         if (!m_SwapChain || !m_VideoDevice || !m_VideoContext || !m_BackbufferRtv || !srcTex) return false;
 
+        const bool useGpuTonemap = srcHdr && !m_SwapChainIsHdr && m_VS && m_PS && m_Sampler;
+        const bool vpOutHdr = m_SwapChainIsHdr || useGpuTonemap;
+
         D3D11_TEXTURE2D_DESC srcDesc{};
         srcTex->GetDesc(&srcDesc);
         if (!InitVideoProcessor(static_cast<int>(srcDesc.Width), static_cast<int>(srcDesc.Height), srcDesc.Format,
-                                srcHdr))
+                                srcHdr, vpOutHdr))
         {
             return false;
         }
@@ -1582,14 +1662,32 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         if (FAILED(m_VideoDevice->CreateVideoProcessorInputView(srcTex, m_VpEnum.Get(), &ivDesc, &inputView)))
         {
             m_BackbufferVpOutView.Reset();
+            m_HdrIntermVpOutView.Reset();
             m_Vp.Reset();
             m_VpEnum.Reset();
             if (!InitVideoProcessor(static_cast<int>(srcDesc.Width), static_cast<int>(srcDesc.Height), srcDesc.Format,
-                                    srcHdr) ||
+                                    srcHdr, vpOutHdr) ||
                 FAILED(m_VideoDevice->CreateVideoProcessorInputView(srcTex, m_VpEnum.Get(), &ivDesc, &inputView)))
             {
                 return false;
             }
+        }
+
+        if (useGpuTonemap && EnsureHdrIntermediate(frameW, frameH))
+        {
+            RECT srcRect{0, 0, frameW, frameH};
+            m_VideoContext->VideoProcessorSetStreamSourceRect(m_Vp.Get(), 0, TRUE, &srcRect);
+            m_VideoContext->VideoProcessorSetStreamDestRect(m_Vp.Get(), 0, TRUE, &srcRect);
+            m_VideoContext->VideoProcessorSetOutputTargetRect(m_Vp.Get(), TRUE, &srcRect);
+            D3D11_VIDEO_PROCESSOR_STREAM stream{};
+            stream.Enable = TRUE;
+            stream.pInputSurface = inputView.Get();
+            if (SUCCEEDED(m_VideoContext->VideoProcessorBlt(m_Vp.Get(), m_HdrIntermVpOutView.Get(), 0, 1, &stream)))
+            {
+                return RenderQuadSrvLocked(m_HdrIntermSrv.Get(), frameW, frameH, true, syncInterval, stats);
+            }
+            m_HdrIntermVpOutView.Reset();
+            return false;
         }
 
         auto ensureOutputView = [&]() -> bool
@@ -1606,10 +1704,11 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         if (!ensureOutputView())
         {
             m_BackbufferVpOutView.Reset();
+            m_HdrIntermVpOutView.Reset();
             m_Vp.Reset();
             m_VpEnum.Reset();
             if (!InitVideoProcessor(static_cast<int>(srcDesc.Width), static_cast<int>(srcDesc.Height), srcDesc.Format,
-                                    srcHdr) ||
+                                    srcHdr, m_SwapChainIsHdr) ||
                 FAILED(m_VideoDevice->CreateVideoProcessorInputView(srcTex, m_VpEnum.Get(), &ivDesc, &inputView)) ||
                 !ensureOutputView())
             {
@@ -1649,10 +1748,11 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         if (FAILED(m_VideoContext->VideoProcessorBlt(m_Vp.Get(), m_BackbufferVpOutView.Get(), 0, 1, &stream)))
         {
             m_BackbufferVpOutView.Reset();
+            m_HdrIntermVpOutView.Reset();
             m_Vp.Reset();
             m_VpEnum.Reset();
             if (!InitVideoProcessor(static_cast<int>(srcDesc.Width), static_cast<int>(srcDesc.Height), srcDesc.Format,
-                                    srcHdr) ||
+                                    srcHdr, m_SwapChainIsHdr) ||
                 FAILED(m_VideoDevice->CreateVideoProcessorInputView(srcTex, m_VpEnum.Get(), &ivDesc, &inputView)) ||
                 !ensureOutputView())
             {
@@ -1745,7 +1845,13 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     bool ClientVideoDecoder::RenderBgraQuadLocked(int fw, int fh, bool srcHdr, UINT syncInterval,
                                                   const OsmiumClientStats* stats)
     {
-        if (!m_SwapChain || !m_BackbufferRtv || !m_VS || !m_PS || !m_BgraSrv) return false;
+        return RenderQuadSrvLocked(m_BgraSrv.Get(), fw, fh, srcHdr, syncInterval, stats);
+    }
+
+    bool ClientVideoDecoder::RenderQuadSrvLocked(ID3D11ShaderResourceView* srv, int fw, int fh, bool srcHdr,
+                                                 UINT syncInterval, const OsmiumClientStats* stats)
+    {
+        if (!m_SwapChain || !m_BackbufferRtv || !m_VS || !m_PS || !srv) return false;
 
         const float bgSdr[4] = {0.043f, 0.051f, 0.071f, 1.0f};
         const float bgHdr[4] = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -1765,7 +1871,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             {
                 auto* cb = static_cast<CbQuadData*>(cbMap.pData);
                 cb->quadMode = quadMode;
-                cb->sdrRefNits = 200.0f;
+                cb->sdrRefNits = std::clamp(m_ClientSdrWhiteScale * 80.0f, 80.0f, 480.0f);
                 cb->pad[0] = cb->pad[1] = 0.0f;
                 m_Context->Unmap(m_QuadCb.Get(), 0);
             }
@@ -1798,7 +1904,6 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         m_Context->PSSetShader(m_PS.Get(), nullptr, 0);
         ID3D11Buffer* cbPtr = m_QuadCb.Get();
         m_Context->PSSetConstantBuffers(0, 1, &cbPtr);
-        ID3D11ShaderResourceView* srv = m_BgraSrv.Get();
         m_Context->PSSetShaderResources(0, 1, &srv);
         ID3D11SamplerState* samp = m_Sampler.Get();
         m_Context->PSSetSamplers(0, 1, &samp);

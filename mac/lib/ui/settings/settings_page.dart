@@ -931,6 +931,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               onChanged: (v) => save(s.copyWith(codecPref: v)),
             ),
           ),
+          _Row(
+            icon: CupertinoIcons.sun_max,
+            title: 'HDR 串流',
+            caption: '被控端开启 HDR 时启用 10-bit PQ 串流并自动色调映射',
+            trailing: _Switch(
+              label: 'HDR 串流',
+              value: s.enableHdr,
+              onChanged: (v) => save(s.copyWith(enableHdr: v)),
+            ),
+          ),
         ],
       ),
       _Group(

@@ -954,6 +954,10 @@ namespace osmium
             av_opt_set(ctx->priv_data, "vbaq", "1", 0);
             av_opt_set(ctx->priv_data, "header_insertion_mode", "idr", 0);
             av_opt_set_int(ctx->priv_data, "forced_idr", 1, 0);
+            if (hdrUsed && name == "hevc_amf")
+            {
+                av_opt_set(ctx->priv_data, "profile", "main10", 0);
+            }
             if (m_IsWanRoute && (name == "hevc_amf" || name == "h264_amf"))
             {
                 // Cap per-AU bits to match WAN VBV so AMF never bursts past WAN queue depth.

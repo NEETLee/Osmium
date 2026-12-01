@@ -43,7 +43,7 @@ namespace osmium::mobile
         void ResyncAtNextKeyFrame() { m_WaitForKeyFrame.store(true, std::memory_order_relaxed); }
 
     private:
-        bool EnsureConfiguredLocked(uint8_t codecId, uint16_t width, uint16_t height, size_t minInputBytes);
+        bool EnsureConfiguredLocked(uint8_t codecId, uint16_t width, uint16_t height, uint8_t colorFlags, size_t minInputBytes);
         void DestroyCodecLocked();
         uint32_t DrainOutputsLocked(int64_t firstTimeoutUs, bool& outFatalError, uint64_t& outLastPtsUs);
         static const char* CodecMimeFromId(uint8_t codecId);
@@ -63,5 +63,6 @@ namespace osmium::mobile
         uint32_t m_ConsecutiveNoOutput = 0;
         uint32_t m_FlushAttempts = 0;
         bool m_ForceStandardMode = false;
+        bool m_IsHdr = false;
     };
 }

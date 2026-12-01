@@ -388,6 +388,7 @@ namespace osmium::mobile
         m_ParamSets.clear();
         m_CodecId.store(0, std::memory_order_relaxed);
         m_ConsecutiveErrors = 0;
+        m_IsHdr = false;
     }
 
     void AppleVideoDecoder::RecoverCodec(bool hardRebuild)
@@ -405,7 +406,7 @@ namespace osmium::mobile
     }
 
     bool AppleVideoDecoder::BuildFormatLocked(
-        uint8_t codecId, const std::vector<Nal>& units, uint16_t width, uint16_t height)
+        uint8_t codecId, const std::vector<Nal>& units, uint16_t width, uint16_t height, bool isHdr)
     {
         std::vector<std::vector<uint8_t>> sets;
         const auto codec = static_cast<proto::VideoCodecId>(codecId);
@@ -433,8 +434,8 @@ namespace osmium::mobile
                 if (ObuType(u.data) == kObuSequenceHeader) sets.emplace_back(u.data, u.data + u.size);
             }
         }
-        if (sets.empty()) return m_Format != nullptr; // no new parameter sets: keep current format
-        if (m_Format && sets == m_ParamSets) return true;
+        if (sets.empty()) return m_Format != nullptr && m_IsHdr == isHdr; // no new parameter sets: keep current format
+        if (m_Format && sets == m_ParamSets && m_IsHdr == isHdr) return true;
 
         CMVideoFormatDescriptionRef fmt = nullptr;
         OSStatus st = noErr;
@@ -464,8 +465,26 @@ namespace osmium::mobile
             }
             else
             {
+                CFDictionaryRef ext = nullptr;
+                if (isHdr)
+                {
+                    const void* extKeys[] = {
+                        kCMFormatDescriptionExtension_ColorPrimaries,
+                        kCMFormatDescriptionExtension_TransferFunction,
+                        kCMFormatDescriptionExtension_YCbCrMatrix,
+                    };
+                    const void* extValues[] = {
+                        kCMFormatDescriptionColorPrimaries_ITU_R_2020,
+                        kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ,
+                        kCMFormatDescriptionYCbCrMatrix_ITU_R_2020,
+                    };
+                    ext = CFDictionaryCreate(kCFAllocatorDefault, extKeys, extValues, 3,
+                                             &kCFTypeDictionaryKeyCallBacks,
+                                             &kCFTypeDictionaryValueCallBacks);
+                }
                 st = CMVideoFormatDescriptionCreateFromHEVCParameterSets(
-                    kCFAllocatorDefault, ptrs.size(), ptrs.data(), sizes.data(), 4, nullptr, &fmt);
+                    kCFAllocatorDefault, ptrs.size(), ptrs.data(), sizes.data(), 4, ext, &fmt);
+                if (ext) CFRelease(ext);
             }
         }
         else
@@ -482,9 +501,19 @@ namespace osmium::mobile
             CFDictionaryRef atoms = CFDictionaryCreate(kCFAllocatorDefault, atomKeys, atomValues, 1,
                                                        &kCFTypeDictionaryKeyCallBacks,
                                                        &kCFTypeDictionaryValueCallBacks);
-            const void* extKeys[] = {kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms};
-            const void* extValues[] = {atoms};
-            CFDictionaryRef ext = CFDictionaryCreate(kCFAllocatorDefault, extKeys, extValues, 1,
+            const void* extKeys[] = {
+                kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms,
+                kCMFormatDescriptionExtension_ColorPrimaries,
+                kCMFormatDescriptionExtension_TransferFunction,
+                kCMFormatDescriptionExtension_YCbCrMatrix,
+            };
+            const void* extValues[] = {
+                atoms,
+                kCMFormatDescriptionColorPrimaries_ITU_R_2020,
+                kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ,
+                kCMFormatDescriptionYCbCrMatrix_ITU_R_2020,
+            };
+            CFDictionaryRef ext = CFDictionaryCreate(kCFAllocatorDefault, extKeys, extValues, isHdr ? 4 : 1,
                                                      &kCFTypeDictionaryKeyCallBacks,
                                                      &kCFTypeDictionaryValueCallBacks);
             st = CMVideoFormatDescriptionCreate(kCFAllocatorDefault, CodecTypeFromId(codecId), width, height, ext,
@@ -499,8 +528,8 @@ namespace osmium::mobile
             return false;
         }
 
-        // Same stream, new parameter sets: keep the session if it accepts the format.
-        if (m_Session && VTDecompressionSessionCanAcceptFormatDescription(m_Session, fmt))
+        // Same stream, new parameter sets: keep the session if it accepts the format and HDR state matches.
+        if (m_Session && m_IsHdr == isHdr && VTDecompressionSessionCanAcceptFormatDescription(m_Session, fmt))
         {
             if (m_Format) CFRelease(m_Format);
             m_Format = fmt;
@@ -511,18 +540,20 @@ namespace osmium::mobile
         DestroySessionLocked();
         m_Format = fmt;
         m_ParamSets = std::move(sets);
+        m_IsHdr = isHdr;
         return true;
     }
 
     bool AppleVideoDecoder::EnsureSessionLocked(const AssembledVideoFrame& frame, const std::vector<Nal>& units)
     {
-        if (m_Session && m_CodecId.load(std::memory_order_relaxed) != frame.codecId)
+        const bool isHdr = (frame.colorFlags & proto::kVideoFlagHdr) != 0;
+        if (m_Session && (m_CodecId.load(std::memory_order_relaxed) != frame.codecId || m_IsHdr != isHdr))
         {
             DestroySessionLocked();
         }
         if (frame.isKeyFrame || !m_Format)
         {
-            if (!BuildFormatLocked(frame.codecId, units, frame.width, frame.height)) return false;
+            if (!BuildFormatLocked(frame.codecId, units, frame.width, frame.height, isHdr)) return false;
         }
         if (m_Session) return true;
         if (!m_Format) return false;
@@ -567,9 +598,34 @@ namespace osmium::mobile
             return false;
         }
         VTSessionSetProperty(m_Session, kVTDecompressionPropertyKey_RealTime, kCFBooleanTrue);
+        if (isHdr)
+        {
+            // Flutter's macOS FlutterTexture samples 32BGRA as sRGB; instruct VideoToolbox's
+            // hardware pixel transfer to tone-map BT.2020 PQ into Rec.709/sRGB instead of raw PQ.
+            const void* ptKeys[] = {
+                kVTPixelTransferPropertyKey_DestinationColorPrimaries,
+                kVTPixelTransferPropertyKey_DestinationTransferFunction,
+                kVTPixelTransferPropertyKey_DestinationYCbCrMatrix,
+            };
+            const void* ptValues[] = {
+                kCVImageBufferColorPrimaries_ITU_R_709_2,
+                kCVImageBufferTransferFunction_sRGB,
+                kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+            };
+            CFDictionaryRef pt = CFDictionaryCreate(kCFAllocatorDefault, ptKeys, ptValues, 3,
+                                                    &kCFTypeDictionaryKeyCallBacks,
+                                                    &kCFTypeDictionaryValueCallBacks);
+            if (pt)
+            {
+                VTSessionSetProperty(m_Session, kVTDecompressionPropertyKey_PixelTransferProperties, pt);
+                CFRelease(pt);
+            }
+        }
         m_CodecId.store(frame.codecId, std::memory_order_relaxed);
+        m_IsHdr = isHdr;
         m_ConsecutiveErrors = 0;
-        LOGI("VideoToolbox session started: codec=%u %ux%u", frame.codecId, frame.width, frame.height);
+        LOGI("VideoToolbox session started: codec=%u %ux%u hdr=%d",
+             frame.codecId, frame.width, frame.height, isHdr ? 1 : 0);
         return true;
     }
 

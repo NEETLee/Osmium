@@ -87,7 +87,8 @@ namespace osmium::mobile
         };
 
         bool EnsureSessionLocked(const AssembledVideoFrame& frame, const std::vector<Nal>& units);
-        bool BuildFormatLocked(uint8_t codecId, const std::vector<Nal>& units, uint16_t width, uint16_t height);
+        bool BuildFormatLocked(uint8_t codecId, const std::vector<Nal>& units, uint16_t width, uint16_t height,
+                               bool isHdr);
         void DestroySessionLocked();
         bool BuildSampleLocked(uint8_t codecId, const std::vector<Nal>& units, std::vector<uint8_t>& out) const;
 
@@ -109,6 +110,7 @@ namespace osmium::mobile
         std::atomic<uint32_t> m_Width{0};
         std::atomic<uint32_t> m_Height{0};
         uint32_t m_ConsecutiveErrors = 0;
+        bool m_IsHdr = false;
 
         // Written by OnDecoded during the synchronous DecodeFrame call.
         uint32_t m_FramesOut = 0;
