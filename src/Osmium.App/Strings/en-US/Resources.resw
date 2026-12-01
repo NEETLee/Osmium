@@ -235,7 +235,7 @@
   <data name="Set_UdpPortDesc" xml:space="preserve"><value>0 = use STUN port advertised by signaling server</value></data>
   <data name="Set_Mtu" xml:space="preserve"><value>UDP Packet Size</value></data>
   <data name="Set_EnableEncryption" xml:space="preserve"><value>Encrypted Transport</value></data>
-  <data name="Set_EnableEncryptionDesc" xml:space="preserve"><value>Encrypt traffic end to end with AES-256-GCM; both host and controller must use the same setting</value></data>
+  <data name="Set_EnableEncryptionDesc" xml:space="preserve"><value>Servers with mandatory encryption enable AES-256-GCM automatically. Other servers require matching settings on both devices.</value></data>
   <data name="Set_DisableEncryptionWarnTitle" xml:space="preserve"><value>Disable Encrypted Transport Warning</value></data>
   <data name="Set_DisableEncryptionWarnBody" xml:space="preserve"><value>Warning: Disabling encryption sends remote video, audio, and keyboard or mouse input in plaintext over the network, where it can be intercepted or tampered with. Only use this on a fully trusted local network, and both host and controller must disable encryption to connect. Are you sure you want to disable encrypted transport?</value></data>
   <data name="Set_DisableEncryptionConfirm" xml:space="preserve"><value>Disable Anyway</value></data>
@@ -661,6 +661,8 @@
   <data name="Conn_BlockedWhileHost" xml:space="preserve"><value>Cannot control other devices while this computer is being remotely controlled</value></data>
   <data name="Session_RouteRelay" xml:space="preserve"><value>Cloud Relay</value></data>
   <data name="Conn_ConnectingRelay" xml:space="preserve"><value>Connecting to Cloud Relay…</value></data>
+  <data name="Conn_RelayQueue" xml:space="preserve"><value>Relay full · Position {0} of {1}</value></data>
+  <data name="Acc_RegistrationDisabled" xml:space="preserve"><value>Registration is unavailable on this server.</value></data>
   <data name="Conn_RelayFailed" xml:space="preserve"><value>Could not connect to Cloud Relay</value></data>
   <data name="Conn_SwitchingRelay" xml:space="preserve"><value>Direct connection unavailable, switching to Cloud Relay...</value></data>
   <data name="Conn_PunchRetryingFmt" xml:space="preserve"><value>Retrying direct connection ({0}/{1})...</value></data>

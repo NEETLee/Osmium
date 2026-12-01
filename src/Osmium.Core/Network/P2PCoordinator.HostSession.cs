@@ -35,7 +35,7 @@ public sealed partial class P2PCoordinator : IDisposable
             }
 
             bool relayOnly = _settings.Settings.RelayOnly;
-            bool hostEncrypt = _settings.Settings.EnableEncryption;
+            bool hostEncrypt = args.EncryptionRequired || _settings.Settings.EnableEncryption;
             if (args.EnableEncryption != hostEncrypt)
             {
                 await _signaling.SendConnectRejectAsync(
@@ -555,17 +555,17 @@ public sealed partial class P2PCoordinator : IDisposable
                                     {
                                     }
 
+                                    RelayFallbackEventArgs? allocation = null;
                                     string arToken = bridge.AudioRelayToken;
                                     string arPath = string.IsNullOrWhiteSpace(bridge.AudioRelayPath)
                                         ? "/relay-audio"
                                         : bridge.AudioRelayPath;
                                     if (string.IsNullOrWhiteSpace(arToken))
                                     {
-                                        using var tokCts = CancellationTokenSource.CreateLinkedTokenSource(audioCt);
-                                        tokCts.CancelAfter(TimeSpan.FromSeconds(4));
                                         try
                                         {
-                                            var rf = await audioFbTcs.Task.WaitAsync(tokCts.Token);
+                                            var rf = allocation = await _signaling.WaitForRelayAllocationAsync(
+                                                audioFbTcs.Task, sidForAudio, "audio", audioCt);
                                             arToken = rf.AudioRelayToken;
                                             if (!string.IsNullOrWhiteSpace(rf.AudioRelayPath)) arPath = rf.AudioRelayPath;
                                         }
@@ -583,7 +583,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                         string relayLabel = $"{relayUri.Host} (WSS Audio Relay)";
                                         var aRelay = new CloudRelayTransport(audioTxLocal, relayLabel, _log);
                                         bool relayOk = await aRelay.ConnectAndBindAsync(
-                                            relayUri, audioSessionToken, 2, 12000, audioCt);
+                                            relayUri, audioSessionToken, 2, 12000, audioCt, _signaling, allocation);
                                         if (relayOk && !audioCt.IsCancellationRequested)
                                         {
                                             lock (_hostLock)
@@ -695,6 +695,12 @@ public sealed partial class P2PCoordinator : IDisposable
                         }
                     }
 
+                    NativeMethods.Osmium_SetTransportEncryption(transport, hostEncrypt ? 1 : 0);
+                    if (hostEncrypt)
+                    {
+                        NativeMethods.Osmium_SetTransportKey(transport, aesKey);
+                    }
+
                     async Task<bool> SwitchHostToCloudRelayAsync()
                     {
                         try
@@ -708,14 +714,15 @@ public sealed partial class P2PCoordinator : IDisposable
                         {
                         }
 
+                        RelayFallbackEventArgs? allocation = null;
                         string rToken = bridge.RelayToken;
                         string rPath = string.IsNullOrWhiteSpace(bridge.RelayPath) ? "/relay" : bridge.RelayPath;
                         if (string.IsNullOrWhiteSpace(rToken))
                         {
-                            using var tokCts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
                             try
                             {
-                                var rf = await relayFallbackTcs.Task.WaitAsync(tokCts.Token);
+                                var rf = allocation = await _signaling.WaitForRelayAllocationAsync(
+                                    relayFallbackTcs.Task, args.SessionId, "video", CancellationToken.None);
                                 rToken = rf.RelayToken;
                                 if (!string.IsNullOrWhiteSpace(rf.RelayPath)) rPath = rf.RelayPath;
                             }
@@ -733,7 +740,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         string relayLabel = $"{relayUri.Host} (WSS Relay)";
                         hostRelay = new CloudRelayTransport(transport, relayLabel, _log);
                         bool relayOk = await hostRelay.ConnectAndBindAsync(relayUri, sessionToken, 2, 12000,
-                            CancellationToken.None);
+                            CancellationToken.None, _signaling, allocation);
                         if (!relayOk)
                         {
                             hostRelay.Dispose();
@@ -756,12 +763,6 @@ public sealed partial class P2PCoordinator : IDisposable
                                 : $"Host failed both direct P2P and Cloud Relay for {args.ClientDeviceId}");
                             return;
                         }
-                    }
-
-                    NativeMethods.Osmium_SetTransportEncryption(transport, hostEncrypt ? 1 : 0);
-                    if (hostEncrypt)
-                    {
-                        NativeMethods.Osmium_SetTransportKey(transport, aesKey);
                     }
 
                     NativeMethods.Osmium_SetTransportKcpEnabled(transport,

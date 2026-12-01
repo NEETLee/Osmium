@@ -341,6 +341,18 @@ class AccountService {
     }
   }
 
+  Future<({bool enabled, bool verifyEmail})> registrationConfig() async {
+    try {
+      final response = await _dio.get<dynamic>('/api/auth/registration-config');
+      final result = _parseEnvelope<Map<String, dynamic>>(response, (m) => m);
+      final data = result.data;
+      if (result.ok && data != null) {
+        return (enabled: data['enabled'] == true, verifyEmail: data['verify_email'] != false);
+      }
+    } catch (_) {}
+    return (enabled: true, verifyEmail: true);
+  }
+
   Future<AccountApiResult<Map<String, dynamic>>> startRegisterSendCode(
     String email,
   ) async {

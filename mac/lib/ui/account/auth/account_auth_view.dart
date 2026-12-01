@@ -38,6 +38,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
   late Future<AccountApiResult<OAuthProvidersData>> _providers;
   _Mode? _mode;
   int _step = 0;
+  bool _registrationVerifyEmail = true;
   String? _twoFa;
   bool _busy = false;
   String? _message;
@@ -112,7 +113,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       _select(null);
     } else {
       setState(() {
-        _step--;
+        _step = _mode == _Mode.register && !_registrationVerifyEmail ? 0 : _step - 1;
         _message = null;
       });
     }
@@ -259,6 +260,15 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
     switch (_step) {
       case 0:
         _recoveryToken = '';
+        if (mode == _Mode.register) {
+          final config = await _service.registrationConfig();
+          if (!config.enabled) throw const FormatException('此服务器暂未开放注册');
+          _registrationVerifyEmail = config.verifyEmail;
+          if (!config.verifyEmail) {
+            _step = 2;
+            return;
+          }
+        }
         if (await _sendCode()) _step = 1;
         return;
       case 1:

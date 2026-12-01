@@ -78,6 +78,8 @@ public sealed partial class RemoteConnectPage : Page
         DispatcherQueue.TryEnqueue(UpdateConnectButtonState);
     }
 
+    private bool CanInitiateRemote => App.Engine.AccountService.IsLoggedIn || App.Engine.Signaling.GuestControllerEnabled;
+
     private void OnAccountSessionChanged()
     {
         DispatcherQueue.TryEnqueue(UpdateConnectButtonState);
@@ -85,7 +87,7 @@ public sealed partial class RemoteConnectPage : Page
 
     private void UpdateConnectButtonState()
     {
-        bool isLoggedIn = App.Engine.AccountService.IsLoggedIn;
+        bool isLoggedIn = CanInitiateRemote;
         bool isHostControlled = App.Engine.Coordinator.IsHostStreaming;
         bool canInteractOutgoing = isLoggedIn && !isHostControlled;
 
@@ -150,7 +152,9 @@ public sealed partial class RemoteConnectPage : Page
         App.Engine.SettingsService.DeviceIdChanged -= OnTemporaryAccessCodeChanged;
         App.Engine.SettingsService.DeviceIdChanged += OnTemporaryAccessCodeChanged;
         App.Engine.AccountService.SessionChanged -= OnAccountSessionChanged;
+        App.Engine.Signaling.ServicePolicyChanged -= OnAccountSessionChanged;
         App.Engine.AccountService.SessionChanged += OnAccountSessionChanged;
+        App.Engine.Signaling.ServicePolicyChanged += OnAccountSessionChanged;
 
         _isInitializing = true;
         ApplyLocalization();
@@ -166,6 +170,7 @@ public sealed partial class RemoteConnectPage : Page
         App.Engine.SettingsService.TemporaryAccessCodeChanged -= OnTemporaryAccessCodeChanged;
         App.Engine.SettingsService.DeviceIdChanged -= OnTemporaryAccessCodeChanged;
         App.Engine.AccountService.SessionChanged -= OnAccountSessionChanged;
+        App.Engine.Signaling.ServicePolicyChanged -= OnAccountSessionChanged;
         _cooldownTimer.Stop();
     }
 

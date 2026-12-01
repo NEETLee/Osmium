@@ -25,6 +25,7 @@ class LoginPage extends ConsumerStatefulWidget {
 
 class _LoginPageState extends ConsumerState<LoginPage> {
   bool _isRegister = false;
+  bool _registrationVerifyEmail = true;
   bool _submitting = false;
   bool _sendingCode = false;
   bool _obscurePassword = true;
@@ -738,6 +739,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  Future<void> _loadRegistrationPolicy() async {
+    final config = await ref.read(accountServiceProvider).registrationConfig();
+    if (!mounted || !_isRegister) return;
+    setState(() {
+      _registrationVerifyEmail = config.verifyEmail;
+      if (!config.enabled) {
+        _isRegister = false;
+        _error = '此服务器暂未开放注册';
+      }
+    });
+  }
+
   Future<void> _sendRegisterCode() async {
     if (!_canLogin) return;
     final email = _emailCtrl.text.trim();
@@ -779,7 +792,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       setState(() => _error = '请输入邮箱和密码');
       return;
     }
-    if (_isRegister && _codeCtrl.text.trim().isEmpty) {
+    if (_isRegister && _registrationVerifyEmail && _codeCtrl.text.trim().isEmpty) {
       setState(() => _error = '请输入邮箱验证码');
       return;
     }
@@ -949,6 +962,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                 isRegister: _isRegister,
                                 onChanged: (v) => setState(() {
                                   _isRegister = v;
+                                  if (v) unawaited(_loadRegistrationPolicy());
                                   _error = null;
                                 }),
                               ),
@@ -982,46 +996,48 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                           OsmiumFieldDefaults.floatingMargin,
                                       textInputAction: TextInputAction.next,
                                     ),
-                                    const SizedBox(height: 10),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: MiuixTextField(
-                                            controller: _codeCtrl,
-                                            label: '验证码',
-                                            singleLine: true,
-                                            colors: fieldColors,
-                                            cornerRadius: OsmiumFieldDefaults
-                                                .cornerRadius,
-                                            insideMargin: OsmiumFieldDefaults
-                                                .floatingMargin,
-                                            keyboardType: TextInputType.number,
-                                            textInputAction:
-                                                TextInputAction.next,
+                                    if (_registrationVerifyEmail) ...[
+                                      const SizedBox(height: 10),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: MiuixTextField(
+                                              controller: _codeCtrl,
+                                              label: '验证码',
+                                              singleLine: true,
+                                              colors: fieldColors,
+                                              cornerRadius: OsmiumFieldDefaults
+                                                  .cornerRadius,
+                                              insideMargin: OsmiumFieldDefaults
+                                                  .floatingMargin,
+                                              keyboardType: TextInputType.number,
+                                              textInputAction:
+                                                  TextInputAction.next,
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        MiuixTextButton(
-                                          _codeCooldown > 0
-                                              ? '${_codeCooldown}s'
-                                              : '获取',
-                                          enabled:
-                                              _canLogin &&
-                                              !_sendingCode &&
-                                              _codeCooldown == 0,
-                                          onPressed: _sendRegisterCode,
-                                          minHeight: 44,
-                                          colors: MiuixButtonColors(
-                                            color: fieldColors.backgroundColor,
-                                            disabledColor:
-                                                fieldColors.backgroundColor,
-                                            contentColor: colors.primary,
-                                            disabledContentColor:
-                                                colors.onSurfaceVariantSummary,
+                                          const SizedBox(width: 8),
+                                          MiuixTextButton(
+                                            _codeCooldown > 0
+                                                ? '${_codeCooldown}s'
+                                                : '获取',
+                                            enabled:
+                                                _canLogin &&
+                                                !_sendingCode &&
+                                                _codeCooldown == 0,
+                                            onPressed: _sendRegisterCode,
+                                            minHeight: 44,
+                                            colors: MiuixButtonColors(
+                                              color: fieldColors.backgroundColor,
+                                              disabledColor:
+                                                  fieldColors.backgroundColor,
+                                              contentColor: colors.primary,
+                                              disabledContentColor:
+                                                  colors.onSurfaceVariantSummary,
+                                            ),
                                           ),
-                                        ),
-                                      ],
-                                    ),
+                                        ],
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),

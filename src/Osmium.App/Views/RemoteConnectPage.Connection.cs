@@ -12,7 +12,7 @@ public sealed partial class RemoteConnectPage : Page
 {
     private void RecentSessionsGrid_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (!App.Engine.AccountService.IsLoggedIn || App.Engine.Coordinator.IsHostStreaming) return;
+        if (!CanInitiateRemote || App.Engine.Coordinator.IsHostStreaming) return;
         if (e.ClickedItem is RecentSessionRecord rec)
         {
             TargetDeviceIdBox.Text = rec.FormattedId;
@@ -40,7 +40,7 @@ public sealed partial class RemoteConnectPage : Page
     private void ConnectInput_KeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key == VirtualKey.Enter &&
-            App.Engine.AccountService.IsLoggedIn &&
+            CanInitiateRemote &&
             !App.Engine.Coordinator.IsHostStreaming &&
             App.Engine.Coordinator.RemainingConnectCooldownMs <= 0)
         {
@@ -60,7 +60,7 @@ public sealed partial class RemoteConnectPage : Page
             return;
         }
 
-        if (!App.Engine.AccountService.IsLoggedIn || App.Engine.AccountService.IsLocked)
+        if (!CanInitiateRemote || App.Engine.AccountService.IsLocked)
         {
             if (XamlRoot != null)
             {

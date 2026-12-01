@@ -460,6 +460,7 @@ public sealed partial class RemoteSessionWindow : Window
         _sessionClock.Stop();
         App.Engine.Coordinator.ClientSessionEstablished -= OnCoordinatorClientSessionEstablished;
         App.Engine.Coordinator.ClientSessionEnded -= OnCoordinatorClientSessionEnded;
+        App.Engine.Signaling.RelayBitrateChanged -= OnRelayBitrateChanged;
         LocalizationService.LanguageChanged -= OnLanguageChanged;
 
         _uiTimer.Stop();

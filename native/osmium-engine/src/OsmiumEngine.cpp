@@ -1759,7 +1759,8 @@ namespace
         uint64_t lastPeerRxMs = NowMillis();
         // Long enough for a client to ride out a Wi-Fi roam or network switch: the transport re-adopts
         // its new address (path migration) as soon as its pings get through again.
-        constexpr uint64_t kClientKeepaliveTimeoutMs = 15000;
+        const uint64_t clientKeepaliveTimeoutMs = ctx->transport->GetTransportRoute() ==
+            static_cast<int32_t>(osmium::TransportRoute::CloudRelay) ? 35000 : 15000;
 
         // Held-input safety net for clients that send InputStateSync snapshots: release whatever the
         // snapshot no longer holds, and everything if snapshots stop while something is held.
@@ -1817,9 +1818,9 @@ namespace
             const uint64_t nowMs = NowMillis();
             if (r == 0 || plain.size() < sizeof(proto::AppPacketHeader))
             {
-                if (nowMs - lastPeerRxMs >= kClientKeepaliveTimeoutMs)
+                if (nowMs - lastPeerRxMs >= clientKeepaliveTimeoutMs)
                 {
-                    OSM_LOG_WARN("Client keepalive timeout (%llu ms); ending host session", kClientKeepaliveTimeoutMs);
+                    OSM_LOG_WARN("Client keepalive timeout (%llu ms); ending host session", clientKeepaliveTimeoutMs);
                     ctx->stopFlag.store(true);
                     if (ctx->callbacks.onEnded)
                     {

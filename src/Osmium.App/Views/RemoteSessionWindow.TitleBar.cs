@@ -741,7 +741,15 @@ public sealed partial class RemoteSessionWindow : Window
     private int GetSessionBitrateLimitKbps()
     {
         int route = _latestStats.TransportRoute > 0 ? _latestStats.TransportRoute : _launchArgs.TransportRoute;
-        return route == 4 ? Math.Min(_maxBitrateKbps, 16000) : _maxBitrateKbps;
+        return route == 4
+            ? Math.Min(_maxBitrateKbps, Math.Max(500, App.Engine.Signaling.RelayBitrateLimitKbps(_launchArgs.SessionId)))
+            : _maxBitrateKbps;
+    }
+
+    private void OnRelayBitrateChanged(string sessionId)
+    {
+        if (sessionId.Equals(_launchArgs.SessionId, StringComparison.OrdinalIgnoreCase))
+            DispatcherQueue.TryEnqueue(() => { if (!_isClosed) SendUpdatedVideoParams(); });
     }
 
     private void SendUpdatedVideoParams()
@@ -760,8 +768,11 @@ public sealed partial class RemoteSessionWindow : Window
 
         int bitrate = _autoAdjustBitrate
             ? OsmiumSettings.GetDefaultBitrateKbps(effW, effH, _currentFps, _enableYuv444)
-            : _manualBitrateKbps;
+            : _preferredBitrateKbps;
         _requestedBitrateKbps = Math.Clamp(bitrate, 500, GetSessionBitrateLimitKbps());
+        int route = _latestStats.TransportRoute > 0 ? _latestStats.TransportRoute : _launchArgs.TransportRoute;
+        if (route == 4) _requestedBitrateKbps = Math.Min(_requestedBitrateKbps,
+            App.Engine.Signaling.RelayBitrateLimitKbps(_launchArgs.SessionId));
 
         App.Engine.Logging.Info(
             $"Client SendUpdatedVideoParams: send={sendW}x{sendH} (native={nativeW}x{nativeH}), fps={_currentFps}, bitrate={_requestedBitrateKbps}kbps, hdr={(_hostStatus.HostHdrEnabled && _enableHdr ? 1 : 0)}, yuv444={(_enableYuv444 ? 1 : 0)}");

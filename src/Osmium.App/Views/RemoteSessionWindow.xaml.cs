@@ -244,7 +244,6 @@ public sealed partial class RemoteSessionWindow : Window
     private int _targetCustomHeight;
     private int _currentFps;
     private readonly int _maxBitrateKbps;
-    private int _manualBitrateKbps;
     private int _requestedBitrateKbps;
     private bool _autoAdjustBitrate;
     private bool _enableHdr;
@@ -273,10 +272,9 @@ public sealed partial class RemoteSessionWindow : Window
             OsmiumSettings.MinStreamFps, OsmiumSettings.MaxStreamFps);
         RefreshTargetMouseSamplingHz();
         _maxBitrateKbps = s.UnlockBitrate ? 500000 : 150000;
-        _manualBitrateKbps = Math.Clamp(
+        _requestedBitrateKbps = Math.Clamp(
             launchArgs.InitialConfig.BitrateKbps > 0 ? launchArgs.InitialConfig.BitrateKbps : 20000,
             500, GetSessionBitrateLimitKbps());
-        _requestedBitrateKbps = _manualBitrateKbps;
         _preferredBitrateKbps = _savedProfile?.BitrateKbps > 0 ? _savedProfile.BitrateKbps : s.BitrateKbps;
         _autoAdjustBitrate = _savedProfile?.AutoAdjustBitrate ?? s.AutoAdjustBitrate;
         _displayIndex = _savedProfile?.DisplayIndex ?? -1;
@@ -360,6 +358,7 @@ public sealed partial class RemoteSessionWindow : Window
         };
         App.Engine.Coordinator.ClientSessionEstablished += OnCoordinatorClientSessionEstablished;
         App.Engine.Coordinator.ClientSessionEnded += OnCoordinatorClientSessionEnded;
+        App.Engine.Signaling.RelayBitrateChanged += OnRelayBitrateChanged;
         LocalizationService.LanguageChanged += OnLanguageChanged;
     }
 

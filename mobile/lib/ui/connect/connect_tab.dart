@@ -183,7 +183,8 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
       _accessCodeCtrl.text,
     ).isEmpty;
     final sameAccount = matched != null && accessCodeEmpty;
-    final encryptionOn = app.settings.enableEncryption;
+    final encryptionOn =
+        app.signaling.encryptionRequired || app.settings.enableEncryption;
 
     return MiuixScaffold(
       content: (_) {

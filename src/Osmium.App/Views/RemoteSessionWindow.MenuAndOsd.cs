@@ -652,8 +652,7 @@ public sealed partial class RemoteSessionWindow : Window
             if (!automatic)
             {
                 if (!double.IsFinite(bitrateBox.Value)) return;
-                _manualBitrateKbps = Math.Clamp((int)Math.Round(bitrateBox.Value * 1000.0), 500, maxKbps);
-                _preferredBitrateKbps = _manualBitrateKbps;
+                _preferredBitrateKbps = Math.Clamp((int)Math.Round(bitrateBox.Value * 1000.0), 500, maxKbps);
             }
 
             _autoAdjustBitrate = automatic;

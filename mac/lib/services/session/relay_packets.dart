@@ -10,12 +10,13 @@ Uri buildRelayUri(
   String sessionId,
   String relayToken, {
   String role = 'client',
+  String? routeId,
 }) {
   final trimmed = relayPath.trim();
   final query = {
     'sessionId': sessionId,
     'role': role,
-    'token': relayToken,
+    if (routeId == null) 'token': relayToken else 'routeId': routeId,
     'flow': '1',
   };
   if (trimmed.startsWith('wss://') ||

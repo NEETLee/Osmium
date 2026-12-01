@@ -739,35 +739,38 @@ public sealed partial class P2PCoordinator : IDisposable
             return (false, Tr("Conn_Offline", "Device is offline; please check network connection or server URL"));
         }
 
-        if (!_account.IsLoggedIn)
+        if (!_account.IsLoggedIn && !_signaling.GuestControllerEnabled)
         {
             return (false,
                 Tr("Conn_AccountRequired", "Please sign in to an Osmium account before initiating remote control"));
         }
 
-        if (!authRetried && (_account.IsLtokenExpiringSoon || !_signaling.IsAccountAuthenticated))
+        if (_account.IsLoggedIn)
         {
-            await RefreshSignalingAuthAsync(ct);
-        }
-        else if (!await _account.EnsureAuthenticatedAsync())
-        {
-            return (false,
-                Tr("Conn_AccountRequired", "Please sign in to an Osmium account before initiating remote control"));
-        }
+            if (!authRetried && (_account.IsLtokenExpiringSoon || !_signaling.IsAccountAuthenticated))
+            {
+                await RefreshSignalingAuthAsync(ct);
+            }
+            else if (!await _account.EnsureAuthenticatedAsync())
+            {
+                return (false,
+                    Tr("Conn_AccountRequired", "Please sign in to an Osmium account before initiating remote control"));
+            }
 
-        if (!_account.IsLoggedIn || !_account.HasLtoken)
-        {
-            return (false, Tr("Acc_ErrAuthRequired", "Session expired; please sign in again"));
-        }
+            if (!_account.IsLoggedIn || !_account.HasLtoken)
+            {
+                return (false, Tr("Acc_ErrAuthRequired", "Session expired; please sign in again"));
+            }
 
-        if (_signaling.IsDeviceIdRejectedForAuth(_account.BoundDeviceId) && !_signaling.IsAccountAuthenticated)
-        {
-            return (false, Tr("Acc_ErrAuthRequired", "Session expired; please sign in again"));
-        }
+            if (_signaling.IsDeviceIdRejectedForAuth(_account.BoundDeviceId) && !_signaling.IsAccountAuthenticated)
+            {
+                return (false, Tr("Acc_ErrAuthRequired", "Session expired; please sign in again"));
+            }
 
-        if (_account.IsLocked)
-        {
-            return (false, Tr("Acc_ErrLocked", "Account is currently locked"));
+            if (_account.IsLocked)
+            {
+                return (false, Tr("Acc_ErrLocked", "Account is currently locked"));
+            }
         }
 
         int activeCooldownMs = RemainingConnectCooldownMs;
@@ -870,7 +873,7 @@ public sealed partial class P2PCoordinator : IDisposable
             byte[]? authTag = null;
             try
             {
-                bool clientEncrypt = _settings.Settings.EnableEncryption;
+                bool clientEncrypt = _signaling.EncryptionRequired || _settings.Settings.EnableEncryption;
                 ClientStageUpdated?.Invoke(Tr("Conn_Requesting", "Connecting to {0}...",
                     DeviceIdentity.FormatDeviceId(normalizedTarget)));
 
@@ -1051,7 +1054,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     challenge = await challengeTcs.Task;
                 }
 
-                if (challenge.EnableEncryption != clientEncrypt)
+                if (challenge.EnableEncryption != clientEncrypt ||
+                    (challenge.EncryptionRequired && !challenge.EnableEncryption))
                 {
                     return (false,
                         Tr("Conn_EncryptionMismatch",
@@ -1304,17 +1308,17 @@ public sealed partial class P2PCoordinator : IDisposable
                                 {
                                 }
 
+                                RelayFallbackEventArgs? allocation = null;
                                 string arToken = bridge.AudioRelayToken;
                                 string arPath = string.IsNullOrWhiteSpace(bridge.AudioRelayPath)
                                     ? "/relay-audio"
                                     : bridge.AudioRelayPath;
                                 if (string.IsNullOrWhiteSpace(arToken))
                                 {
-                                    using var waitTokCts = CancellationTokenSource.CreateLinkedTokenSource(audioCt);
-                                    waitTokCts.CancelAfter(TimeSpan.FromSeconds(4));
                                     try
                                     {
-                                        var rf = await audioFbTcs.Task.WaitAsync(waitTokCts.Token);
+                                        var rf = allocation = await _signaling.WaitForRelayAllocationAsync(
+                                            audioFbTcs.Task, sessionId, "audio", audioCt);
                                         arToken = rf.AudioRelayToken;
                                         if (!string.IsNullOrWhiteSpace(rf.AudioRelayPath)) arPath = rf.AudioRelayPath;
                                     }
@@ -1331,7 +1335,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                     string relayLabel = $"{relayUri.Host} (WSS Audio Relay)";
                                     var audioRelay = new CloudRelayTransport(audioTransport, relayLabel, _log);
                                     bool relayOk = await audioRelay.ConnectAndBindAsync(
-                                        relayUri, audioSessionToken, 1, 12000, audioCt);
+                                        relayUri, audioSessionToken, 1, 12000, audioCt, _signaling, allocation);
                                     if (relayOk && !audioCt.IsCancellationRequested)
                                     {
                                         clientAudioRelay = audioRelay;
@@ -1428,6 +1432,12 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                 }
 
+                NativeMethods.Osmium_SetTransportEncryption(transport, clientEncrypt ? 1 : 0);
+                if (clientEncrypt)
+                {
+                    NativeMethods.Osmium_SetTransportKey(transport, aesKey);
+                }
+
                 async Task<bool> SwitchToCloudRelayAsync()
                 {
                     ClientStageUpdated?.Invoke(skipDirectVideo
@@ -1444,15 +1454,17 @@ public sealed partial class P2PCoordinator : IDisposable
                     {
                     }
 
+                    RelayFallbackEventArgs? allocation = null;
                     string rToken = bridge.RelayToken;
                     string rPath = string.IsNullOrWhiteSpace(bridge.RelayPath) ? "/relay" : bridge.RelayPath;
                     if (string.IsNullOrWhiteSpace(rToken))
                     {
-                        using var waitTokCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                        waitTokCts.CancelAfter(TimeSpan.FromSeconds(4));
                         try
                         {
-                            var rf = await relayFallbackTcs.Task.WaitAsync(waitTokCts.Token);
+                            var rf = allocation = await _signaling.WaitForRelayAllocationAsync(
+                                relayFallbackTcs.Task, sessionId, "video", ct, queue =>
+                                    ClientStageUpdated?.Invoke(Tr("Conn_RelayQueue",
+                                        "Relay full · Position {0} of {1}", queue.Position, queue.Total)));
                             rToken = rf.RelayToken;
                             if (!string.IsNullOrWhiteSpace(rf.RelayPath)) rPath = rf.RelayPath;
                         }
@@ -1465,13 +1477,14 @@ public sealed partial class P2PCoordinator : IDisposable
                     {
                         return false;
                     }
+                    ClientStageUpdated?.Invoke(Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…"));
 
                     clientRelay?.Dispose();
                     string sigNorm = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
                     var relayUri = CloudRelayTransport.BuildRelayUri(sigNorm, rPath, sessionId, "client", rToken);
                     string relayLabel = $"{relayUri.Host} (WSS Relay)";
                     clientRelay = new CloudRelayTransport(transport, relayLabel, _log);
-                    bool relayOk = await clientRelay.ConnectAndBindAsync(relayUri, sessionToken, 1, 12000, ct);
+                    bool relayOk = await clientRelay.ConnectAndBindAsync(relayUri, sessionToken, 1, 12000, ct, _signaling, allocation);
                     if (!relayOk)
                     {
                         clientRelay.Dispose();
@@ -1495,12 +1508,6 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                 }
 
-                NativeMethods.Osmium_SetTransportEncryption(transport, clientEncrypt ? 1 : 0);
-                if (clientEncrypt)
-                {
-                    NativeMethods.Osmium_SetTransportKey(transport, aesKey);
-                }
-
                 NativeMethods.Osmium_SetTransportKcpEnabled(transport,
                     (bridge.KcpEnabled && transportRoute != 4) ? 1 : 0);
 
@@ -1515,7 +1522,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     TargetWidth = profile?.TargetWidth ?? s.TargetWidth,
                     TargetHeight = profile?.TargetHeight ?? s.TargetHeight,
                     Fps = Math.Clamp(fps > 0 ? fps : 60, OsmiumSettings.MinStreamFps, OsmiumSettings.MaxStreamFps),
-                    BitrateKbps = transportRoute == 4 ? Math.Min(bitrateKbps, 16000) : bitrateKbps,
+                    BitrateKbps = transportRoute == 4
+                        ? Math.Min(bitrateKbps, _signaling.RelayBitrateLimitKbps(sessionId)) : bitrateKbps,
                     WindowMode = (int)s.WindowMode,
                     CodecPreference = (int)s.VideoCodec,
                     DecoderPreference = (int)s.VideoDecoderMode,
@@ -1560,7 +1568,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     {
                         if (await SwitchToCloudRelayAsync())
                         {
-                            clientCfg.BitrateKbps = Math.Min(clientCfg.BitrateKbps, 16000);
+                            clientCfg.BitrateKbps = Math.Min(clientCfg.BitrateKbps, _signaling.RelayBitrateLimitKbps(sessionId));
                             ClientStageUpdated?.Invoke(
                                 Tr("Conn_VerifyingRelay", "Cloud relay active, verifying access code..."));
                             authRes = await Task.Run(

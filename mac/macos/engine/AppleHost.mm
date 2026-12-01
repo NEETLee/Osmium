@@ -615,7 +615,7 @@ void Host::RunCapture() {
                 @autoreleasepool {
                     const int received = transport.ReceiveEncrypted(packet, 25);
                     const auto now = MobileTransport::NowMillis();
-                    if (Stopping() || received < 0 || now - lastRx >= 15000) break;
+                    if (Stopping() || received < 0 || now - lastRx >= (relay ? 35000 : 15000)) break;
                     if (received > 0) {
                         lastRx = now;
                         Process(packet);

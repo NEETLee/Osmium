@@ -215,6 +215,12 @@ public sealed class AccountApiResult<T>
         HttpStatusCode == 423 || Code == OsmiumErrorCode.AccountLocked;
 }
 
+public sealed class AccountRegistrationConfig
+{
+    [JsonPropertyName("enabled")] public bool Enabled { get; init; }
+    [JsonPropertyName("verify_email")] public bool VerifyEmail { get; init; } = true;
+}
+
 public sealed class AccountChallengeInfo
 {
     [JsonPropertyName("challenge_id")]

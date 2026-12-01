@@ -1269,7 +1269,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     await showOsmiumConfirm(
                       context,
                       title: '关闭端到端加密？',
-                      message: '后续会话将不再受到端到端加密保护。',
+                      message: '此设置影响未要求强制加密的主服务。其他会话仍会加密。',
                       destructive: true,
                     )) {
                   await save(app.settings.copyWith(enableEncryption: v));

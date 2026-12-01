@@ -14,6 +14,7 @@ import '../engine/osmium_engine.dart';
 import '../engine/platform_bridge.dart';
 import '../signaling/signaling_client.dart';
 import 'aux_channel.dart';
+import 'community_relay_connection.dart';
 import 'host_capture_config.dart';
 import 'relay_packets.dart';
 import 'session_clipboard.dart';
@@ -206,7 +207,8 @@ class HostSessionController extends ChangeNotifier {
     }
     final settings = _settings();
     final viewOnly = request.viewOnly || !settings.hostAllowInputControl;
-    if (request.encrypted != settings.enableEncryption) {
+    if (request.encrypted !=
+        (request.encryptionRequired || settings.enableEncryption)) {
       return _reject(
         request,
         'ENCRYPTION_MISMATCH',
@@ -458,16 +460,20 @@ class HostSessionController extends ChangeNotifier {
       }
       if (!attempt.active) return;
       Future<bool> switchToRelay() async {
+        RelayFallbackEvent? allocation;
         var relayToken = route.relayToken;
         var path = route.relayPath;
         if (direct || relayToken.isEmpty) {
           _signaling.sendRelayFallback(sessionId: sid);
         }
         if (relayToken.isEmpty) {
-          final result = await attempt.race(
+          final result = await _signaling.waitForRelayAllocation(
             fallback.future,
-            const Duration(seconds: 5),
-          );
+            sessionId: sid,
+            channel: 'video',
+            cancelled: () => !attempt.active,
+          ).then<RelayFallbackEvent?>((event) => event, onError: (Object _) => null);
+          allocation = result;
           relayToken = result?.relayToken ?? '';
           path = result?.relayPath ?? path;
         }
@@ -475,8 +481,12 @@ class HostSessionController extends ChangeNotifier {
         attempt.relay = _HostRelay(
           _engine,
           transport,
-          _signaling.connectSocket,
+          _signaling,
         );
+        final initial = allocation;
+        if (initial != null && initial.routeId.isNotEmpty) {
+          return attempt.relay!.follow(_signaling, initial, token, attempt);
+        }
         return attempt.relay!.open(
           buildRelayUri(
             _signaling.serverUrl,
@@ -721,16 +731,20 @@ class HostSessionController extends ChangeNotifier {
         if (fallback.isCompleted) break;
       }
       if (!attempt.active) return false;
+      RelayFallbackEvent? allocation;
       var relayToken = route.audioRelayToken;
       var path = route.audioRelayPath;
       if (direct || relayToken.isEmpty) {
         _signaling.sendRelayFallback(sessionId: sid, channel: 'audio');
       }
       if (relayToken.isEmpty) {
-        final event = await attempt.race(
-          fallback.future,
-          const Duration(seconds: 5),
-        );
+        final event = await _signaling.waitForRelayAllocation(
+            fallback.future,
+            sessionId: sid,
+            channel: 'audio',
+            cancelled: () => !attempt.active,
+          ).then<RelayFallbackEvent?>((event) => event, onError: (Object _) => null);
+        allocation = event;
         relayToken = event?.audioRelayToken ?? '';
         path = event?.audioRelayPath ?? path;
       }
@@ -738,19 +752,22 @@ class HostSessionController extends ChangeNotifier {
       final relay = attempt.audioRelay = _HostRelay(
         _engine,
         transport,
-        _signaling.connectSocket,
+        _signaling,
       );
-      final connected = await relay.open(
-        buildRelayUri(
-          _signaling.serverUrl,
-          path,
-          sid,
-          relayToken,
-          role: 'host',
-        ),
-        token,
-        attempt,
-      );
+      final initial = allocation;
+      final connected = initial != null && initial.routeId.isNotEmpty
+          ? await relay.follow(_signaling, initial, token, attempt)
+          : await relay.open(
+              buildRelayUri(
+                _signaling.serverUrl,
+                path,
+                sid,
+                relayToken,
+                role: 'host',
+              ),
+              token,
+              attempt,
+            );
       if (!connected) relay.close();
       return connected;
     } catch (_) {
@@ -875,53 +892,107 @@ Future<void> _stopHost(int address) => Isolate.run(
 );
 
 class _HostRelay {
-  _HostRelay(this.engine, this.transport, this.connectSocket);
-  final Future<WebSocket> Function(Uri) connectSocket;
+  _HostRelay(this.engine, this.transport, this._signaling);
+  final SignalingClient _signaling;
   final OsmiumEngine engine;
   final Pointer<Void> transport;
   WebSocket? _ws;
   Timer? _pump;
 
-  Future<bool> open(Uri uri, Uint8List token, _HostAttempt attempt) async {
-    try {
-      final ws = await attempt.race(
-        connectSocket(uri).then((ws) async {
-          if (!attempt.active || _closed) {
-            await ws.close();
-            return null;
-          }
-          return _ws = ws;
-        }),
-        const Duration(seconds: 8),
+  CommunityRelayConnection? _community;
+  bool _bound = false;
+
+  Future<bool> follow(
+    SignalingClient signaling,
+    RelayFallbackEvent initial,
+    Uint8List token,
+    _HostAttempt attempt,
+  ) {
+    final connection = _community = CommunityRelayConnection(signaling, (
+      offer,
+      cancelled,
+      lost,
+    ) {
+      final audio = offer.channel == 'audio';
+      final ticket = audio ? offer.audioRelayToken : offer.relayToken;
+      return open(
+        buildRelayUri(
+          signaling.serverUrl,
+          audio ? offer.audioRelayPath : offer.relayPath,
+          offer.sessionId,
+          ticket,
+          role: 'host',
+          routeId: offer.routeId,
+        ),
+        token,
+        attempt,
+        cancelled: cancelled,
+        connectionLost: lost,
+        allocation: offer,
+        ticket: ticket,
       );
-      if (ws == null ||
-          !attempt.active ||
-          !engine.enableRelay(transport: transport, sessionToken16: token)) {
+    }, _closeSocket);
+    return connection.start(initial);
+  }
+
+  Future<bool> open(
+    Uri uri,
+    Uint8List token,
+    _HostAttempt attempt, {
+    bool Function()? cancelled,
+    void Function()? connectionLost,
+    RelayFallbackEvent? allocation,
+    String ticket = '',
+  }) async {
+    bool closed() => !attempt.active || _closed || cancelled?.call() == true;
+    try {
+      final ws = await openRelaySocket(_signaling.connectSocket(uri, headers: relayAdmissionHeaders(allocation, ticket)));
+      if (closed()) {
+        await ws.close();
         return false;
       }
+      _ws = ws;
+      final inbound = await authenticateRelayNode(_signaling, ws, allocation);
+      if (closed() || !identical(_ws, ws)) {
+        await ws.close();
+        return false;
+      }
+      if (!_bound &&
+          !engine.enableRelay(transport: transport, sessionToken16: token)) {
+        await ws.close();
+        return false;
+      }
+      _bound = true;
       final ready = Completer<bool>();
+      var mediaAllowed = allocation == null;
       var flow = false, sent = 0, acked = 0, received = 0;
       void ended() {
-        if (!ready.isCompleted) ready.complete(false);
+        if (!ready.isCompleted) {
+          ready.complete(false);
+        } else {
+          connectionLost?.call();
+        }
       }
 
-      ws.listen(
+      inbound.listen(
         (dynamic raw) {
-          if (!attempt.active || _closed) return;
+          if (closed() || !identical(_ws, ws)) return;
           if (raw is String) {
             try {
               final message = jsonDecode(raw) as Map<String, dynamic>;
-              if (message['type'] == 'relay_peer_ready') {
+              if (message['type'] == 'relay_peer_ready' &&
+                  (allocation == null || message['routeId'] == allocation.routeId)) {
+                mediaAllowed = true;
                 flow = message['flowControl'] == true;
                 if (!ready.isCompleted) ready.complete(true);
-              } else if (message['type'] == 'relay_ack') {
+              } else if (mediaAllowed && message['type'] == 'relay_ack') {
                 final value = message['bytes'];
                 if (value is int && value > acked && value <= sent) {
                   acked = value;
                 }
               }
             } catch (_) {}
-          } else if (raw is List<int>) {
+          } else if (mediaAllowed && raw is List<int>) {
             if (!ready.isCompleted && raw.length >= 10) ready.complete(true);
             engine.pushRelayBatch(
               transport,
@@ -939,7 +1010,8 @@ class _HostRelay {
       );
       _pump = Timer.periodic(const Duration(milliseconds: 2), (_) {
         // Keep at most one extra batch beyond the acknowledgement window.
-        if (!attempt.active ||
+        if (!mediaAllowed || closed() ||
+            !identical(_ws, ws) ||
             ws.readyState != WebSocket.open ||
             (flow && sent - acked >= 256 * 1024)) {
           return;
@@ -951,8 +1023,11 @@ class _HostRelay {
           sent += batch.length;
         } catch (_) {}
       });
-      return await attempt.race(ready.future, const Duration(seconds: 12)) ??
+      final paired =
+          await attempt.race(ready.future, const Duration(seconds: 12)) ??
           false;
+      if (!paired && identical(_ws, ws)) _closeSocket();
+      return paired && !closed();
     } catch (_) {
       return false;
     }
@@ -961,7 +1036,13 @@ class _HostRelay {
   bool _closed = false;
   void close() {
     _closed = true;
+    _community?.close();
+    _closeSocket();
+  }
+
+  void _closeSocket() {
     _pump?.cancel();
     unawaited(_ws?.close());
+    _ws = null;
   }
 }

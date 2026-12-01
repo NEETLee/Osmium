@@ -20,6 +20,7 @@ namespace Osmium.App.Views;
 
 public sealed partial class AccountPage : Page
 {
+    private bool _registrationRequiresCode = true;
     private void UpdateOtpCooldownVisuals()
     {
         var now = DateTimeOffset.UtcNow;
@@ -91,6 +92,12 @@ public sealed partial class AccountPage : Page
             return true;
         }
 
+        if (startRes.Ok && !startRes.RequiresCaptcha)
+        {
+            SetOtpCooldown(mode, email, TimeSpan.FromSeconds(60));
+            ShowStatus(InfoBarSeverity.Success, LocalizationService.Format("Acc_OtpSentFmt", email));
+            return true;
+        }
         if (!startRes.RequiresCaptcha || startRes.Challenge == null)
         {
             ShowStatus(InfoBarSeverity.Error,
@@ -176,7 +183,8 @@ public sealed partial class AccountPage : Page
     {
         if (_isBusy || _wizardStep < 0) return;
         StatusInfoBar.IsOpen = false;
-        TransitionWizardToStep(_wizardStep - 1, forward: false);
+        TransitionWizardToStep(CurrentAuthMode == 1 && !_registrationRequiresCode && _wizardStep == 2
+            ? 0 : _wizardStep - 1, forward: false);
     }
 
     private void BtnChangeWizardEmail_Click(object sender, RoutedEventArgs e)
@@ -233,6 +241,21 @@ public sealed partial class AccountPage : Page
             SetBusy(true);
             try
             {
+                if (mode == 1)
+                {
+                    var config = await App.Engine.AccountService.GetRegistrationConfigAsync();
+                    _registrationRequiresCode = config.Data?.VerifyEmail ?? true;
+                    if (config.Data is { Enabled: false })
+                    {
+                        ShowStatus(InfoBarSeverity.Warning, LocalizationService.GetString("Acc_RegistrationDisabled"));
+                        return;
+                    }
+                    if (!_registrationRequiresCode)
+                    {
+                        TransitionWizardToStep(2, forward: true);
+                        return;
+                    }
+                }
                 bool sent = await SendAuthOtpCoreAsync(mode, email);
                 if (sent)
                 {
@@ -279,7 +302,7 @@ public sealed partial class AccountPage : Page
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(AuthOtpBox.Text))
+            if ((mode != 1 || _registrationRequiresCode) && string.IsNullOrWhiteSpace(AuthOtpBox.Text))
             {
                 ShowStatus(InfoBarSeverity.Warning, LocalizationService.GetString("Acc_ErrEnterOtpFirst"));
                 TransitionWizardToStep(1, forward: false);
@@ -294,14 +317,9 @@ public sealed partial class AccountPage : Page
             if (mode == 0)
             {
                 var startRes = await acc.StartLoginAsync(email, password);
-                if (!startRes.RequiresCaptcha || startRes.Challenge == null)
-                {
-                    ShowStatus(InfoBarSeverity.Error, acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode));
-                    return;
-                }
-
-                var loginRes =
-                    await CloudCaptchaWindow.ShowChallengeAsync<AccountLoginSessionData>(acc, startRes.Challenge);
+                var loginRes = startRes.RequiresCaptcha && startRes.Challenge != null
+                    ? await CloudCaptchaWindow.ShowChallengeAsync<AccountLoginSessionData>(acc, startRes.Challenge)
+                    : startRes;
                 if (loginRes == null)
                 {
                     ShowStatus(InfoBarSeverity.Informational, LocalizationService.GetString("Conn_CaptchaCancelled"));
@@ -332,7 +350,15 @@ public sealed partial class AccountPage : Page
                     ? Osmium.Core.Services.AccountService.GenerateRandomUsername()
                     : AuthUsernameBox.Text.Trim();
                 var regRes = await acc.ConfirmRegisterAsync(email, username, password, AuthOtpBox.Text);
-                if (regRes.Ok)
+                if (regRes.RequiresCaptcha && regRes.Challenge != null)
+                {
+                    var verified = await CloudCaptchaWindow.ShowChallengeAsync<AccountLoginSessionData>(acc, regRes.Challenge);
+                    if (verified == null) return;
+                    regRes = verified;
+                    if (regRes.Ok && regRes.Data != null && !string.IsNullOrWhiteSpace(regRes.Data.Stoken))
+                        acc.ApplyLoginSession(email, regRes.Data);
+                }
+                if (regRes.Ok && regRes.Data != null && !string.IsNullOrWhiteSpace(regRes.Data.Stoken))
                 {
                     AuthPasswordBox.Password = string.Empty;
                     AuthConfirmPasswordBox.Password = string.Empty;

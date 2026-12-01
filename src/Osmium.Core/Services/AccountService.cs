@@ -264,8 +264,8 @@ public sealed partial class AccountService : IDisposable
         return !string.IsNullOrWhiteSpace(deviceId) ? DeviceIdentity.FormatDeviceId(deviceId) : string.Empty;
     }
 
-    public Task<AccountApiResult<AccountChallengeInfo>> StartLoginAsync(string email, string password)
-        => SendAnonymousJsonAsync<AccountChallengeInfo>(HttpMethod.Post, "/api/auth/login", new
+    public Task<AccountApiResult<AccountLoginSessionData>> StartLoginAsync(string email, string password)
+        => SendAnonymousJsonAsync<AccountLoginSessionData>(HttpMethod.Post, "/api/auth/login", new
         {
             email = email.Trim(),
             password,
@@ -275,11 +275,14 @@ public sealed partial class AccountService : IDisposable
             device_secret = _settings.Identity.DeviceSecret
         }, retryOnTransient: true);
 
-    public Task<AccountApiResult<AccountChallengeInfo>> StartRegisterSendCodeAsync(string email)
-        => SendAnonymousJsonAsync<AccountChallengeInfo>(HttpMethod.Post, "/api/auth/register/send-code", new
+    public Task<AccountApiResult<AccountOtpSentData>> StartRegisterSendCodeAsync(string email)
+        => SendAnonymousJsonAsync<AccountOtpSentData>(HttpMethod.Post, "/api/auth/register/send-code", new
         {
             email = email.Trim()
         });
+
+    public Task<AccountApiResult<AccountRegistrationConfig>> GetRegistrationConfigAsync()
+        => SendAnonymousJsonAsync<AccountRegistrationConfig>(HttpMethod.Get, "/api/auth/registration-config", null);
 
     public async Task<AccountApiResult<AccountLoginSessionData>> ConfirmRegisterAsync(
         string email,
@@ -300,7 +303,7 @@ public sealed partial class AccountService : IDisposable
                 os_version = Environment.OSVersion.VersionString,
                 device_secret = _settings.Identity.DeviceSecret
             });
-        if (result.Ok && result.Data != null)
+        if (result.Ok && result.Data != null && !string.IsNullOrWhiteSpace(result.Data.Stoken))
         {
             ApplyLoginSession(trimmedEmail, result.Data);
         }

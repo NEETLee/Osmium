@@ -235,7 +235,7 @@
   <data name="Set_UdpPortDesc" xml:space="preserve"><value>0为自动使用信令服务端下发的STUN端口</value></data>
   <data name="Set_Mtu" xml:space="preserve"><value>UDP分片大小</value></data>
   <data name="Set_EnableEncryption" xml:space="preserve"><value>加密传输</value></data>
-  <data name="Set_EnableEncryptionDesc" xml:space="preserve"><value>使用AES-256-GCM端到端加密传输数据，需被控端与主控端设置一致</value></data>
+  <data name="Set_EnableEncryptionDesc" xml:space="preserve"><value>支持强制加密的主服务会自动启用 AES-256-GCM。其他主服务需双方设置一致。</value></data>
   <data name="Set_DisableEncryptionWarnTitle" xml:space="preserve"><value>关闭加密传输警告</value></data>
   <data name="Set_DisableEncryptionWarnBody" xml:space="preserve"><value>警告：关闭加密传输后，远程画面、音频以及键盘鼠标输入数据将以明文形式在网络中传输，可能被中间人窃听或篡改。仅建议在完全可信的局域网环境中使用，且被控端与主控端均需关闭加密后才能建立连接。确定要关闭加密传输吗？</value></data>
   <data name="Set_DisableEncryptionConfirm" xml:space="preserve"><value>确认关闭</value></data>
@@ -661,6 +661,8 @@
   <data name="Conn_BlockedWhileHost" xml:space="preserve"><value>当前本机正在被远程控制，无法同时远控其他设备</value></data>
   <data name="Session_RouteRelay" xml:space="preserve"><value>云端中继</value></data>
   <data name="Conn_ConnectingRelay" xml:space="preserve"><value>正在连接云端中继…</value></data>
+  <data name="Conn_RelayQueue" xml:space="preserve"><value>中继满载，排队第 {0} 位，共 {1} 人</value></data>
+  <data name="Acc_RegistrationDisabled" xml:space="preserve"><value>此服务器暂未开放注册。</value></data>
   <data name="Conn_RelayFailed" xml:space="preserve"><value>云端中继连接失败</value></data>
   <data name="Conn_SwitchingRelay" xml:space="preserve"><value>直连通道不可达，正在自动切换云端中继...</value></data>
   <data name="Conn_PunchRetryingFmt" xml:space="preserve"><value>直连通道重试中（第{0}/{1}次）...</value></data>

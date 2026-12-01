@@ -345,9 +345,9 @@ namespace
                 lastStatsMs = nowMs;
             }
 
-            // Detect peer timeout. Past the host's own 15s keepalive, so a network switch has time
-            // to finish and the transport to migrate to the new path.
-            if (nowMs - lastRxMs > 20000ULL)
+            const auto timeoutMs = ctx->transport->GetRoute() == static_cast<int32_t>(TransportRoute::CloudRelay)
+                ? 35000ULL : 20000ULL;
+            if (nowMs - lastRxMs > timeoutMs)
             {
                 ctx->sessionActive.store(false, std::memory_order_release);
                 ctx->PushStringEvent(4, "Connection timed out");

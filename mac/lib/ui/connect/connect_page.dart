@@ -38,7 +38,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
   void _connect() {
     final app = ref.read(appControllerProvider);
     final scope = ShellScope.of(context);
-    if (!app.isLoggedIn) {
+    if (!app.isLoggedIn && !app.signaling.guestControllerEnabled) {
       scope.navigate(ShellDestination.account);
       return;
     }
@@ -95,7 +95,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                       ),
                     ),
                   ),
-                  if (!app.isLoggedIn) ...[
+                  if (!app.isLoggedIn && !app.signaling.guestControllerEnabled) ...[
                     Text('请先登录后发起远程控制', style: label),
                     _Link(
                       '前往登录',
