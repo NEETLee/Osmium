@@ -411,4 +411,61 @@ namespace osmium::natpunch
         if (cls == IPv4Class::SharedCgnat) return 4;
         return 3;
     }
+
+    inline bool IsPublicDynamicIPv6Bytes(const uint8_t b[16])
+    {
+        if (!b) return false;
+        if ((b[0] & 0xE0) != 0x20) return false;
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00) return false; // Teredo
+        if (b[0] == 0x20 && b[1] == 0x02) return false; // 6to4
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8) return false; // Documentation
+        return true;
+    }
+
+    inline bool IsUniqueLocalIPv6Bytes(const uint8_t b[16])
+    {
+        // RFC 4193 fc00::/7 (covers Tailscale fd7a:115c:a1e0::/48, ZeroTier, WireGuard ULA)
+        return b && ((b[0] & 0xFE) == 0xFC);
+    }
+
+    inline bool ClassifyLocalIPv6Candidate(const uint8_t b[16], bool isVirtualMesh, const char*& outType, int& outTier)
+    {
+        if (IsPublicDynamicIPv6Bytes(b))
+        {
+            if (isVirtualMesh) return false;
+            outType = "pub6";
+            outTier = 2;
+            return true;
+        }
+        if (IsUniqueLocalIPv6Bytes(b) && isVirtualMesh)
+        {
+            outType = "vpn6";
+            outTier = 4;
+            return true;
+        }
+        return false;
+    }
+
+    inline bool ClassifyPeerIPv6Candidate(const uint8_t b[16], const std::string& candType, const char*& outType,
+                                          int& outTier)
+    {
+        if (IsPublicDynamicIPv6Bytes(b))
+        {
+            outType = "pub6";
+            outTier = 2;
+            return true;
+        }
+        if (IsUniqueLocalIPv6Bytes(b) && candType == "vpn6")
+        {
+            outType = "vpn6";
+            outTier = 4;
+            return true;
+        }
+        return false;
+    }
+
+    inline int ClassifyIncomingIPv6Tier(const uint8_t b[16])
+    {
+        return IsUniqueLocalIPv6Bytes(b) ? 4 : 2;
+    }
 }

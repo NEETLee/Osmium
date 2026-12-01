@@ -64,16 +64,6 @@ namespace osmium::mobile
             return oss.str();
         }
 
-        bool IsPublicDynamicIPv6(const in6_addr& a6)
-        {
-            const uint8_t* b = a6.s6_addr;
-            if ((b[0] & 0xE0) != 0x20) return false;
-            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00) return false;
-            if (b[0] == 0x20 && b[1] == 0x02) return false;
-            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8) return false;
-            return true;
-        }
-
         int RouteFromTier(int tier)
         {
             if (tier == 1) return static_cast<int>(TransportRoute::LanIPv4);
@@ -88,7 +78,11 @@ namespace osmium::mobile
                 uint32_t ipHost = ntohl(reinterpret_cast<const sockaddr_in*>(&ss)->sin_addr.s_addr);
                 return natpunch::ClassifyIncomingIPv4Tier(ipHost);
             }
-            if (ss.ss_family == AF_INET6) return 2;
+            if (ss.ss_family == AF_INET6)
+            {
+                const auto* sa6 = reinterpret_cast<const sockaddr_in6*>(&ss);
+                return natpunch::ClassifyIncomingIPv6Tier(sa6->sin6_addr.s6_addr);
+            }
             return 3;
         }
 
@@ -319,7 +313,13 @@ namespace osmium::mobile
                 else if (ifa->ifa_addr->sa_family == AF_INET6 && m_Sock6 >= 0)
                 {
                     auto* sa6 = reinterpret_cast<sockaddr_in6*>(ifa->ifa_addr);
-                    if (!IsPublicDynamicIPv6(sa6->sin6_addr)) continue;
+                    const bool isVirtualMesh = natpunch::IsVirtualMeshInterfaceName(ifa->ifa_name);
+                    const char* candType = nullptr;
+                    int candTier = 0;
+                    if (!natpunch::ClassifyLocalIPv6Candidate(sa6->sin6_addr.s6_addr, isVirtualMesh, candType, candTier))
+                    {
+                        continue;
+                    }
 
                     CandidateEndpoint ep;
                     sockaddr_in6 clean6{};
@@ -328,9 +328,18 @@ namespace osmium::mobile
                     clean6.sin6_port = htons(m_LocalPort6);
                     std::memcpy(&ep.addr, &clean6, sizeof(sockaddr_in6));
                     ep.addrLen = sizeof(sockaddr_in6);
-                    ep.type = "pub6";
-                    ep.tier = 2;
-                    candidates.push_back(ep);
+                    ep.type = candType;
+                    ep.tier = candTier;
+                    bool dup = false;
+                    for (const auto& existing : candidates)
+                    {
+                        if (IsSameAddr(existing.addr, ep.addr))
+                        {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if (!dup) candidates.push_back(ep);
                 }
             }
             freeifaddrs(ifap);
@@ -692,14 +701,16 @@ namespace osmium::mobile
             sockaddr_in6 sa6{};
             if (inet_pton(AF_INET6, ipStr.c_str(), &sa6.sin6_addr) == 1)
             {
-                if (!IsPublicDynamicIPv6(sa6.sin6_addr)) continue;
+                const char* resolvedType = nullptr;
+                int tier = 0;
+                if (!natpunch::ClassifyPeerIPv6Candidate(sa6.sin6_addr.s6_addr, typeStr, resolvedType, tier)) continue;
                 sa6.sin6_family = AF_INET6;
                 sa6.sin6_port = htons(static_cast<uint16_t>(portVal));
                 CandidateEndpoint ep;
                 std::memcpy(&ep.addr, &sa6, sizeof(sockaddr_in6));
                 ep.addrLen = sizeof(sockaddr_in6);
-                ep.type = "pub6";
-                ep.tier = 2;
+                ep.type = resolvedType;
+                ep.tier = tier;
                 result.push_back(ep);
             }
         }

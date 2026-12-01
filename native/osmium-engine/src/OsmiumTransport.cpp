@@ -74,19 +74,6 @@ namespace osmium
             return oss.str();
         }
 
-        bool IsPublicDynamicIPv6(const in6_addr& a6)
-        {
-            if ((a6.u.Byte[0] & 0xE0) != 0x20) return false;
-            if (a6.u.Byte[0] == 0x20 && a6.u.Byte[1] == 0x01 && a6.u.Byte[2] == 0x00 && a6.u.Byte[3] == 0x00)
-                return
-                    false;
-            if (a6.u.Byte[0] == 0x20 && a6.u.Byte[1] == 0x02) return false;
-            if (a6.u.Byte[0] == 0x20 && a6.u.Byte[1] == 0x01 && a6.u.Byte[2] == 0x0D && a6.u.Byte[3] == 0xB8)
-                return
-                    false;
-            return true;
-        }
-
         int RouteFromTier(int tier)
         {
             if (tier == 1) return static_cast<int>(TransportRoute::LanIPv4);
@@ -103,7 +90,8 @@ namespace osmium
             }
             if (ss.ss_family == AF_INET6)
             {
-                return 2;
+                const auto* sa6 = reinterpret_cast<const sockaddr_in6*>(&ss);
+                return natpunch::ClassifyIncomingIPv6Tier(sa6->sin6_addr.u.Byte);
             }
             return 3;
         }
@@ -370,7 +358,6 @@ namespace osmium
             {
                 if (cur->OperStatus != IfOperStatusUp) continue;
                 if (cur->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
-                const bool isTunnel = (cur->IfType == IF_TYPE_TUNNEL);
                 const bool isVirtualMesh = IsWindowsVirtualMeshAdapter(cur);
 
                 for (auto* ua = cur->FirstUnicastAddress; ua != nullptr; ua = ua->Next)
@@ -404,13 +391,18 @@ namespace osmium
                     }
                     else if (ua->Address.lpSockaddr->sa_family == AF_INET6 && m_Sock6 != INVALID_SOCKET)
                     {
-                        if (isTunnel) continue;
-                        if (ua->DadState != IpDadStatePreferred || ua->ValidLifetime == 0 || ua->PreferredLifetime == 0)
+                        if (!isVirtualMesh &&
+                            (ua->DadState != IpDadStatePreferred || ua->ValidLifetime == 0 || ua->PreferredLifetime == 0))
                         {
                             continue;
                         }
                         auto* sa6 = reinterpret_cast<sockaddr_in6*>(ua->Address.lpSockaddr);
-                        if (!IsPublicDynamicIPv6(sa6->sin6_addr)) continue;
+                        const char* candType = nullptr;
+                        int candTier = 0;
+                        if (!natpunch::ClassifyLocalIPv6Candidate(sa6->sin6_addr.u.Byte, isVirtualMesh, candType, candTier))
+                        {
+                            continue;
+                        }
 
                         CandidateEndpoint ep;
                         sockaddr_in6 clean6{};
@@ -419,10 +411,22 @@ namespace osmium
                         clean6.sin6_port = htons(m_LocalPort6);
                         memcpy(&ep.addr, &clean6, sizeof(sockaddr_in6));
                         ep.addrLen = sizeof(sockaddr_in6);
-                        ep.type = "pub6";
-                        ep.tier = 2;
-                        candidates.push_back(ep);
-                        m_HasPublicV6 = true;
+                        ep.type = candType;
+                        ep.tier = candTier;
+                        bool dup = false;
+                        for (const auto& existing : candidates)
+                        {
+                            if (IsSameAddr(existing.addr, ep.addr))
+                            {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (!dup)
+                        {
+                            candidates.push_back(ep);
+                            if (candTier == 2) m_HasPublicV6 = true;
+                        }
                     }
                 }
             }
@@ -731,7 +735,7 @@ namespace osmium
                 if (c.type == "lan4" && lan4Str.empty()) lan4Str = s;
                 else if (c.type == "pub6" && pub6Str.empty()) pub6Str = s;
                 else if ((c.type == "srflx" || c.type == "pub4") && srflxStr.empty()) srflxStr = s;
-                else if (c.type == "vpn4" && vpn4Str.empty()) vpn4Str = s;
+                else if ((c.type == "vpn4" || c.type == "vpn6") && vpn4Str.empty()) vpn4Str = s;
                 else if (c.type == "loopback" && lbStr.empty()) lbStr = s;
             }
             std::lock_guard<std::mutex> sl(m_StatsMutex);
@@ -816,14 +820,19 @@ namespace osmium
                 sockaddr_in6 sa6{};
                 if (inet_pton(AF_INET6, ipStr.c_str(), &sa6.sin6_addr) == 1)
                 {
-                    if (!IsPublicDynamicIPv6(sa6.sin6_addr)) continue;
+                    const char* resolvedType = nullptr;
+                    int tier = 0;
+                    if (!natpunch::ClassifyPeerIPv6Candidate(sa6.sin6_addr.u.Byte, candType, resolvedType, tier))
+                    {
+                        continue;
+                    }
                     sa6.sin6_family = AF_INET6;
                     sa6.sin6_port = htons(static_cast<uint16_t>(portVal));
                     CandidateEndpoint ep;
                     memcpy(&ep.addr, &sa6, sizeof(sockaddr_in6));
                     ep.addrLen = sizeof(sockaddr_in6);
-                    ep.type = "pub6";
-                    ep.tier = 2;
+                    ep.type = resolvedType;
+                    ep.tier = tier;
                     result.push_back(ep);
                 }
             }

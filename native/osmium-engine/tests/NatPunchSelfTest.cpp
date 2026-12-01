@@ -151,6 +151,26 @@ int main()
     CHECK(IsVirtualMeshAdapterText("Wintun Userspace Tunnel"));
     CHECK(!IsVirtualMeshAdapterText("Intel(R) Wi-Fi 6 AX200"));
 
+    // IPv6 ULA virtual mesh (Tailscale fd7a:115c:a1e0::1) vs public IPv6 vs link-local
+    const uint8_t tailscaleV6[16] = {0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    const uint8_t pubV6[16] = {0x24, 0x0e, 0x01, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    const uint8_t linkLocalV6[16] = {0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    CHECK(IsUniqueLocalIPv6Bytes(tailscaleV6));
+    CHECK(!IsPublicDynamicIPv6Bytes(tailscaleV6));
+    CHECK(IsPublicDynamicIPv6Bytes(pubV6));
+    CHECK(!ClassifyLocalIPv6Candidate(tailscaleV6, false, localType, tier));
+    CHECK(ClassifyLocalIPv6Candidate(tailscaleV6, true, localType, tier) && std::string(localType) == "vpn6" &&
+          tier == 4);
+    CHECK(ClassifyLocalIPv6Candidate(pubV6, false, localType, tier) && std::string(localType) == "pub6" && tier == 2);
+    CHECK(!ClassifyLocalIPv6Candidate(pubV6, true, localType, tier));
+    CHECK(!ClassifyLocalIPv6Candidate(linkLocalV6, true, localType, tier));
+    CHECK(ClassifyPeerIPv6Candidate(tailscaleV6, "vpn6", localType, tier) && std::string(localType) == "vpn6" &&
+          tier == 4);
+    CHECK(!ClassifyPeerIPv6Candidate(tailscaleV6, "pub6", localType, tier));
+    CHECK(ClassifyPeerIPv6Candidate(pubV6, "pub6", localType, tier) && std::string(localType) == "pub6" && tier == 2);
+    CHECK(ClassifyIncomingIPv6Tier(tailscaleV6) == 4);
+    CHECK(ClassifyIncomingIPv6Tier(pubV6) == 2);
+
     std::printf(g_Failures == 0 ? "NatPunchSelfTest: all passed\n" : "NatPunchSelfTest: %d failure(s)\n",
                 g_Failures);
     return g_Failures == 0 ? 0 : 1;
