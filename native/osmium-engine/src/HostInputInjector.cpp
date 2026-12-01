@@ -637,7 +637,7 @@ namespace osmium
             input.mi.dwFlags = MOUSEEVENTF_MOVE;
         }
 
-        UINT sent = SendInput(1, &input, sizeof(INPUT));
+        UINT sent = SendInputWithDesktopRetry(input, &m_LastInputDesk);
         if (sent == 0)
         {
             DWORD err = GetLastError();

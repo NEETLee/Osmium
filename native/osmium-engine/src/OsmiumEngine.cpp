@@ -296,6 +296,7 @@ namespace
         int32_t mouseMode = 0;
         bool hideHostCursorInHostMode = true;
         bool smartEngaged = false;
+        bool sessionLocked = false;
         bool virtualMouseRequested = false;
         bool virtualSpeakerRequested = false;
         bool virtualMicRequested = false;
@@ -576,11 +577,12 @@ namespace
 
     void ApplyHostMouseModeLocked(HostSessionContext* ctx)
     {
-        bool engageVirtual = (ctx->mouseMode == 1) || (ctx->mouseMode == 2 && ctx->smartEngaged);
+        bool engageVirtual = !ctx->sessionLocked &&
+            ((ctx->mouseMode == 1) || (ctx->mouseMode == 2 && ctx->smartEngaged));
         ctx->virtualMouseRequested = engageVirtual;
         ctx->injector.SetVirtualMousePreferred(engageVirtual);
 
-        bool shouldCaptureCursor = engageVirtual ? true : !ctx->hideHostCursorInHostMode;
+        bool shouldCaptureCursor = (ctx->sessionLocked || engageVirtual) ? true : !ctx->hideHostCursorInHostMode;
         ctx->capture.SetCaptureCursor(shouldCaptureCursor);
     }
 
@@ -925,6 +927,10 @@ namespace
             {
                 if (ctx->stopFlag.load(std::memory_order_acquire) || bytes <= 0 || bytes > 1350) return;
                 OsmiumTransport* audioTx = ctx->audioTransport.load(std::memory_order_acquire);
+                if (!audioTx || !audioTx->IsConnected())
+                {
+                    audioTx = ctx->transport;
+                }
                 if (!audioTx || !audioTx->IsConnected()) return;
 
                 const int safeRedBytes = (prevOpusData && prevBytes > 0 && (bytes + prevBytes) <= 1350)
@@ -1348,6 +1354,23 @@ namespace
                         ApplyHostMouseModeLocked(ctx);
                         NotifyHostStatusDirty(ctx);
                     }
+                }
+
+                const bool curLocked = HostSystemAgent::IsSessionLocked();
+                bool lockChanged = false;
+                {
+                    std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                    if (curLocked != ctx->sessionLocked)
+                    {
+                        ctx->sessionLocked = curLocked;
+                        ApplyHostMouseModeLocked(ctx);
+                        lockChanged = true;
+                    }
+                }
+                if (lockChanged)
+                {
+                    ctx->injector.ReleaseAllInputs();
+                    NotifyHostStatusDirty(ctx);
                 }
             }
 
@@ -2144,6 +2167,26 @@ namespace
                     {
                         ctx->textFocus.Stop();
                     }
+                }
+                else if (type == proto::AppPacketType::ClientMicAudioFrame &&
+                    plain.size() >= sizeof(proto::AudioFrameHeader))
+                {
+                    const auto* hdr = reinterpret_cast<const proto::AudioFrameHeader*>(plain.data());
+                    if (plain.size() >= sizeof(proto::AudioFrameHeader) + hdr->payloadBytes)
+                    {
+                        ctx->audio.PushClientMicOpus(
+                            plain.data() + sizeof(proto::AudioFrameHeader),
+                            hdr->payloadBytes,
+                            hdr->sampleRate,
+                            hdr->channels,
+                            hdr->sampleCount);
+                    }
+                }
+                else if (type == proto::AppPacketType::AudioControl &&
+                    plain.size() >= sizeof(proto::AudioControlPayload))
+                {
+                    const auto* ctrl = reinterpret_cast<const proto::AudioControlPayload*>(plain.data());
+                    ctx->audio.SetPaused(ctrl->muted != 0);
                 }
                 else if (type == proto::AppPacketType::AuxData && plain.size() > sizeof(proto::AppPacketHeader))
                 {
@@ -3301,6 +3344,34 @@ namespace
                                 midClientUs - static_cast<int64_t>(pong->hostTimeUs),
                                 static_cast<uint32_t>(std::min<uint64_t>(rttUs, UINT32_MAX)));
                         }
+                    }
+                }
+                else if (type == proto::AppPacketType::AudioFrame && plain.size() >= sizeof(proto::AudioFrameHeader))
+                {
+                    const auto* hdr = reinterpret_cast<const proto::AudioFrameHeader*>(plain.data());
+                    const size_t primaryEnd = sizeof(proto::AudioFrameHeader) + hdr->payloadBytes;
+                    if (plain.size() >= primaryEnd)
+                    {
+                        const uint8_t* redPtr = nullptr;
+                        int redLen = 0;
+                        if ((hdr->hdr.flags & proto::kAudioFlagHasPrevRedundant) != 0 &&
+                            hdr->redundantBytes > 0 &&
+                            plain.size() >= primaryEnd + hdr->redundantBytes)
+                        {
+                            redPtr = plain.data() + primaryEnd;
+                            redLen = hdr->redundantBytes;
+                        }
+                        ctx->audioPlayer.PushOpusFrame(
+                            plain.data() + sizeof(proto::AudioFrameHeader),
+                            hdr->payloadBytes,
+                            hdr->sampleRate,
+                            hdr->channels,
+                            hdr->sampleCount,
+                            hdr->sequence,
+                            hdr->captureTimeUs,
+                            hdr->hdr.flags,
+                            redPtr,
+                            redLen);
                     }
                 }
                 else if (type == proto::AppPacketType::AuxData && plain.size() > sizeof(proto::AppPacketHeader))
@@ -4584,6 +4655,7 @@ OSMIUM_API int32_t Osmium_StartHostSession(
                                               }, ctx->transport->GetTransportRoute());
     ctx->mouseMode = profile.mouseMode;
     ctx->hideHostCursorInHostMode = (ctx->mouseMode != 1);
+    ctx->sessionLocked = HostSystemAgent::IsSessionLocked();
 
     ctx->sysActionThread = std::thread(HostSysActionLoop, ctx);
     ctx->statusThread = std::thread(HostStatusLoop, ctx);
@@ -5030,6 +5102,10 @@ OSMIUM_API void Osmium_ClientSetVirtualAudio(
         {
             if (ctx->stopFlag.load(std::memory_order_acquire) || bytes <= 0 || bytes > 1350) return;
             OsmiumTransport* audioTx = ctx->audioTransport.load(std::memory_order_acquire);
+            if (!audioTx || !audioTx->IsConnected())
+            {
+                audioTx = ctx->transport;
+            }
             if (!audioTx || !audioTx->IsConnected()) return;
             std::vector<uint8_t> mpkt(sizeof(proto::AudioFrameHeader) + static_cast<size_t>(bytes));
             auto* hdr = reinterpret_cast<proto::AudioFrameHeader*>(mpkt.data());

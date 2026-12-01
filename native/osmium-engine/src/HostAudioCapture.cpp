@@ -186,11 +186,29 @@ namespace osmium
         ComPtr<IAudioClient> audioClient;
         ComPtr<IAudioCaptureClient> captureClient;
         WAVEFORMATEX* mixFmt = nullptr;
+        std::wstring currentEndpointId;
+        uint64_t lastEndpointCheckMs = 0;
         HANDLE pollTimer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /*HIGH_RESOLUTION*/, TIMER_ALL_ACCESS);
         if (!pollTimer)
         {
             pollTimer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
         }
+
+        auto queryDefaultRenderId = [&](std::wstring& outId) -> bool
+        {
+            outId.clear();
+            if (!enumerator) return false;
+            ComPtr<IMMDevice> defDev;
+            if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &defDev)) || !defDev)
+            {
+                return false;
+            }
+            LPWSTR rawId = nullptr;
+            if (FAILED(defDev->GetId(&rawId)) || !rawId) return false;
+            outId.assign(rawId);
+            CoTaskMemFree(rawId);
+            return !outId.empty();
+        };
 
         auto initWasapiLoopback = [&]() -> bool
         {
@@ -206,6 +224,7 @@ namespace osmium
                 audioClient.Reset();
             }
             device.Reset();
+            currentEndpointId.clear();
             if (m_Swr)
             {
                 swr_free(&m_Swr);
@@ -222,6 +241,14 @@ namespace osmium
             {
                 return false;
             }
+
+            LPWSTR rawId = nullptr;
+            if (SUCCEEDED(device->GetId(&rawId)) && rawId)
+            {
+                currentEndpointId.assign(rawId);
+                CoTaskMemFree(rawId);
+            }
+            lastEndpointCheckMs = NowMillis();
 
             // Use a 100ms WASAPI loopback ring buffer (zero extra latency — WASAPI still
             // delivers packets every ~10ms engine period — while eliminating Windows loopback
@@ -484,6 +511,26 @@ namespace osmium
                 continue;
             }
 
+            // Detect Windows default playback device switches (e.g. headset/DAC/monitor switch):
+            // WASAPI loopback on the old endpoint stays valid with 0 packets instead of erroring.
+            const uint64_t checkNowMs = NowMillis();
+            if (checkNowMs - lastEndpointCheckMs >= 1000ULL)
+            {
+                lastEndpointCheckMs = checkNowMs;
+                std::wstring latestId;
+                if (queryDefaultRenderId(latestId) && !currentEndpointId.empty() && latestId != currentEndpointId)
+                {
+                    OSM_LOG_INFO("HostAudioCapture default render endpoint changed; reinitializing WASAPI loopback");
+                    pcmFifo.clear();
+                    fifoReadPos = 0;
+                    streamActive = false;
+                    prevOpusLen = 0;
+                    consecutiveSilentFrames = kSilenceTailFrames;
+                    wasapiReady = initWasapiLoopback();
+                    continue;
+                }
+            }
+
             UINT32 packetLength = 0;
             if (FAILED(captureClient->GetNextPacketSize(&packetLength)))
             {
@@ -503,8 +550,13 @@ namespace osmium
                 BYTE* pData = nullptr;
                 UINT32 numFrames = 0;
                 DWORD flags = 0;
-                if (FAILED(captureClient->GetBuffer(&pData, &numFrames, &flags, nullptr, nullptr)))
+                HRESULT getBufHr = captureClient->GetBuffer(&pData, &numFrames, &flags, nullptr, nullptr);
+                if (FAILED(getBufHr))
                 {
+                    if (getBufHr == AUDCLNT_E_DEVICE_INVALIDATED || getBufHr == AUDCLNT_E_SERVICE_NOT_RUNNING)
+                    {
+                        wasapiReady = false;
+                    }
                     break;
                 }
                 const uint64_t captureNowUs = NowMicros();

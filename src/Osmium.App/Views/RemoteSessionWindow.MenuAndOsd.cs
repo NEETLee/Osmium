@@ -235,12 +235,15 @@ public sealed partial class RemoteSessionWindow : Window
         }
         if (silentMs >= 2000)
         {
+            bool changed = !_linkInterrupted;
             _linkInterrupted = true;
+            if (changed) SyncKeyboardHookAndCursorCapture();
             ShowTopToast(LocalizationService.Format("Session_ToastLinkInterruptedFmt", silentMs / 1000));
         }
         else if (_linkInterrupted && silentMs < 1000)
         {
             _linkInterrupted = false;
+            SyncKeyboardHookAndCursorCapture();
             ShowTopToast(LocalizationService.GetString("Session_ToastLinkRestored"));
         }
     }

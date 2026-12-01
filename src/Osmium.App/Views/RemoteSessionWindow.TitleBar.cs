@@ -858,6 +858,8 @@ public sealed partial class RemoteSessionWindow : Window
            !_isClosed &&
            !_remoteSessionEnded &&
            !_userPausedVirtualCapture &&
+           !_hostStatus.ScreenLocked &&
+           !_linkInterrupted &&
            _openFlyoutCount == 0 &&
            IsVirtualMouseEngagedNow &&
            IsSessionWindowForeground(out IntPtr fg) &&
