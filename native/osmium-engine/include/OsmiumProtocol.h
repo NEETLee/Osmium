@@ -61,6 +61,7 @@ namespace osmium::proto
         HostStatusJson = 0x3F,
         AuxData = 0x40,
         InputStateSync = 0x41,
+        HostCursorShape = 0x42,
         KcpSegment = 0x50
     };
 
@@ -389,6 +390,13 @@ namespace osmium::proto
         float h;
     };
 
+    struct HostCursorShapePayload
+    {
+        AppPacketHeader hdr;
+        uint16_t shapeId; // Win32 IDC_* standard cursor resource id (32512..32651), 0 = hidden
+        uint16_t reserved2;
+    };
+
 #pragma pack(pop)
 
     constexpr size_t kMaxVideoChunkPayload = 1240;
@@ -423,6 +431,7 @@ namespace osmium::proto
         case AppPacketType::ControlSystemAction:
         case AppPacketType::HostTextFocus:
         case AppPacketType::HostStatusJson:
+        case AppPacketType::HostCursorShape:
         case AppPacketType::VideoIdrRequest:
         case AppPacketType::VideoKeyChunkNack:
             return kKcpConvControl;

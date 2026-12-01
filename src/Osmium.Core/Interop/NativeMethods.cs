@@ -322,6 +322,9 @@ public delegate void OsmiumClientEndedDelegate(int reasonCode,
 public delegate void OsmiumClientStatusJsonDelegate([MarshalAs(UnmanagedType.LPUTF8Str)] string statusJson);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+public delegate void OsmiumClientCursorShapeDelegate(int shapeId);
+
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 public delegate void OsmiumHostStatsDelegate(in OsmiumHostStats stats);
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -543,6 +546,10 @@ public static class NativeMethods
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Osmium_ClientSetMouseMode(IntPtr clientHandle, int mouseMode, int hideHostCursor);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Osmium_ClientSetCursorShapeCallback(IntPtr clientHandle,
+        OsmiumClientCursorShapeDelegate? callback);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Osmium_ClientSetVirtualAudio(

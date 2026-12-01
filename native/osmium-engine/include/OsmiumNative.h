@@ -190,6 +190,7 @@ typedef void (*OsmiumClientStartedCallback)(int32_t width, int32_t height, const
 typedef void (*OsmiumClientStatsCallback)(const OsmiumClientStats* stats);
 typedef void (*OsmiumClientEndedCallback)(int32_t reasonCode, const char* reasonMessage);
 typedef void (*OsmiumClientStatusJsonCallback)(const char* statusJson);
+typedef void (*OsmiumClientCursorShapeCallback)(int32_t shapeId);
 typedef void (*OsmiumHostStatsCallback)(const OsmiumHostStats* stats);
 typedef void (*OsmiumHostEndedCallback)(int32_t reasonCode, const char* reasonMessage);
 typedef int32_t (*OsmiumHostDriverConfirmCallback)(int32_t actionType);
@@ -328,6 +329,7 @@ OSMIUM_API void Osmium_ClientUpdateVideoParams(
     int32_t enableHdr,
     int32_t enableYuv444);
 OSMIUM_API void Osmium_ClientSetMouseMode(void* clientHandle, int32_t mouseMode, int32_t hideHostCursor);
+OSMIUM_API void Osmium_ClientSetCursorShapeCallback(void* clientHandle, OsmiumClientCursorShapeCallback cb);
 OSMIUM_API void Osmium_ClientSetVirtualAudio(
     void* clientHandle,
     int32_t virtualSpeaker,

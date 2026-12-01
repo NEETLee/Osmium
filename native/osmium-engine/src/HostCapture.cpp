@@ -2025,11 +2025,14 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             // 原来无条件 copyCachedFrame(false) 当"没变化"丢掉；在 240Hz 高刷屏上拖动窗口
             // 或移动鼠标时，绝大多数采样都会落进这个分支，于是 fresh fps 被压到个位数。
             // 开着光标捕获时，光标位置变了就是用户可见的画面变化：刷进缓存并标记为 updated。
-            if (captureCursor && m_LastFrameIsNv12)
+            if (captureCursor)
             {
                 ++m_DiagPointerOnly;
-                RefreshCachedNv12Cursor(m_LastFrameInGpu, captureCursor);
-                ++m_LastFrameRevision;
+                if (m_LastFrameIsNv12)
+                {
+                    RefreshCachedNv12Cursor(m_LastFrameInGpu, captureCursor);
+                    ++m_LastFrameRevision;
+                }
                 return copyCachedFrame(true);
             }
             return copyCachedFrame(false);

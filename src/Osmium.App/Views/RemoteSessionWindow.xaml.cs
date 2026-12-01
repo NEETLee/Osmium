@@ -115,6 +115,7 @@ public sealed partial class RemoteSessionWindow : Window
     private OsmiumClientStatsDelegate? _statsDel;
     private OsmiumClientEndedDelegate? _endedDel;
     private OsmiumClientStatusJsonDelegate? _statusJsonDel;
+    private OsmiumClientCursorShapeDelegate? _cursorShapeDel;
     private OsmiumLogDelegate? _logDel;
 
     private readonly object _subclassLock = new();
@@ -126,6 +127,8 @@ public sealed partial class RemoteSessionWindow : Window
     private bool _rawInputRegistered;
     private IntPtr _blankCursor = IntPtr.Zero;
     private InputCursor? _winUiBlankCursor;
+    private int _remoteCursorShape = IdcArrow;
+    private readonly Dictionary<int, InputCursor> _remoteInputCursors = new();
 
     private LowLevelKeyboardProc? _llKeyProcDel;
     private IntPtr _llKeyHook = IntPtr.Zero;
@@ -759,6 +762,17 @@ public sealed partial class RemoteSessionWindow : Window
         }
 
         _clientHandle = handle;
+        _cursorShapeDel = shapeId =>
+        {
+            if (_isClosed || _remoteSessionEnded) return;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_isClosed || _remoteSessionEnded) return;
+                _remoteCursorShape = shapeId;
+                ApplyRemoteCursorShapeToSurface();
+            });
+        };
+        NativeMethods.Osmium_ClientSetCursorShapeCallback(handle, _cursorShapeDel);
         _launchArgs.OnClientHandleReady?.Invoke(handle);
         StartAuxTransferAfterSessionReady();
         DispatcherQueue.TryEnqueue(UpdateVideoSwapChainSize);

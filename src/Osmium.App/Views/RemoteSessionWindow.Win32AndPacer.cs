@@ -474,11 +474,14 @@ public sealed partial class RemoteSessionWindow : Window
         DisposeAuxTransferChannel();
         _winUiBlankCursor?.Dispose();
         _winUiBlankCursor = null;
+        foreach (var cur in _remoteInputCursors.Values) cur.Dispose();
+        _remoteInputCursors.Clear();
         _mousePacerWake.Dispose();
 
         IntPtr handle = Interlocked.Exchange(ref _clientHandle, IntPtr.Zero);
         if (handle != IntPtr.Zero)
         {
+            NativeMethods.Osmium_ClientSetCursorShapeCallback(handle, null);
             _launchArgs.OnClientHandleReady?.Invoke(IntPtr.Zero);
             NativeMethods.Osmium_StopClientEmbedded(handle);
         }
@@ -487,6 +490,7 @@ public sealed partial class RemoteSessionWindow : Window
         _statsDel = null;
         _endedDel = null;
         _statusJsonDel = null;
+        _cursorShapeDel = null;
         _auxDataDel = null;
         _logDel = null;
         _wndProcDel = null;

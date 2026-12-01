@@ -175,12 +175,47 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
+    private void ApplyRemoteCursorShapeToSurface()
+    {
+        if (_isClosed || _isCursorCaptured) return;
+        if (_remoteCursorShape == IdcArrow || _remoteCursorShape == 0)
+        {
+            VideoInputSurface.CustomCursor = null;
+            return;
+        }
+
+        if (!_remoteInputCursors.TryGetValue(_remoteCursorShape, out var cursor))
+        {
+            var shape = _remoteCursorShape switch
+            {
+                32513 => InputSystemCursorShape.IBeam,
+                32514 => InputSystemCursorShape.Wait,
+                32515 => InputSystemCursorShape.Cross,
+                32516 => InputSystemCursorShape.UpArrow,
+                32642 => InputSystemCursorShape.SizeNorthwestSoutheast,
+                32643 => InputSystemCursorShape.SizeNortheastSouthwest,
+                32644 => InputSystemCursorShape.SizeWestEast,
+                32645 => InputSystemCursorShape.SizeNorthSouth,
+                32646 => InputSystemCursorShape.SizeAll,
+                32648 => InputSystemCursorShape.UniversalNo,
+                32649 => InputSystemCursorShape.Hand,
+                32650 => InputSystemCursorShape.Wait,
+                32651 => InputSystemCursorShape.Help,
+                _ => InputSystemCursorShape.Arrow
+            };
+            cursor = InputSystemCursor.Create(shape);
+            _remoteInputCursors[_remoteCursorShape] = cursor;
+        }
+
+        VideoInputSurface.CustomCursor = cursor;
+    }
+
     private void ReleaseCursorCapture(bool manualPause)
     {
         if (manualPause) _userPausedVirtualCapture = true;
 
         ReleaseCursorCaptureWin32();
-        VideoInputSurface.CustomCursor = null;
+        ApplyRemoteCursorShapeToSurface();
         RootSessionGrid.CustomCursor = null;
         UpdateMouseModeStatusLabel();
     }
@@ -697,7 +732,7 @@ public sealed partial class RemoteSessionWindow : Window
         App.Engine.SettingsService.Settings.PreferredMouseMode = (RemoteMouseMode)_mouseMode;
         SaveSessionProfile();
 
-        NativeMethods.Osmium_ClientSetMouseMode(_clientHandle, _mouseMode, _mouseMode == 0 ? 1 : 0);
+        NativeMethods.Osmium_ClientSetMouseMode(_clientHandle, _mouseMode, _mouseMode != 1 ? 1 : 0);
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!_isClosed)
