@@ -62,6 +62,7 @@ namespace osmium::proto
         AuxData = 0x40,
         InputStateSync = 0x41,
         HostCursorShape = 0x42,
+        HostGamepadRumble = 0x43,
         KcpSegment = 0x50,
         P2pUpgradeControl = 0x51
     };
@@ -84,6 +85,7 @@ namespace osmium::proto
     constexpr uint8_t kPeerCapVideoFec = 0x80;
     constexpr uint8_t kPeerCapInputStateSync = 0x40;
     constexpr uint8_t kPeerCapP2pUpgrade = 0x20;
+    constexpr uint8_t kPeerCapGamepadRumble = 0x10;
     constexpr uint8_t kLocalPeerCaps = kPeerCapVideoFec | kPeerCapInputStateSync | kPeerCapP2pUpgrade;
 
     enum class P2pUpgradeOp : uint8_t
@@ -92,7 +94,6 @@ namespace osmium::proto
         Answer = 2,
         Decline = 3
     };
-
 
     constexpr uint8_t kAudioFlagStreamStart = 0x01;
     constexpr uint8_t kAudioFlagSilenceEnd = 0x02;
@@ -405,6 +406,15 @@ namespace osmium::proto
         AppPacketHeader hdr;
         uint16_t shapeId;
         uint16_t reserved2;
+    };
+
+    struct HostGamepadRumblePayload
+    {
+        AppPacketHeader hdr;
+        uint32_t sequence;
+        uint8_t controllerIndex;
+        uint8_t leftMotor;
+        uint8_t rightMotor;
     };
 
 #pragma pack(pop)

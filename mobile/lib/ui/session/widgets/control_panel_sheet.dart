@@ -471,6 +471,15 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             onChanged: (v) =>
                 widget.onSettingsChanged(s.copyWith(cursorSensitivity: v)),
           ),
+          _SliderRow(
+            label: '指针大小',
+            valueText: '${(s.cursorScale * 100).round()}%',
+            value: s.cursorScale,
+            min: OsmiumSettings.minCursorScale,
+            max: OsmiumSettings.maxCursorScale,
+            onChanged: (v) =>
+                widget.onSettingsChanged(s.copyWith(cursorScale: v)),
+          ),
           _ToggleRow(
             label: '放大镜',
             value: s.precisionMagnifierEnabled,
@@ -502,6 +511,17 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           value: ctrl.pointerCaptureActive,
           onChanged: (_) => ctrl.togglePointerCapture(),
         ),
+        if (ctrl.pointerCaptureActive)
+          _SliderRow(
+            label: '外接鼠标灵敏度',
+            valueText: '${s.capturedMouseSensitivity.toStringAsFixed(2)}x',
+            value: s.capturedMouseSensitivity,
+            min: 0.4,
+            max: 2.5,
+            onChanged: (v) => widget.onSettingsChanged(
+              s.copyWith(capturedMouseSensitivity: v),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 8),
           child: Row(

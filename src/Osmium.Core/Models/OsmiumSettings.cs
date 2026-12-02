@@ -87,6 +87,8 @@ public sealed class RecentSessionRecord
         set;
     } = string.Empty;
 
+    public string? Remark { get; set; }
+
     public DateTimeOffset LastConnectedAt
     {
         get;
@@ -94,6 +96,8 @@ public sealed class RecentSessionRecord
     } = DateTimeOffset.UtcNow;
 
     public string FormattedId => DeviceIdentity.FormatDeviceId(DeviceId);
+    public string DisplayName => !string.IsNullOrWhiteSpace(Remark) ? Remark
+        : !string.IsNullOrWhiteSpace(Alias) ? Alias : FormattedId;
 }
 
 public sealed class RemoteSessionProfile

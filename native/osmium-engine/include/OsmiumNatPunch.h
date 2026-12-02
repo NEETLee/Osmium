@@ -272,7 +272,13 @@ namespace osmium::natpunch
         info.portSpan = static_cast<uint16_t>(effMax - effMin);
         if (samePort)
         {
-            info.kind = NatKind::Cone;
+            if (std::any_of(active.begin(), active.end(), [&](const StunObservation& o)
+            {
+                return o.serverIp != active.front().serverIp;
+            }))
+            {
+                info.kind = NatKind::Cone;
+            }
             return info;
         }
 

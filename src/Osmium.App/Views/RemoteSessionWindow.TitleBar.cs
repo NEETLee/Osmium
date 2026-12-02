@@ -858,7 +858,7 @@ public sealed partial class RemoteSessionWindow : Window
     private bool IsVirtualMouseEngagedNow
         => _mouseMode == 1 || (_mouseMode == 2 && _hostStatus.SmartFullscreenEngaged);
 
-    private bool ShouldCaptureCursorNow
+    private bool ShouldHideLocalVideoCursor
         => _isWindowFocused &&
            !_isClosed &&
            !_remoteSessionEnded &&
@@ -866,7 +866,10 @@ public sealed partial class RemoteSessionWindow : Window
            !_hostStatus.ScreenLocked &&
            !_linkInterrupted &&
            _openFlyoutCount == 0 &&
-           IsVirtualMouseEngagedNow &&
+           IsVirtualMouseEngagedNow;
+
+    private bool ShouldCaptureCursorNow
+        => ShouldHideLocalVideoCursor &&
            IsSessionWindowForeground(out IntPtr fg) &&
            fg == _hwnd;
 
@@ -882,6 +885,7 @@ public sealed partial class RemoteSessionWindow : Window
         if (ShouldCaptureCursorNow)
         {
             EngageCursorCapture();
+            ApplyRemoteCursorShapeToSurface();
         }
         else
         {

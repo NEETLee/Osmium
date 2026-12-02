@@ -200,6 +200,12 @@ class AccountService {
         return '验证码错误次数过多，请重新获取';
       case OsmiumErrorCode.otpCooldown:
         return '验证码发送过于频繁，请稍后再试';
+      case OsmiumErrorCode.smtpNotConfigured:
+        return '服务器暂未配置验证码邮件服务';
+      case OsmiumErrorCode.smtpSendFailed:
+        return '验证码邮件发送失败，请稍后重试';
+      case OsmiumErrorCode.smtpTimeout:
+        return '等待邮件服务器响应超时，请稍后重试';
       case OsmiumErrorCode.rateLimited:
         return '请求过于频繁，请稍后再试';
       case OsmiumErrorCode.serviceQuotaExceeded:

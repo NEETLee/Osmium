@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace osmium
@@ -34,7 +35,15 @@ namespace osmium
         int16_t rightThumbY = 0;
     };
 
+    inline bool DecodeXusbRumbleReport(const uint8_t* data, size_t size, uint16_t& motors)
+    {
+        if (size != 8 || data[0] != 0 || data[1] != 8) return false;
+        motors = static_cast<uint16_t>(data[3] | (data[4] << 8));
+        return true;
+    }
 
+    // Wire InputGamepadPayload follows SDL axis polarity (negative Y = up);
+    // Xbox 360 XUSB 20-byte interrupt-IN reports use XInput polarity (positive Y = up).
     inline void PackXusbInputReport(const VirtualGamepadReport& rpt, uint8_t out[20])
     {
         auto negateAxis = [](int16_t v) -> int16_t
@@ -97,6 +106,7 @@ namespace osmium
         bool SubmitGamepadState(uint8_t controllerIndex, bool connected, const VirtualGamepadReport& rpt);
         void SetVirtualGamepadEnabled(uint8_t controllerIndex, bool enabled);
         void ResetAllVirtualGamepads();
+        uint16_t GetGamepadRumble(size_t slot) const { return m_GamepadRumble[slot].load(); }
 
     private:
         struct PendingMouseSubmit;
@@ -126,6 +136,7 @@ namespace osmium
 
         std::mutex m_ConnThreadsMutex;
         std::vector<std::thread> m_ConnThreads;
+        std::unordered_set<SOCKET> m_ConnSockets;
 
         std::mutex m_DeviceMutex;
         HidMouseDevice* m_MouseDev = nullptr;
@@ -143,6 +154,7 @@ namespace osmium
         std::atomic<bool> m_MicActive{false};
         std::atomic<bool> m_SpeakerActive{false};
         std::atomic<bool> m_GamepadActive[kMaxVirtualGamepads]{};
+        std::atomic<uint16_t> m_GamepadRumble[kMaxVirtualGamepads]{};
         std::atomic<uint8_t> m_MouseButtons{0};
 
         std::mutex m_GamepadAttachMutex;

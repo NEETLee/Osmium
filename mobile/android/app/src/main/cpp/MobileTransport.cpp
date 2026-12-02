@@ -2919,7 +2919,7 @@ namespace osmium::mobile
     {
         proto::AuthRequestPayload req{};
         req.hdr.type = static_cast<uint8_t>(proto::AppPacketType::AuthRequest);
-        req.hdr.flags = proto::kPeerCapVideoFec | proto::kPeerCapInputStateSync;
+        req.hdr.flags = proto::kPeerCapVideoFec | proto::kPeerCapInputStateSync | proto::kPeerCapGamepadRumble;
         if (authTag) std::memcpy(req.authTag, authTag, 32);
         req.desiredWidth = desiredWidth;
         req.desiredHeight = desiredHeight;

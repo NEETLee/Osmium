@@ -103,6 +103,7 @@ namespace
 
         std::mutex eventMutex;
         std::deque<QueuedEvent> eventQueue;
+        uint32_t lastRumbleSequence = 0;
 
         std::atomic<uint32_t> receivedFrames{0};
         std::atomic<uint32_t> droppedFrames{0};
@@ -454,6 +455,18 @@ namespace
                         0,
                         plain.data() + sizeof(osmium::proto::AppPacketHeader),
                         sizeof(osmium::proto::HostTextFocusPayload) - sizeof(osmium::proto::AppPacketHeader));
+                }
+                else if (type == osmium::proto::AppPacketType::HostGamepadRumble &&
+                         plain.size() >= sizeof(osmium::proto::HostGamepadRumblePayload))
+                {
+                    const auto* rumble = reinterpret_cast<const osmium::proto::HostGamepadRumblePayload*>(plain.data());
+                    if (rumble->controllerIndex == 0 &&
+                        static_cast<int32_t>(rumble->sequence - ctx->lastRumbleSequence) > 0)
+                    {
+                        ctx->lastRumbleSequence = rumble->sequence;
+                        const uint8_t motors[] = {rumble->leftMotor, rumble->rightMotor};
+                        ctx->PushEvent(9, 0, motors, sizeof(motors));
+                    }
                 }
                 else if (type == osmium::proto::AppPacketType::HostCursorShape &&
                          plain.size() >= sizeof(osmium::proto::HostCursorShapePayload))
@@ -1261,6 +1274,11 @@ extern "C"
             ctx->lastAbsMouseY.store(yOrDy, std::memory_order_relaxed);
             ctx->hasLastAbsMouse.store(true, std::memory_order_relaxed);
         }
+        else
+        {
+            ctx->hasLastAbsMouse.store(false, std::memory_order_relaxed);
+            if (xOrDx == 0 && yOrDy == 0) return;
+        }
         osmium::proto::InputMouseMovePayload pkt{};
         pkt.isAbsolute = isAbsolute ? 1 : 0;
         pkt.xOrDeltaX = xOrDx;
@@ -1462,6 +1480,7 @@ extern "C"
     {
         if (!session) return;
         auto* ctx = static_cast<MobileSessionContext*>(session);
+        if (mouseMode == 1) ctx->hasLastAbsMouse.store(false, std::memory_order_relaxed);
         osmium::proto::ControlMouseModePayload pkt{};
         pkt.mouseMode = mouseMode;
         pkt.hideHostCursor = hideHostCursor;

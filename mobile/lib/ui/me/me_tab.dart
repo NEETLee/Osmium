@@ -124,6 +124,7 @@ class _MeTabState extends ConsumerState<MeTab> {
 
   bool _copied = false;
   bool _checkingUpdate = false;
+  String? _updateCheckResult;
   Timer? _copiedTimer;
   ValueNotifier<bool>? _dockHidden;
 
@@ -265,29 +266,34 @@ class _MeTabState extends ConsumerState<MeTab> {
     if (_checkingUpdate) return;
     setState(() => _checkingUpdate = true);
     final bridge = ref.read(platformBridgeProvider);
-    final messenger = ScaffoldMessenger.of(context);
-    void toast(String text) =>
-        messenger.showSnackBar(SnackBar(content: Text(text)));
     AndroidUpdate? update;
     try {
       final installed = await bridge.getAppVersionCode();
       if (installed == null) throw StateError('Missing installed version');
       update = await AndroidUpdateService.check(installed);
     } catch (_) {
-      if (mounted) toast('无法检查更新');
+      if (mounted) {
+        setState(() {
+          _checkingUpdate = false;
+          _updateCheckResult = '检查失败，请重试';
+        });
+      }
       return;
-    } finally {
-      if (mounted) setState(() => _checkingUpdate = false);
     }
     if (!mounted) return;
-    if (update == null) {
-      toast('已是最新版本');
-      return;
-    }
+    setState(() {
+      _checkingUpdate = false;
+      _updateCheckResult = update == null
+          ? '已是最新版本'
+          : '发现新版本 ${update.version}';
+    });
+    if (update == null) return;
     final download = update.apkUri;
     if (await showAndroidUpdateDialog(context, update) && download != null) {
       final opened = await bridge.openExternalUrl(download.toString());
-      if (!opened && mounted) toast('无法打开下载链接');
+      if (!opened && mounted) {
+        setState(() => _updateCheckResult = '无法打开下载链接');
+      }
     }
   }
 
@@ -1632,18 +1638,14 @@ class _MeTabState extends ConsumerState<MeTab> {
                                     final options = s.unlockBitrate
                                         ? _bitratesUnlocked
                                         : _bitratesStandard;
-                                    final exactIdx = options.indexOf(
-                                      s.desiredBitrateKbps,
+                                    final bitrate = s.desiredBitrateKbps.clamp(
+                                      2000,
+                                      s.maxBitrateKbps,
                                     );
-                                    final list = exactIdx >= 0 || s.autoBitrate
+                                    final list = s.autoBitrate ||
+                                            options.contains(bitrate)
                                         ? options
-                                        : [
-                                            ...options,
-                                            s.desiredBitrateKbps.clamp(
-                                              2000,
-                                              s.maxBitrateKbps,
-                                            ),
-                                          ]..sort();
+                                        : ([...options, bitrate]..sort());
                                     return MiuixOverlayDropdownPreference(
                                       title: '码率',
                                       startAction: const OsmiumPrefIcon(
@@ -1655,16 +1657,7 @@ class _MeTabState extends ConsumerState<MeTab> {
                                       ],
                                       selectedIndex: s.autoBitrate
                                           ? 0
-                                          : list
-                                                    .indexOf(
-                                                      s.desiredBitrateKbps
-                                                          .clamp(
-                                                            2000,
-                                                            s.maxBitrateKbps,
-                                                          ),
-                                                    )
-                                                    .clamp(0, list.length - 1) +
-                                                1,
+                                          : list.indexOf(bitrate) + 1,
                                       onSelectedIndexChange: (i) {
                                         _update(
                                           i == 0
@@ -1833,6 +1826,9 @@ class _MeTabState extends ConsumerState<MeTab> {
                           OsmiumSurfaceCard(
                             child: MiuixArrowPreference(
                               title: '检查更新',
+                              summary: _checkingUpdate
+                                  ? '正在检查…'
+                                  : _updateCheckResult,
                               startAction: const OsmiumPrefIcon(
                                 Icons.system_update_alt_rounded,
                               ),

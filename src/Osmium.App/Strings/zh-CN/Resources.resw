@@ -91,6 +91,7 @@
   <data name="Assist_ConnectBtn" xml:space="preserve"><value>连接</value></data>
   <data name="Assist_ConnectCooldownFmt" xml:space="preserve"><value>等待{0}秒</value></data>
   <data name="Assist_RecentTitle" xml:space="preserve"><value>最近连接</value></data>
+  <data name="Assist_RecentRemark" xml:space="preserve"><value>编辑设备备注</value></data>
   <data name="Assist_ClearHistory" xml:space="preserve"><value>清除记录</value></data>
   <data name="Assist_NoRecent" xml:space="preserve"><value>暂无历史连接记录</value></data>
   <data name="Assist_EndSession" xml:space="preserve"><value>结束远控</value></data>
@@ -451,6 +452,7 @@
   <data name="Session_NoticeDriverMgmtDisabled" xml:space="preserve"><value>被控端未开启允许远程安装/卸载虚拟驱动权限</value></data>
   <data name="Session_NoticeDriverMgmtDenied" xml:space="preserve"><value>被控端用户拒绝了本次远程驱动操作请求</value></data>
   <data name="Session_NoticeAudioDriverUnavailable" xml:space="preserve"><value>被控端虚拟音频驱动未就绪，无法启用</value></data>
+  <data name="Session_NoticeVirtualAudioAttachFailed" xml:space="preserve"><value>被控端虚拟音频设备挂载失败，请重试</value></data>
   <data name="Session_NoticeVirtualSpeakerFailed" xml:space="preserve"><value>被控端静音切换失败，请重试</value></data>
   <data name="Session_RouteLan" xml:space="preserve"><value>局域网直连</value></data>
   <data name="Session_RouteIpv6" xml:space="preserve"><value>IPv6公网直连</value></data>

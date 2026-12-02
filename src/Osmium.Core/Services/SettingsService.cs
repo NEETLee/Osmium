@@ -338,11 +338,13 @@ public sealed class SettingsService
             string normalized = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
             if (string.IsNullOrEmpty(normalized)) return;
 
+            var previous = Settings.RecentSessions.Find(r => r.DeviceId == normalized);
             Settings.RecentSessions.RemoveAll(r => r.DeviceId == normalized);
             Settings.RecentSessions.Insert(0, new RecentSessionRecord
             {
                 DeviceId = normalized,
-                Alias = string.IsNullOrWhiteSpace(alias) ? $"Osmium-{normalized[^4..]}" : alias,
+                Alias = string.IsNullOrWhiteSpace(alias) ? previous?.Alias ?? string.Empty : alias,
+                Remark = previous?.Remark,
                 LastConnectedAt = DateTimeOffset.UtcNow
             });
             if (Settings.RecentSessions.Count > 12)
@@ -350,6 +352,18 @@ public sealed class SettingsService
                 Settings.RecentSessions.RemoveRange(12, Settings.RecentSessions.Count - 12);
             }
 
+            SaveSettings();
+        }
+    }
+
+    public void SetRecentSessionRemark(string targetDeviceId, string? remark)
+    {
+        lock (_lock)
+        {
+            string normalized = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
+            var entry = Settings.RecentSessions.Find(r => r.DeviceId == normalized);
+            if (entry == null || entry.Remark == remark) return;
+            entry.Remark = remark;
             SaveSettings();
         }
     }

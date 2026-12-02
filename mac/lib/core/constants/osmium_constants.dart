@@ -107,6 +107,9 @@ class OsmiumErrorCode {
   static const int deviceIdConflict = 4024;
   static const int recoveryEmailChangeCooldown = 4025;
   static const int registrationDailyLimit = 4026;
+  static const int smtpNotConfigured = 5004;
+  static const int smtpSendFailed = 5005;
+  static const int smtpTimeout = 5006;
   static const int oauthNotConfigured = 5007;
 }
 

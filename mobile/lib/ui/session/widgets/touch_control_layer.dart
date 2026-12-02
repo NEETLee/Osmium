@@ -62,8 +62,10 @@ class TouchControlLayer extends StatefulWidget {
     required this.videoReveal,
     required this.controlMode,
     required this.sensitivity,
+    this.cursorScale = 1.0,
     required this.magnifierEnabled,
     this.showPrecisionDock = true,
+    this.precisionDockBoundsKey,
     this.pinchZoomEnabled = true,
     required this.enableHaptics,
     required this.onUserInteraction,
@@ -77,8 +79,10 @@ class TouchControlLayer extends StatefulWidget {
   final Animation<double> videoReveal;
   final ControlMode controlMode;
   final double sensitivity;
+  final double cursorScale;
   final bool magnifierEnabled;
   final bool showPrecisionDock;
+  final GlobalKey? precisionDockBoundsKey;
   final bool pinchZoomEnabled;
   final bool enableHaptics;
   final VoidCallback onUserInteraction;
@@ -124,7 +128,8 @@ class TouchControlLayerState extends State<TouchControlLayer>
   static const int _rightButton = 3;
 
   static const Duration _holdDelay = Duration(milliseconds: 380);
-  static const Duration _tapDragWindow = Duration(milliseconds: 280);
+  static const Duration _tapDragHoldDelay = Duration(milliseconds: 80);
+  static const double _tapDragSlop = 2.0;
   static const Duration _twoFingerTapWindow = Duration(milliseconds: 400);
   static const double _touchSlop = 8.0;
   // Two-finger jitter allowed before a tap becomes a pinch or a scroll.
@@ -140,11 +145,9 @@ class TouchControlLayerState extends State<TouchControlLayer>
   Offset? _lastTapNorm;
   Timer? _doubleTapTimer;
 
-  // Tap-then-drag state in precisionMouse mode: a quick follow-up down + slide
-  // holds the left button without waiting for the long-press delay.
-  bool _tapDragReady = false;
-  bool _tapDragArmed = false;
-  Timer? _tapDragTimer;
+  // Keep the first click local until we know whether it starts a drag.
+  Timer? _pendingPrecisionTap;
+  bool _tapDragCandidate = false;
 
   // Single-finger tracking
   final Map<int, Offset> _activePointers = {};
@@ -281,7 +284,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
       _cancelRemoteContacts();
     }
     if (widget.controlMode != oldWidget.controlMode) {
-      _clearTapDrag();
+      _cancelSingleFingerPending();
     }
     if ((!widget.showPrecisionDock && oldWidget.showPrecisionDock ||
             widget.controlMode != ControlMode.precisionMouse &&
@@ -315,7 +318,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
     _longPressTimer?.cancel();
     _multiTapTimer?.cancel();
     _doubleTapTimer?.cancel();
-    _tapDragTimer?.cancel();
+    _discardPrecisionTap();
     _fineMoveFadeTimer?.cancel();
     _zoomBadgeTimer?.cancel();
     _rippleTicker.dispose();
@@ -660,6 +663,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
   void _onPointerDown(PointerDownEvent e, Size viewport) {
     widget.onUserInteraction();
     if (_isPhysicalMouse(e)) {
+      _discardPrecisionTap();
       _pointAt(e.localPosition, viewport);
       _syncPhysicalMouseButtons(
         e.buttons != 0 ? e.buttons : (_physicalMouseButtons | kPrimaryMouseButton),
@@ -668,7 +672,8 @@ class TouchControlLayerState extends State<TouchControlLayer>
     }
     final nativeTouch =
         widget.controlMode == ControlMode.directTouch &&
-        widget.controller.hostStatus.touchInput;
+        widget.controller.hostStatus.touchInput &&
+        !widget.controller.hostStatus.screenLocked;
     if (_remoteContacts.isNotEmpty ||
         (_activePointers.isEmpty && nativeTouch && !widget.pinchZoomEnabled)) {
       if (_remoteContacts.length >= TouchContact.maxContacts) return;
@@ -696,7 +701,6 @@ class TouchControlLayerState extends State<TouchControlLayer>
         TouchPhase.down,
         norm: e.pointer == _soloPointer ? _soloNorm : null,
       );
-      _addRipple(e.localPosition);
       _touchHeartbeat ??= Timer.periodic(
         _touchHeartbeatInterval,
         (_) => widget.controller.sendTouch(_remoteContacts.values.toList()),
@@ -719,7 +723,6 @@ class TouchControlLayerState extends State<TouchControlLayer>
     if (_activePointers.length == 2) {
       _cancelSingleFingerPending();
       _forgetTap();
-      _clearTapDrag();
       final pts = _activePointers.values.toList();
       _initialPinchDist = (pts[0] - pts[1]).distance;
       _initialZoom = _zoom;
@@ -743,24 +746,31 @@ class TouchControlLayerState extends State<TouchControlLayer>
       return;
     }
 
-    final tapDragArmed =
+    _tapDragCandidate =
         widget.controlMode == ControlMode.precisionMouse &&
-        _tapDragReady &&
+        _pendingPrecisionTap != null &&
         !_precisionDragging;
-    _tapDragTimer?.cancel();
-    _tapDragReady = false;
+    _discardPrecisionTap();
 
     _downPos = e.localPosition;
     _lastSinglePos = e.localPosition;
     _movedBeyondSlop = false;
     _armed = false;
-    _tapDragArmed = tapDragArmed;
     _dragging = false;
     _singleConsumed = false;
     _longPressTimer?.cancel();
-    if (!tapDragArmed) {
-      _longPressTimer = Timer(_holdDelay, () => _arm(viewport));
-    }
+    _longPressTimer = _tapDragCandidate
+        ? Timer(_tapDragHoldDelay, _startTapDrag)
+        : Timer(_holdDelay, () => _arm(viewport));
+  }
+
+  void _startTapDrag() {
+    _longPressTimer?.cancel();
+    _tapDragCandidate = false;
+    _dragging = true;
+    _sendPointer(_cursorNorm.value);
+    widget.controller.sendMouseButton(_leftButton, true);
+    _setLoupe(true);
   }
 
   /// The hold registered: moving now drags, lifting right-clicks.
@@ -822,17 +832,19 @@ class TouchControlLayerState extends State<TouchControlLayer>
     }
 
     if (!_movedBeyondSlop) {
-      if ((e.localPosition - _downPos!).distance <= _touchSlop) return;
+      final distance = (e.localPosition - _downPos!).distance;
+      if (_tapDragCandidate) {
+        if (distance <= _tapDragSlop) return;
+        _startTapDrag();
+      } else if (!_dragging && distance <= _touchSlop) {
+        return;
+      }
       _movedBeyondSlop = true;
       _longPressTimer?.cancel();
       _forgetTap();
       // The dock's drag toggle already holds the button down.
-      if ((_armed || _tapDragArmed) && !_precisionDragging) {
+      if (_armed && !_precisionDragging) {
         _dragging = true;
-        if (_tapDragArmed) {
-          _tapDragArmed = false;
-          _hapticMedium();
-        }
         widget.controller.sendMouseButton(_leftButton, true);
       }
     }
@@ -918,16 +930,22 @@ class TouchControlLayerState extends State<TouchControlLayer>
       return;
     }
     if (_remoteContacts.containsKey(e.pointer)) {
-      final tap = e.pointer == _soloPointer;
+      final tap = e.pointer == _soloPointer &&
+          (e.localPosition - _soloDownAt).distance <= _touchSlop;
       _finishRemoteContact(
         e,
         viewport,
         TouchPhase.up,
         norm: tap ? _soloNorm : null,
       );
-      if (tap) {
+      if (e.pointer == _soloPointer) {
         _soloPointer = null;
-        _rememberTap(_soloTapPos, _soloNorm);
+        if (tap) {
+          _rememberTap(_soloTapPos, _soloNorm);
+          _addRipple(_soloTapPos);
+        } else {
+          _forgetTap();
+        }
       }
       return;
     }
@@ -954,15 +972,12 @@ class TouchControlLayerState extends State<TouchControlLayer>
           _setLoupe(_precisionDragging || _isFineMoving);
         }
       } else if (!_movedBeyondSlop) {
-        final wasTapDragArmed = _tapDragArmed;
-        _click(right: _armed, at: _downPos ?? e.localPosition, viewport);
         if (widget.controlMode == ControlMode.precisionMouse &&
             !_armed &&
-            !wasTapDragArmed &&
             !_precisionDragging) {
-          _tapDragReady = true;
-          _tapDragTimer?.cancel();
-          _tapDragTimer = Timer(_tapDragWindow, () => _tapDragReady = false);
+          _finishPrecisionTap(viewport);
+        } else {
+          _click(viewport, right: _armed, at: _downPos ?? e.localPosition);
         }
       }
     }
@@ -993,7 +1008,6 @@ class TouchControlLayerState extends State<TouchControlLayer>
       return;
     }
     if (_activePointers.remove(e.pointer) == null) return;
-    _clearTapDrag();
     _cancelSingleFingerPending();
     if (_activePointers.length < 2 && _twoMode == _TwoFingerMode.pinch) {
       _twoMode = _TwoFingerMode.undecided;
@@ -1099,7 +1113,6 @@ class TouchControlLayerState extends State<TouchControlLayer>
     if (_touchPointer == null || _touchDownSent) return;
     _touchDownSent = true;
     _sendTouch(TouchPhase.down);
-    _addRipple(_touchDownAt);
     _touchHeartbeat = Timer.periodic(
       _touchHeartbeatInterval,
       (_) => _sendTouch(TouchPhase.move),
@@ -1155,8 +1168,10 @@ class TouchControlLayerState extends State<TouchControlLayer>
       }
     }
     if (_touchDownSent) _sendTouch(phase);
-    if (phase == TouchPhase.up && !_touchPanning && !_touchTravelled) {
+    if (phase == TouchPhase.up && !_touchPanning && !_touchTravelled &&
+        at != null && (at - _touchDownAt).distance <= _touchSlop) {
       _rememberTap(_touchTapPos, _touchNorm);
+      _addRipple(_touchTapPos);
     } else {
       _forgetTap();
     }
@@ -1183,6 +1198,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
   void _click(Size viewport, {required bool right, required Offset at}) {
     Offset ripplePos;
     if (widget.controlMode != ControlMode.directTouch) {
+      _discardPrecisionTap();
       widget.controller.sendAbsoluteMouse(
         _cursorNorm.value.dx,
         _cursorNorm.value.dy,
@@ -1245,15 +1261,29 @@ class TouchControlLayerState extends State<TouchControlLayer>
     _multiStartFocal = _lastMultiFocal;
   }
 
-  void _clearTapDrag() {
-    _tapDragTimer?.cancel();
-    _tapDragReady = false;
-    _tapDragArmed = false;
+  void _finishPrecisionTap(Size viewport) {
+    _addRipple(_cursorPosition(viewport));
+    if (_tapDragCandidate) {
+      _sendPointer(_cursorNorm.value);
+      widget.controller.sendMouseClick(_leftButton);
+      widget.controller.sendMouseClick(_leftButton);
+      return;
+    }
+    _pendingPrecisionTap = Timer(kDoubleTapTimeout, () {
+      _pendingPrecisionTap = null;
+      _sendPointer(_cursorNorm.value);
+      widget.controller.sendMouseClick(_leftButton);
+    });
+  }
+
+  void _discardPrecisionTap() {
+    _pendingPrecisionTap?.cancel();
+    _pendingPrecisionTap = null;
   }
 
   void _cancelSingleFingerPending() {
+    _discardPrecisionTap();
     _longPressTimer?.cancel();
-    _tapDragArmed = false;
     if (_dragging) {
       _dragging = false;
       widget.controller.sendMouseButton(_leftButton, false);
@@ -1266,8 +1296,8 @@ class TouchControlLayerState extends State<TouchControlLayer>
     _lastSinglePos = null;
     _movedBeyondSlop = false;
     _armed = false;
-    _tapDragArmed = false;
     _dragging = false;
+    _tapDragCandidate = false;
     _singleConsumed = false;
   }
 
@@ -1285,6 +1315,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
   }
 
   void _togglePrecisionDrag() {
+    _discardPrecisionTap();
     if (!_precisionDragging) _hapticHeavy();
     setState(() => _precisionDragging = !_precisionDragging);
     _setLoupe(_precisionDragging || _isFineMoving);
@@ -1383,6 +1414,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
                     painter: _PrecisionCursorPainter(
                       norm: _cursorNorm,
                       rectOf: () => _computeVideoRect(viewport),
+                      scale: widget.cursorScale,
                       dragging: _precisionDragging,
                       loupe: _loupe,
                       repaint: _cursorRepaint,
@@ -1483,6 +1515,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
                 right: 0,
                 child: Center(
                   child: _PrecisionMouseDock(
+                    key: widget.precisionDockBoundsKey,
                     dragging: _precisionDragging,
                     onLeftClick: () =>
                         _click(viewport, right: false, at: Offset.zero),
@@ -1507,6 +1540,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
 
 class _PrecisionMouseDock extends StatelessWidget {
   const _PrecisionMouseDock({
+    super.key,
     required this.dragging,
     required this.onLeftClick,
     required this.onToggleDrag,
@@ -1662,6 +1696,7 @@ class _PrecisionCursorPainter extends CustomPainter {
   _PrecisionCursorPainter({
     required this.norm,
     required this.rectOf,
+    required this.scale,
     required this.dragging,
     required this.loupe,
     super.repaint,
@@ -1669,6 +1704,7 @@ class _PrecisionCursorPainter extends CustomPainter {
 
   final ValueListenable<Offset> norm;
   final Rect Function() rectOf;
+  final double scale;
   final bool dragging;
   final Animation<double> loupe;
 
@@ -1721,14 +1757,17 @@ class _PrecisionCursorPainter extends CustomPainter {
     }
 
     // Crisp classic Windows-style high-contrast cursor arrow
+    canvas.save();
+    canvas.translate(position.dx, position.dy);
+    canvas.scale(scale);
     final path = Path()
-      ..moveTo(position.dx, position.dy)
-      ..lineTo(position.dx, position.dy + 19)
-      ..lineTo(position.dx + 4.8, position.dy + 14.5)
-      ..lineTo(position.dx + 8.6, position.dy + 22)
-      ..lineTo(position.dx + 11.4, position.dy + 20.6)
-      ..lineTo(position.dx + 7.6, position.dy + 13.2)
-      ..lineTo(position.dx + 13.8, position.dy + 13.2)
+      ..moveTo(0, 0)
+      ..lineTo(0, 19)
+      ..lineTo(4.8, 14.5)
+      ..lineTo(8.6, 22)
+      ..lineTo(11.4, 20.6)
+      ..lineTo(7.6, 13.2)
+      ..lineTo(13.8, 13.2)
       ..close();
 
     canvas.drawPath(
@@ -1745,12 +1784,14 @@ class _PrecisionCursorPainter extends CustomPainter {
         ..color = draggingNow ? OsmiumColors.accentOnGlass : Colors.white
         ..style = PaintingStyle.fill,
     );
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant _PrecisionCursorPainter oldDelegate) =>
       oldDelegate.norm != norm ||
       oldDelegate.rectOf != rectOf ||
+      oldDelegate.scale != scale ||
       oldDelegate.dragging != dragging ||
       oldDelegate.loupe != loupe;
 }
