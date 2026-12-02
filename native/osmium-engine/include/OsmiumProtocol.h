@@ -62,6 +62,7 @@ namespace osmium::proto
         AuxData = 0x40,
         InputStateSync = 0x41,
         HostCursorShape = 0x42,
+        HostGamepadRumble = 0x43,
         KcpSegment = 0x50
     };
 
@@ -85,6 +86,7 @@ namespace osmium::proto
     // kAppFlagHasActionSeq on other packet types.
     constexpr uint8_t kPeerCapVideoFec = 0x80;
     constexpr uint8_t kPeerCapInputStateSync = 0x40;
+    constexpr uint8_t kPeerCapGamepadRumble = 0x20;
     constexpr uint8_t kLocalPeerCaps = kPeerCapVideoFec | kPeerCapInputStateSync;
 
     // AudioFrameHeader::hdr.flags bits (protocol v2, independent audio transport)
@@ -395,6 +397,15 @@ namespace osmium::proto
         AppPacketHeader hdr;
         uint16_t shapeId; // Win32 IDC_* standard cursor resource id (32512..32651), 0 = hidden
         uint16_t reserved2;
+    };
+
+    struct HostGamepadRumblePayload
+    {
+        AppPacketHeader hdr;
+        uint32_t sequence;
+        uint8_t controllerIndex;
+        uint8_t leftMotor;
+        uint8_t rightMotor;
     };
 
 #pragma pack(pop)

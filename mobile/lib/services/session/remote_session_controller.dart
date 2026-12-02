@@ -258,6 +258,9 @@ class RemoteSessionController extends ChangeNotifier {
   bool get micEnabled => _micEnabled;
 
   bool _pointerCaptureActive = false;
+  double _capturedMouseRemainderX = 0;
+  double _capturedMouseRemainderY = 0;
+  final _pendingMouseClicks = <int, Timer>{};
   bool get pointerCaptureActive => _pointerCaptureActive;
 
   bool _viewOnly = false;
@@ -1630,6 +1633,8 @@ class RemoteSessionController extends ChangeNotifier {
               if (actionChanged) {
                 if (next.lastAction == 'VIRTUAL_SPEAKER_ROUTE_FAILED') {
                   _emitToast('被控端静音切换失败，请重试');
+                } else if (next.lastAction == 'VIRTUAL_AUDIO_ATTACH_FAILED') {
+                  _emitToast('被控端虚拟音频设备挂载失败，请重试');
                 } else if (next.lastAction == 'AUDIO_DRIVER_UNAVAILABLE') {
                   _emitToast('被控端虚拟音频驱动未就绪，无法启用');
                 }
@@ -1685,6 +1690,11 @@ class RemoteSessionController extends ChangeNotifier {
               notifyListeners();
             }
             break;
+          case 9: // HostGamepadRumble
+            if (!_viewOnly && ev.payload.length == 2) {
+              unawaited(platformBridge.setGamepadRumble(ev.payload[0], ev.payload[1]));
+            }
+            break;
         }
       }
     });
@@ -1715,8 +1725,22 @@ class RemoteSessionController extends ChangeNotifier {
         }
         break;
       case NativePointerDeltaEvent(:final dx, :final dy):
-        if (!_viewOnly) {
-          engine.sendMouseMove(_sessionHandle, absolute: false, x: dx, y: dy);
+        if (!_viewOnly && _pointerCaptureActive) {
+          final sensitivity = _settings.capturedMouseSensitivity;
+          final x = dx * sensitivity + _capturedMouseRemainderX;
+          final y = dy * sensitivity + _capturedMouseRemainderY;
+          final moveX = x.truncate();
+          final moveY = y.truncate();
+          _capturedMouseRemainderX = x - moveX;
+          _capturedMouseRemainderY = y - moveY;
+          if (moveX != 0 || moveY != 0) {
+            engine.sendMouseMove(
+              _sessionHandle,
+              absolute: false,
+              x: moveX.toDouble(),
+              y: moveY.toDouble(),
+            );
+          }
         }
         break;
       case NativePointerButtonEvent(:final button, :final isDown):
@@ -1878,15 +1902,24 @@ class RemoteSessionController extends ChangeNotifier {
 
   void sendMouseButton(int button, bool isDown) {
     if (_viewOnly || _sessionHandle == null) return;
+    _finishMouseClick(button);
     engine.sendMouseButton(_sessionHandle, button: button, isDown: isDown);
   }
 
   void sendMouseClick(int button) {
     if (_viewOnly || _sessionHandle == null) return;
-    engine.sendMouseButton(_sessionHandle, button: button, isDown: true);
-    Future.delayed(const Duration(milliseconds: 24), () {
-      engine.sendMouseButton(_sessionHandle, button: button, isDown: false);
-    });
+    sendMouseButton(button, true);
+    _pendingMouseClicks[button] = Timer(
+      const Duration(milliseconds: 24),
+      () => _finishMouseClick(button),
+    );
+  }
+
+  void _finishMouseClick(int button) {
+    final pending = _pendingMouseClicks.remove(button);
+    if (pending == null) return;
+    pending.cancel();
+    engine.sendMouseButton(_sessionHandle, button: button, isDown: false);
   }
 
   void sendMouseWheel({int dx = 0, int dy = 0}) {
@@ -1917,7 +1950,12 @@ class RemoteSessionController extends ChangeNotifier {
 
   void tapKey(WinKeySpec key) {
     sendKey(key, true);
-    Future.delayed(const Duration(milliseconds: 25), () => sendKey(key, false));
+    if (key.vk == WinKeys.backspace.vk) {
+      // An IME may deliver multiple deletions in the same edit.
+      sendKey(key, false);
+    } else {
+      Future.delayed(const Duration(milliseconds: 25), () => sendKey(key, false));
+    }
   }
 
   void sendCombo(List<WinKeySpec> keys) {
@@ -2007,6 +2045,8 @@ class RemoteSessionController extends ChangeNotifier {
     final next = !_pointerCaptureActive;
     final ok = await platformBridge.setPointerCapture(next);
     _pointerCaptureActive = ok;
+    _capturedMouseRemainderX = 0;
+    _capturedMouseRemainderY = 0;
     engine.setMouseMode(
       _sessionHandle,
       mouseMode: ok ? 1 : 0,
@@ -2183,6 +2223,9 @@ class RemoteSessionController extends ChangeNotifier {
       await platformBridge.setPointerCapture(false);
     }
 
+    for (final button in _pendingMouseClicks.keys.toList()) {
+      _finishMouseClick(button);
+    }
     if (_sessionHandle != null) {
       engine.stopSession(_sessionHandle);
       _sessionHandle = null;

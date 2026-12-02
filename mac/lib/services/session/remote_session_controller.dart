@@ -1690,6 +1690,8 @@ class RemoteSessionController extends ChangeNotifier {
               if (actionChanged) {
                 if (next.lastAction == 'VIRTUAL_SPEAKER_ROUTE_FAILED') {
                   _emitToast('被控端静音切换失败，请重试');
+                } else if (next.lastAction == 'VIRTUAL_AUDIO_ATTACH_FAILED') {
+                  _emitToast('被控端虚拟音频设备挂载失败，请重试');
                 } else if (next.lastAction == 'AUDIO_DRIVER_UNAVAILABLE') {
                   _emitToast('被控端虚拟音频驱动未就绪，无法启用');
                 }

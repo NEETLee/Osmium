@@ -77,6 +77,20 @@ namespace osmium
             UsbipVhciDeviceConfig config;
         };
 
+        // The bundled 0.9.8.1 driver pads the inherited location before serial.
+        struct UsbipIoctlPluginHardware0981
+        {
+            ULONG size;
+            int port;
+            ULONG location_hash;
+            UsbipVhciLocation location;
+            char locationPadding[3];
+            char serial[16];
+            bool wsk_events;
+        };
+        static_assert(sizeof(UsbipIoctlPluginHardware0981) == 1124);
+        static_assert(sizeof(UsbipIoctlPluginHardware) == 1120);
+
         struct UsbipIoctlPlugoutHardware
         {
             ULONG size;
@@ -336,7 +350,7 @@ namespace osmium
         virtual uint16_t Pid() const = 0;
         virtual uint8_t NumInterfaces() const = 0;
         virtual UsbipInterfaceWire GetInterfaceSummary(uint8_t idx) const = 0;
-        virtual void ServeConnection(SOCKET sock, std::atomic<bool>& serverStop) = 0;
+        virtual void ServeConnection(SOCKET sock, const std::atomic<bool>& serverRunning) = 0;
 
         void FillWireDevice(UsbipUsbDeviceWire& u) const
         {
@@ -449,7 +463,7 @@ namespace osmium
 
         void SetReadyFlag(std::atomic<bool>* flag) { m_ReadyFlag = flag; }
 
-        void ServeConnection(SOCKET sock, std::atomic<bool>& serverStop) override
+        void ServeConnection(SOCKET sock, const std::atomic<bool>& serverRunning) override
         {
             if (m_ReadyFlag) m_ReadyFlag->store(false);
             std::mutex writeMutex;
@@ -480,7 +494,7 @@ namespace osmium
 
             std::thread intWorker([&]()
             {
-                while (!serverStop.load() && !connStop.load())
+                while (serverRunning.load() && !connStop.load())
                 {
                     VirtualMouseReport rpt{};
                     UsbipHeaderWire req{};
@@ -490,10 +504,10 @@ namespace osmium
                         m_QueueCv.wait_for(ql, std::chrono::milliseconds(20), [&]()
                         {
                             std::lock_guard<std::mutex> pl(pendingMutex);
-                            return serverStop.load() || connStop.load() || (!m_Reports.empty() && !pendingIntIn.
+                            return !serverRunning.load() || connStop.load() || (!m_Reports.empty() && !pendingIntIn.
                                 empty());
                         });
-                        if (serverStop.load() || connStop.load()) break;
+                        if (!serverRunning.load() || connStop.load()) break;
                         std::lock_guard<std::mutex> pl(pendingMutex);
                         if (!m_Reports.empty() && !pendingIntIn.empty())
                         {
@@ -524,7 +538,7 @@ namespace osmium
                 }
             });
 
-            while (!serverStop.load() && !connStop.load())
+            while (serverRunning.load() && !connStop.load())
             {
                 UsbipHeaderWire hdr{};
                 if (!RecvExact(sock, &hdr, sizeof(hdr))) break;
@@ -680,8 +694,9 @@ namespace osmium
     class UsbIpVirtualDevices::XusbGamepadDevice final : public VirtualDeviceBase
     {
     public:
-        XusbGamepadDevice(const char* busId, uint32_t devNum, const char16_t* serial)
-            : m_BusId(busId), m_DevNum(devNum)
+        XusbGamepadDevice(const char* busId, uint32_t devNum, const char16_t* serial,
+                          std::atomic<uint16_t>& rumble)
+            : m_BusId(busId), m_DevNum(devNum), m_Rumble(rumble)
         {
             m_DeviceDesc = {
                 18, 0x01, 0x00, 0x02,
@@ -726,9 +741,12 @@ namespace osmium
             m_QueueCv.notify_all();
         }
 
-        void ServeConnection(SOCKET sock, std::atomic<bool>& serverStop) override
+        void ServeConnection(SOCKET sock, const std::atomic<bool>& serverRunning) override
         {
-            EnqueueReport(VirtualGamepadReport{});
+            {
+                std::lock_guard<std::mutex> lock(m_QueueMutex);
+                if (m_Reports.empty()) m_Reports.emplace_back();
+            }
             std::mutex writeMutex;
             std::atomic<bool> connStop{false};
             std::mutex pendingMutex;
@@ -757,7 +775,7 @@ namespace osmium
 
             std::thread intWorker([&]()
             {
-                while (!serverStop.load() && !connStop.load())
+                while (serverRunning.load() && !connStop.load())
                 {
                     VirtualGamepadReport rpt{};
                     UsbipHeaderWire req{};
@@ -767,10 +785,10 @@ namespace osmium
                         m_QueueCv.wait_for(ql, std::chrono::milliseconds(20), [&]()
                         {
                             std::lock_guard<std::mutex> pl(pendingMutex);
-                            return serverStop.load() || connStop.load() ||
+                            return !serverRunning.load() || connStop.load() ||
                                 (!m_Reports.empty() && !pendingIntIn.empty());
                         });
-                        if (serverStop.load() || connStop.load()) break;
+                        if (!serverRunning.load() || connStop.load()) break;
                         std::lock_guard<std::mutex> pl(pendingMutex);
                         if (!m_Reports.empty() && !pendingIntIn.empty())
                         {
@@ -797,7 +815,7 @@ namespace osmium
                 }
             });
 
-            while (!serverStop.load() && !connStop.load())
+            while (serverRunning.load() && !connStop.load())
             {
                 UsbipHeaderWire hdr{};
                 if (!RecvExact(sock, &hdr, sizeof(hdr))) break;
@@ -907,7 +925,9 @@ namespace osmium
                     }
                     else if (hdr.ep == 1 && hdr.direction == kDirOut)
                     {
-                        // Acknowledge LED / rumble packets from xusb22.sys.
+                        uint16_t motors = 0;
+                        if (DecodeXusbRumbleReport(outPayload.data(), outPayload.size(), motors))
+                            m_Rumble.store(motors);
                         sendReply(hdr, 0, nullptr, static_cast<uint32_t>(outPayload.size()));
                     }
                     else
@@ -947,11 +967,13 @@ namespace osmium
             connStop.store(true);
             m_QueueCv.notify_all();
             if (intWorker.joinable()) intWorker.join();
+            m_Rumble.store(0);
         }
 
     private:
         std::string m_BusId;
         uint32_t m_DevNum = 4;
+        std::atomic<uint16_t>& m_Rumble;
         std::vector<uint8_t> m_DeviceDesc, m_ConfigDesc, m_Str0, m_Str1, m_Str2, m_Str3;
         std::mutex m_QueueMutex;
         std::condition_variable m_QueueCv;
@@ -1042,7 +1064,7 @@ namespace osmium
             return gotBytes / 4;
         }
 
-        void ServeConnection(SOCKET sock, std::atomic<bool>& serverStop) override
+        void ServeConnection(SOCKET sock, const std::atomic<bool>& serverRunning) override
         {
             std::mutex writeMutex;
             std::atomic<bool> connStop{false};
@@ -1083,7 +1105,7 @@ namespace osmium
                 return true;
             };
 
-            while (!serverStop.load() && !connStop.load())
+            while (serverRunning.load() && !connStop.load())
             {
                 UsbipHeaderWire hdr{};
                 if (!RecvExact(sock, &hdr, sizeof(hdr))) break;
@@ -1257,7 +1279,8 @@ namespace osmium
 
                         if (!m_IsMic && hdr.ep == 1 && hdr.direction == kDirOut)
                         {
-                            if (altSetting.load() == 1 && !muted && !outBuf.empty())
+                            // UDE can select the streaming interface locally without forwarding SET_INTERFACE.
+                            if (!muted && !outBuf.empty())
                             {
                                 m_Ring.Write(outBuf.data(), outBuf.size());
                             }
@@ -1403,7 +1426,7 @@ namespace osmium
                 if (!m_GamepadDevs[i])
                 {
                     m_GamepadDevs[i] = new XusbGamepadDevice(kGamepadBusIds[i], static_cast<uint32_t>(4 + i),
-                                                             kGamepadSerials[i]);
+                                                             kGamepadSerials[i], m_GamepadRumble[i]);
                 }
             }
         }
@@ -1453,14 +1476,13 @@ namespace osmium
         }
         if (m_AcceptThread.joinable()) m_AcceptThread.join();
 
+        std::vector<std::thread> connectionThreads;
         {
             std::lock_guard<std::mutex> tl(m_ConnThreadsMutex);
-            for (auto& t : m_ConnThreads)
-            {
-                if (t.joinable()) t.join();
-            }
-            m_ConnThreads.clear();
+            for (SOCKET sock : m_ConnSockets) shutdown(sock, SD_BOTH);
+            connectionThreads.swap(m_ConnThreads);
         }
+        for (auto& t : connectionThreads) t.join();
 
         std::lock_guard<std::mutex> dl(m_DeviceMutex);
         delete m_MouseDev;
@@ -1491,6 +1513,7 @@ namespace osmium
             setsockopt(c, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof(nodelay));
 
             std::lock_guard<std::mutex> tl(m_ConnThreadsMutex);
+            m_ConnSockets.insert(c);
             m_ConnThreads.emplace_back(&UsbIpVirtualDevices::HandleClientSocket, this, c);
         }
     }
@@ -1579,6 +1602,8 @@ namespace osmium
                 break;
             }
         }
+        std::lock_guard<std::mutex> tl(m_ConnThreadsMutex);
+        m_ConnSockets.erase(clientSock);
         closesocket(clientSock);
     }
 
@@ -1591,23 +1616,37 @@ namespace osmium
         HANDLE vhci = OpenVhciHandle();
         if (vhci == INVALID_HANDLE_VALUE) return false;
 
-        UsbipIoctlPluginHardware req{};
-        req.size = sizeof(req);
-        snprintf(req.config.location.host, sizeof(req.config.location.host), "127.0.0.1");
-        snprintf(req.config.location.service, sizeof(req.config.location.service), "%u", m_ListenPort);
-        snprintf(req.config.location.busid, sizeof(req.config.location.busid), "%s", busId);
-        req.config.wsk_events = lowLatency;
-
+        UsbipVhciLocation location{};
+        snprintf(location.host, sizeof(location.host), "127.0.0.1");
+        snprintf(location.service, sizeof(location.service), "%u", m_ListenPort);
+        snprintf(location.busid, sizeof(location.busid), "%s", busId);
         DWORD bytesRet = 0;
-        constexpr DWORD outLen = offsetof(UsbipIoctlPluginHardware, port) + sizeof(req.port);
-        BOOL ok = DeviceIoControl(vhci, kIoctlPluginHardwareOnce, &req, sizeof(req), &req, outLen, &bytesRet, nullptr);
+        auto attach = [&](auto& req) -> DWORD
+        {
+            req.size = sizeof(req);
+            if (!DeviceIoControl(vhci, kIoctlPluginHardwareOnce, &req, sizeof(req), &req,
+                                 sizeof(req.size) + sizeof(req.port), &bytesRet, nullptr))
+                return GetLastError();
+            outPort = req.port;
+            return ERROR_SUCCESS;
+        };
+
+        UsbipIoctlPluginHardware0981 bundled{};
+        bundled.location = location;
+        bundled.wsk_events = lowLatency;
+        DWORD error = attach(bundled);
+        if (error == ERROR_INSUFFICIENT_BUFFER || error == ERROR_INVALID_USER_BUFFER || error == ERROR_BAD_LENGTH)
+        {
+            UsbipIoctlPluginHardware current{};
+            current.config.location = location;
+            current.config.wsk_events = lowLatency;
+            error = attach(current);
+        }
         CloseHandle(vhci);
 
-        if (ok && req.port > 0)
-        {
-            outPort = req.port;
-            return true;
-        }
+        if (outPort > 0) return true;
+        OSM_LOG_WARN("USB/IP driver could not attach local device %s (error=%lu, bytes=%lu)",
+                     busId, error, bytesRet);
         return false;
     }
 
@@ -1895,6 +1934,7 @@ namespace osmium
         std::lock_guard<std::mutex> lock(m_GamepadAttachMutex);
         if (!enabled)
         {
+            m_GamepadRumble[controllerIndex].store(0);
             if (m_GamepadActive[controllerIndex].exchange(false))
             {
                 if (m_GamepadDevs[controllerIndex])

@@ -156,6 +156,14 @@ class MainActivity : FlutterActivity() {
                     setPointerCaptureEnabled(enabled)
                     result.success(pointerCaptureActive)
                 }
+                "setGamepadRumble" -> {
+                    val left = (call.argument<Int>("left") ?: 0).coerceIn(0, 255)
+                    val right = (call.argument<Int>("right") ?: 0).coerceIn(0, 255)
+                    if (hasWindowFocus() || (left == 0 && right == 0)) {
+                        inputBridge.setGamepadRumble(left, right)
+                    }
+                    result.success(null)
+                }
                 "setImmersiveMode" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
                     setImmersiveSystemBars(enabled)
@@ -245,6 +253,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) inputBridge.setGamepadRumble(0, 0)
         if (hasFocus && pointerCaptureDesired) {
             applyPointerCaptureOnTarget()
         } else if (!hasFocus && pointerCaptureActive) {

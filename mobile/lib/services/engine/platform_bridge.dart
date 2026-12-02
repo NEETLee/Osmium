@@ -113,6 +113,14 @@ class PlatformBridge {
     return _methodChannel.invokeMethod<int>('getAppVersionCode');
   }
 
+  Future<void> setGamepadRumble(int left, int right) async {
+    if (!Platform.isAndroid) return;
+    await _methodChannel.invokeMethod<void>('setGamepadRumble', {
+      'left': left,
+      'right': right,
+    });
+  }
+
   Stream<NativeInputEvent> get events {
     if (!Platform.isAndroid) {
       return const Stream.empty();

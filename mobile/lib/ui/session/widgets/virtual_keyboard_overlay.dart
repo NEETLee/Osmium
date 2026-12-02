@@ -71,6 +71,7 @@ class _VirtualKeyboardOverlayState extends State<VirtualKeyboardOverlay>
       },
       onEnter: () => _tapPcKey(WinKeys.enter),
     );
+    HardwareKeyboard.instance.addHandler(_directIme.handleKeyEvent);
     _shownMode = widget.mode;
     _reveal =
         AnimationController(
@@ -172,6 +173,7 @@ class _VirtualKeyboardOverlayState extends State<VirtualKeyboardOverlay>
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_directIme.handleKeyEvent);
     _directIme.close();
     _reveal.dispose();
     _releaseAllModifiers();
@@ -904,6 +906,16 @@ class _DirectImeClient with TextInputClient {
 
   @override
   TextEditingValue? get currentTextEditingValue => _lastValue;
+
+  bool handleKeyEvent(KeyEvent event) {
+    if (_connection?.attached != true ||
+        event.logicalKey != LogicalKeyboardKey.backspace ||
+        (_lastValue.composing.isValid && !_lastValue.composing.isCollapsed)) {
+      return false;
+    }
+    if (event is KeyDownEvent || event is KeyRepeatEvent) onBackspace(1);
+    return true;
+  }
 
   @override
   AutofillScope? get currentAutofillScope => null;

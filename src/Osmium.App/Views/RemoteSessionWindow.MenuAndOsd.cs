@@ -187,6 +187,11 @@ public sealed partial class RemoteSessionWindow : Window
     private void ApplyRemoteCursorShapeToSurface()
     {
         if (_isClosed || _isCursorCaptured) return;
+        if (ShouldHideLocalVideoCursor)
+        {
+            VideoInputSurface.CustomCursor = EnsureWinUiBlankCursor();
+            return;
+        }
         if (_remoteCursorShape == IdcArrow || _remoteCursorShape == 0)
         {
             VideoInputSurface.CustomCursor = null;

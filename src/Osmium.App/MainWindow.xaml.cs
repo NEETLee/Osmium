@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
     private HostSessionActiveInfo? _remoteLockSessionInfo;
     private DateTimeOffset _remoteLockStartedAtUtc;
     private DispatcherTimer? _remoteLockTimer;
+    private string? _sidebarLocalMenuDeviceId;
     private readonly Dictionary<string, NavigationViewItem> _peerDeviceNavItems = new(StringComparer.Ordinal);
 
     public event Action? AutoStartChangedFromTray;
@@ -173,6 +174,12 @@ public sealed partial class MainWindow : Window
         var settings = App.Engine.SettingsService.Settings;
         var hiddenIds = settings.HiddenSidebarDeviceIds;
         string localId = DeviceIdentity.NormalizeDeviceId(App.Engine.SettingsService.Identity.DeviceId);
+        string? localMenuDeviceId = App.Engine.AccountService.IsLoggedIn && localId.Length > 0 ? localId : null;
+        if (_sidebarLocalMenuDeviceId != localMenuDeviceId)
+        {
+            _sidebarLocalMenuDeviceId = localMenuDeviceId;
+            NavOverviewItem.ContextFlyout = localMenuDeviceId == null ? null : CreateDeviceSidebarMenu(localId, isLocal: true);
+        }
         var peers = App.Engine.AccountService.IsLoggedIn && settings.ShowSameAccountDevicesInSidebar
             ? App.Engine.AccountService.SameAccountDevices
                 .Where(d =>
@@ -281,7 +288,8 @@ public sealed partial class MainWindow : Window
                 {
                     Tag = "PeerDevice:" + devId,
                     Icon = icon,
-                    Content = labelBlock
+                    Content = labelBlock,
+                    ContextFlyout = CreateDeviceSidebarMenu(devId, isLocal: false)
                 };
                 ToolTipService.SetToolTip(navItem, tooltipText);
 
@@ -298,6 +306,72 @@ public sealed partial class MainWindow : Window
                 _peerDeviceNavItems[devId] = navItem;
             }
         }
+    }
+
+    private MenuFlyout CreateDeviceSidebarMenu(string deviceId, bool isLocal)
+    {
+        var account = App.Engine.AccountService;
+        var menu = new MenuFlyout();
+        var rename = new MenuFlyoutItem();
+        var remove = new MenuFlyoutItem();
+        menu.Items.Add(rename);
+        menu.Items.Add(remove);
+
+        AccountDeviceDto? FindDevice() => account.SameAccountDevices.FirstOrDefault(
+            d => DeviceIdentity.NormalizeDeviceId(d.DeviceId) == deviceId);
+        bool CanManage() => account.IsLoggedIn && !App.Engine.Coordinator.IsHostStreaming &&
+                            RootShellGrid.XamlRoot != null;
+        menu.Opening += (_, _) =>
+        {
+            rename.Text = LocalizationService.GetString("Set_DeviceRenameBtn");
+            remove.Text = LocalizationService.GetString("Acc_RemoveDeviceBtn");
+            rename.IsEnabled = remove.IsEnabled = CanManage();
+        };
+        rename.Click += async (_, _) =>
+        {
+            if (!CanManage()) return;
+            var device = FindDevice();
+            if (device == null && isLocal)
+            {
+                var identity = App.Engine.SettingsService.Identity;
+                var localName = string.IsNullOrWhiteSpace(identity.DeviceName) ? Environment.MachineName : identity.DeviceName;
+                device = new AccountDeviceDto { DeviceId = deviceId, DeviceName = localName, RawDeviceName = localName };
+            }
+            if (device == null) return;
+            var (updated, _) = await DeviceRenameDialogHelper.ShowAsync(RootShellGrid.XamlRoot, RootShellGrid.ActualTheme, device);
+            if (updated) SyncSameAccountPeerNavItems();
+        };
+        remove.Click += async (_, _) =>
+        {
+            if (!CanManage()) return;
+            var device = FindDevice();
+            string name = string.IsNullOrWhiteSpace(device?.DeviceName)
+                ? (isLocal ? account.GetEffectiveLocalDeviceName() : DeviceIdentity.FormatDeviceId(deviceId))
+                : device.DeviceName;
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootShellGrid.XamlRoot,
+                RequestedTheme = RootShellGrid.ActualTheme,
+                Title = LocalizationService.GetString("Set_DeviceSignOutTitle"),
+                Content = LocalizationService.Format(isLocal ? "Set_DeviceSignOutSelfBodyFmt" : "Set_DeviceSignOutBodyFmt", name),
+                PrimaryButtonText = remove.Text,
+                CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || !CanManage()) return;
+            var result = await account.RemoveDeviceAsync(deviceId);
+            if (result.Ok)
+            {
+                var settings = App.Engine.SettingsService;
+                if (settings.Settings.HiddenSidebarDeviceIds?.Remove(deviceId) == true) settings.SaveSettings();
+                SyncSameAccountPeerNavItems();
+                return;
+            }
+            dialog.Content = account.FormatFriendlyError(result.Code, result.HttpStatusCode);
+            dialog.PrimaryButtonText = string.Empty;
+            await dialog.ShowAsync();
+        };
+        return menu;
     }
 
     private void ConfigureWindowIconAndSize()

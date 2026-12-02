@@ -511,6 +511,17 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           value: ctrl.pointerCaptureActive,
           onChanged: (_) => ctrl.togglePointerCapture(),
         ),
+        if (ctrl.pointerCaptureActive)
+          _SliderRow(
+            label: '外接鼠标灵敏度',
+            valueText: '${s.capturedMouseSensitivity.toStringAsFixed(2)}x',
+            value: s.capturedMouseSensitivity,
+            min: 0.4,
+            max: 2.5,
+            onChanged: (v) => widget.onSettingsChanged(
+              s.copyWith(capturedMouseSensitivity: v),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 8),
           child: Row(

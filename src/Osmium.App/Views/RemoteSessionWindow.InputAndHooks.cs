@@ -87,7 +87,7 @@ public sealed partial class RemoteSessionWindow : Window
         UpdateCachedVideoSurfaceBounds();
         if (_clientHandle == IntPtr.Zero || _remoteSessionEnded) return;
 
-        if (_userPausedVirtualCapture && IsVirtualMouseEngagedNow)
+        if (_userPausedVirtualCapture && IsVirtualMouseEngagedNow && !_hostStatus.ScreenLocked)
         {
             _userPausedVirtualCapture = false;
             SyncKeyboardHookAndCursorCapture();

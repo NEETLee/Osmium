@@ -451,6 +451,7 @@
   <data name="Session_NoticeDriverMgmtDisabled" xml:space="preserve"><value>Host disabled remote virtual driver management</value></data>
   <data name="Session_NoticeDriverMgmtDenied" xml:space="preserve"><value>Host user declined remote driver operation</value></data>
   <data name="Session_NoticeAudioDriverUnavailable" xml:space="preserve"><value>Host virtual audio driver is unavailable</value></data>
+  <data name="Session_NoticeVirtualAudioAttachFailed" xml:space="preserve"><value>Could not attach the host virtual audio device. Please retry</value></data>
   <data name="Session_NoticeVirtualSpeakerFailed" xml:space="preserve"><value>Failed to mute host speakers via virtual audio. Please retry</value></data>
   <data name="Session_RouteLan" xml:space="preserve"><value>LAN Direct</value></data>
   <data name="Session_RouteIpv6" xml:space="preserve"><value>IPv6 Direct</value></data>

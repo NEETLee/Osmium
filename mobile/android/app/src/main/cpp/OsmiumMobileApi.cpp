@@ -103,6 +103,7 @@ namespace
 
         std::mutex eventMutex;
         std::deque<QueuedEvent> eventQueue;
+        uint32_t lastRumbleSequence = 0;
 
         std::atomic<uint32_t> receivedFrames{0};
         std::atomic<uint32_t> droppedFrames{0};
@@ -454,6 +455,18 @@ namespace
                         0,
                         plain.data() + sizeof(osmium::proto::AppPacketHeader),
                         sizeof(osmium::proto::HostTextFocusPayload) - sizeof(osmium::proto::AppPacketHeader));
+                }
+                else if (type == osmium::proto::AppPacketType::HostGamepadRumble &&
+                         plain.size() >= sizeof(osmium::proto::HostGamepadRumblePayload))
+                {
+                    const auto* rumble = reinterpret_cast<const osmium::proto::HostGamepadRumblePayload*>(plain.data());
+                    if (rumble->controllerIndex == 0 &&
+                        static_cast<int32_t>(rumble->sequence - ctx->lastRumbleSequence) > 0)
+                    {
+                        ctx->lastRumbleSequence = rumble->sequence;
+                        const uint8_t motors[] = {rumble->leftMotor, rumble->rightMotor};
+                        ctx->PushEvent(9, 0, motors, sizeof(motors));
+                    }
                 }
                 else if (type == osmium::proto::AppPacketType::HostCursorShape &&
                          plain.size() >= sizeof(osmium::proto::HostCursorShapePayload))

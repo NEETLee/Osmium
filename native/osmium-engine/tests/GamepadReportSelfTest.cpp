@@ -50,6 +50,14 @@ int main()
     CHECK(ReadLe16(out + 12) == -16000);
     for (int i = 14; i < 20; ++i) CHECK(out[i] == 0);
 
+    uint16_t motors = 0;
+    const uint8_t rumble[] = {0, 8, 0, 0xA3, 0x47, 0, 0, 0};
+    const uint8_t led[] = {1, 3, 2};
+    const uint8_t stop[] = {0, 8, 0, 0, 0, 0, 0, 0};
+    CHECK(DecodeXusbRumbleReport(rumble, sizeof(rumble), motors) && motors == 0x47A3);
+    CHECK(!DecodeXusbRumbleReport(led, sizeof(led), motors) && motors == 0x47A3);
+    CHECK(DecodeXusbRumbleReport(stop, sizeof(stop), motors) && motors == 0);
+
     std::printf(g_Failures == 0 ? "GamepadReportSelfTest: all passed\n" : "GamepadReportSelfTest: %d failure(s)\n",
                 g_Failures);
     return g_Failures == 0 ? 0 : 1;

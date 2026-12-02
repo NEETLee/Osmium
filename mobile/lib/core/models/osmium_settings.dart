@@ -54,6 +54,7 @@ class OsmiumSettings {
   const OsmiumSettings({
     this.controlMode = ControlMode.directTouch,
     this.cursorSensitivity = 1.15,
+    this.capturedMouseSensitivity = 1.0,
     this.cursorScale = 1.0,
     this.precisionMagnifierEnabled = true,
     this.precisionDockEnabled = true,
@@ -81,6 +82,7 @@ class OsmiumSettings {
 
   final ControlMode controlMode;
   final double cursorSensitivity;
+  final double capturedMouseSensitivity;
   final double cursorScale;
   final bool precisionMagnifierEnabled;
   final bool precisionDockEnabled;
@@ -97,7 +99,7 @@ class OsmiumSettings {
 
   static const int defaultMaxBitrateKbps = 150000;
   static const int unlockedMaxBitrateKbps = 500000;
-  static const double minCursorScale = 0.75;
+  static const double minCursorScale = 0.5;
   static const double maxCursorScale = 1.5;
 
   int get maxBitrateKbps =>
@@ -169,6 +171,7 @@ class OsmiumSettings {
   OsmiumSettings copyWith({
     ControlMode? controlMode,
     double? cursorSensitivity,
+    double? capturedMouseSensitivity,
     double? cursorScale,
     bool? precisionMagnifierEnabled,
     bool? precisionDockEnabled,
@@ -196,6 +199,8 @@ class OsmiumSettings {
     return OsmiumSettings(
       controlMode: controlMode ?? this.controlMode,
       cursorSensitivity: cursorSensitivity ?? this.cursorSensitivity,
+      capturedMouseSensitivity:
+          capturedMouseSensitivity ?? this.capturedMouseSensitivity,
       cursorScale: cursorScale ?? this.cursorScale,
       precisionMagnifierEnabled:
           precisionMagnifierEnabled ?? this.precisionMagnifierEnabled,
@@ -227,6 +232,7 @@ class OsmiumSettings {
   Map<String, dynamic> toJson() => {
     'controlMode': controlMode.index,
     'cursorSensitivity': cursorSensitivity,
+    'capturedMouseSensitivity': capturedMouseSensitivity,
     'cursorScale': cursorScale,
     'precisionMagnifierEnabled': precisionMagnifierEnabled,
     'precisionDockEnabled': precisionDockEnabled,
@@ -267,6 +273,9 @@ class OsmiumSettings {
       ),
       cursorSensitivity:
           (json['cursorSensitivity'] as num?)?.toDouble() ?? 1.15,
+      capturedMouseSensitivity:
+          ((json['capturedMouseSensitivity'] as num?)?.toDouble() ?? 1.0)
+              .clamp(0.4, 2.5),
       cursorScale: ((json['cursorScale'] as num?)?.toDouble() ?? 1.0)
           .clamp(minCursorScale, maxCursorScale),
       precisionMagnifierEnabled: json['precisionMagnifierEnabled'] != false,
