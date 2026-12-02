@@ -62,6 +62,7 @@ class TouchControlLayer extends StatefulWidget {
     required this.videoReveal,
     required this.controlMode,
     required this.sensitivity,
+    this.cursorScale = 1.0,
     required this.magnifierEnabled,
     this.showPrecisionDock = true,
     this.pinchZoomEnabled = true,
@@ -77,6 +78,7 @@ class TouchControlLayer extends StatefulWidget {
   final Animation<double> videoReveal;
   final ControlMode controlMode;
   final double sensitivity;
+  final double cursorScale;
   final bool magnifierEnabled;
   final bool showPrecisionDock;
   final bool pinchZoomEnabled;
@@ -1389,6 +1391,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
                     painter: _PrecisionCursorPainter(
                       norm: _cursorNorm,
                       rectOf: () => _computeVideoRect(viewport),
+                      scale: widget.cursorScale,
                       dragging: _precisionDragging,
                       loupe: _loupe,
                       repaint: _cursorRepaint,
@@ -1668,6 +1671,7 @@ class _PrecisionCursorPainter extends CustomPainter {
   _PrecisionCursorPainter({
     required this.norm,
     required this.rectOf,
+    required this.scale,
     required this.dragging,
     required this.loupe,
     super.repaint,
@@ -1675,6 +1679,7 @@ class _PrecisionCursorPainter extends CustomPainter {
 
   final ValueListenable<Offset> norm;
   final Rect Function() rectOf;
+  final double scale;
   final bool dragging;
   final Animation<double> loupe;
 
@@ -1727,14 +1732,17 @@ class _PrecisionCursorPainter extends CustomPainter {
     }
 
     // Crisp classic Windows-style high-contrast cursor arrow
+    canvas.save();
+    canvas.translate(position.dx, position.dy);
+    canvas.scale(scale);
     final path = Path()
-      ..moveTo(position.dx, position.dy)
-      ..lineTo(position.dx, position.dy + 19)
-      ..lineTo(position.dx + 4.8, position.dy + 14.5)
-      ..lineTo(position.dx + 8.6, position.dy + 22)
-      ..lineTo(position.dx + 11.4, position.dy + 20.6)
-      ..lineTo(position.dx + 7.6, position.dy + 13.2)
-      ..lineTo(position.dx + 13.8, position.dy + 13.2)
+      ..moveTo(0, 0)
+      ..lineTo(0, 19)
+      ..lineTo(4.8, 14.5)
+      ..lineTo(8.6, 22)
+      ..lineTo(11.4, 20.6)
+      ..lineTo(7.6, 13.2)
+      ..lineTo(13.8, 13.2)
       ..close();
 
     canvas.drawPath(
@@ -1751,12 +1759,14 @@ class _PrecisionCursorPainter extends CustomPainter {
         ..color = draggingNow ? OsmiumColors.accentOnGlass : Colors.white
         ..style = PaintingStyle.fill,
     );
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant _PrecisionCursorPainter oldDelegate) =>
       oldDelegate.norm != norm ||
       oldDelegate.rectOf != rectOf ||
+      oldDelegate.scale != scale ||
       oldDelegate.dragging != dragging ||
       oldDelegate.loupe != loupe;
 }

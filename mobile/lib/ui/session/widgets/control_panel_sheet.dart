@@ -471,6 +471,15 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             onChanged: (v) =>
                 widget.onSettingsChanged(s.copyWith(cursorSensitivity: v)),
           ),
+          _SliderRow(
+            label: '指针大小',
+            valueText: '${(s.cursorScale * 100).round()}%',
+            value: s.cursorScale,
+            min: OsmiumSettings.minCursorScale,
+            max: OsmiumSettings.maxCursorScale,
+            onChanged: (v) =>
+                widget.onSettingsChanged(s.copyWith(cursorScale: v)),
+          ),
           _ToggleRow(
             label: '放大镜',
             value: s.precisionMagnifierEnabled,

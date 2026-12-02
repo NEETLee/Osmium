@@ -283,6 +283,7 @@ class _SessionViewState extends State<SessionView>
                   videoReveal: _videoReveal,
                   controlMode: settings.controlMode,
                   sensitivity: settings.cursorSensitivity,
+                  cursorScale: settings.cursorScale,
                   magnifierEnabled: settings.precisionMagnifierEnabled,
                   showPrecisionDock: settings.precisionDockEnabled,
                   pinchZoomEnabled: settings.pinchZoomEnabled,
