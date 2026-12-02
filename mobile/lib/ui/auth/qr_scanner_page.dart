@@ -2,20 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/models/account_models.dart';
 import '../../core/theme/osmium_motion.dart';
+import '../../state/app_controller.dart';
 import 'qr_login_confirm_page.dart';
 
-class QrScannerPage extends StatefulWidget {
+class QrScannerPage extends ConsumerStatefulWidget {
   const QrScannerPage({super.key});
 
   @override
-  State<QrScannerPage> createState() => _QrScannerPageState();
+  ConsumerState<QrScannerPage> createState() => _QrScannerPageState();
 }
 
-class _QrScannerPageState extends State<QrScannerPage> {
+class _QrScannerPageState extends ConsumerState<QrScannerPage> {
   final MobileScannerController _controller = MobileScannerController(
     formats: const [BarcodeFormat.qrCode],
     detectionSpeed: DetectionSpeed.normal,
@@ -45,7 +47,10 @@ class _QrScannerPageState extends State<QrScannerPage> {
     }
     if (raw == null) return;
 
-    final parsed = QrParsedRequest.tryParseInApp(raw);
+    final parsed = QrParsedRequest.tryParseInApp(
+      raw,
+      expectedBaseUrl: ref.read(accountServiceProvider).apiBaseUrl,
+    );
     if (parsed == null) {
       _showInvalidNotice('请扫描Osmium电脑端登录二维码');
       return;

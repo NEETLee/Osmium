@@ -157,6 +157,17 @@ class AppController extends ChangeNotifier {
       defaultDeviceName: hardwareName,
     );
     _settings = await settingsRepo.loadSettings();
+    final normalizedOverride = SignalingClient.normalizeServerOverride(
+      _settings.signalingServerOverride,
+    );
+    if (normalizedOverride != _settings.signalingServerOverride) {
+      _settings = _settings.copyWith(
+        signalingServerOverride: normalizedOverride,
+      );
+    }
+    accountService.setApiBaseUrl(
+      SignalingClient.apiBaseUrlFromSignaling(_settings.signalingServerUrl),
+    );
     _history = await settingsRepo.loadHistory();
     _sessionProfiles = await settingsRepo.loadSessionProfiles();
     _deviceWallpapers = Map.unmodifiable(await wallpaperStore.loadAll());
@@ -247,6 +258,7 @@ class AppController extends ChangeNotifier {
     });
 
     signaling.start(
+      serverUrl: _settings.signalingServerUrl,
       deviceId: _identity.deviceId,
       deviceName: _identity.deviceName,
       deviceSecret: _identity.deviceSecret,
@@ -587,9 +599,25 @@ class AppController extends ChangeNotifier {
       );
 
   Future<void> updateSettings(OsmiumSettings next) async {
-    _settings = next;
+    final normalizedOverride = SignalingClient.normalizeServerOverride(
+      next.signalingServerOverride,
+    );
+    final effective = normalizedOverride == next.signalingServerOverride
+        ? next
+        : next.copyWith(signalingServerOverride: normalizedOverride);
+    final serverChanged =
+        effective.signalingServerUrl != _settings.signalingServerUrl;
+    _settings = effective;
+    if (serverChanged) {
+      accountService.setApiBaseUrl(
+        SignalingClient.apiBaseUrlFromSignaling(effective.signalingServerUrl),
+      );
+      _signalingEverConnected = false;
+      _unreachableAlertArmed = true;
+      signaling.updateServerUrl(effective.signalingServerUrl);
+    }
     notifyListeners();
-    await settingsRepo.saveSettings(next);
+    await settingsRepo.saveSettings(effective);
   }
 
   Future<void> renameSelf(String nextName) async {

@@ -43,6 +43,22 @@ class AccountService {
 
   final SecureStorageService _secureStorage;
   late final Dio _dio;
+  String _apiBaseUrl = OsmiumConstants.defaultApiBaseUrl;
+
+  String get apiBaseUrl => _apiBaseUrl;
+
+  void setApiBaseUrl(String baseUrl) {
+    var trimmed = baseUrl.trim();
+    while (trimmed.endsWith('/')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    if (trimmed.isEmpty) {
+      trimmed = OsmiumConstants.defaultApiBaseUrl;
+    }
+    if (trimmed == _apiBaseUrl) return;
+    _apiBaseUrl = trimmed;
+    _dio.options.baseUrl = trimmed;
+  }
 
   AccountSessionData? _session;
   Future<AccountApiResult<AccountSessionData>>? _rotateInFlight;
@@ -63,7 +79,7 @@ class AccountService {
   }
 
   Uri resolveUri(String relativeOrAbsolute) {
-    final base = Uri.parse('${OsmiumConstants.defaultApiBaseUrl}/');
+    final base = Uri.parse('$_apiBaseUrl/');
     final parsed = Uri.tryParse(relativeOrAbsolute);
     if (parsed != null && parsed.hasScheme) {
       return parsed;
@@ -961,9 +977,10 @@ class AccountService {
       );
     }
     final verifyUri = resolveUri(registration.verifyUrl);
-    final baseUri = Uri.parse(OsmiumConstants.defaultApiBaseUrl);
+    final baseUri = Uri.parse(_apiBaseUrl);
     if (verifyUri.scheme.toLowerCase() != baseUri.scheme.toLowerCase() ||
         verifyUri.host.toLowerCase() != baseUri.host.toLowerCase() ||
+        verifyUri.port != baseUri.port ||
         verifyUri.path != '/qr/login') {
       return const AccountApiResult(
         ok: false,

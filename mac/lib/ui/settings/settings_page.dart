@@ -13,6 +13,7 @@ import '../../core/models/device_identity.dart';
 import '../../core/models/osmium_settings.dart';
 import '../../services/network/mac_update_service.dart';
 import '../../services/session/host_capture_config.dart';
+import '../../services/signaling/signaling_client.dart';
 import '../../state/app_controller.dart';
 import '../shell/shell_scope.dart';
 import '../theme/osmium_mac_theme.dart';
@@ -1175,6 +1176,57 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _Group(
         children: [
           _Row(
+            icon: CupertinoIcons.link,
+            title: '信令服务器',
+            caption: s.signalingServerOverride.isEmpty
+                ? '默认官方服 (${OsmiumConstants.defaultSignalingUrl})'
+                : s.signalingServerOverride,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                if (s.signalingServerOverride.isNotEmpty)
+                  OsmiumButton(
+                    secondary: true,
+                    onPressed: () =>
+                        save(s.copyWith(signalingServerOverride: '')),
+                    child: const Text('恢复默认'),
+                  ),
+                OsmiumButton(
+                  secondary: true,
+                  onPressed: () async {
+                    final text = await showOsmiumTextInput(
+                      context,
+                      title: '信令服务器',
+                      initial: app.settings.signalingServerOverride,
+                      placeholder:
+                          '留空使用默认 (${OsmiumConstants.defaultSignalingUrl})',
+                      maxLength: 256,
+                      validate: (value) =>
+                          SignalingClient.isValidServerOverride(value)
+                              ? null
+                              : '请输入有效的服务器地址，或留空使用默认官方服。',
+                    );
+                    if (!mounted || text == null) return;
+                    await save(
+                      app.settings.copyWith(
+                        signalingServerOverride:
+                            SignalingClient.normalizeServerOverride(text),
+                      ),
+                    );
+                  },
+                  child: Text(
+                    s.signalingServerOverride.isEmpty ? '自定义' : '修改',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      _Group(
+        children: [
+          _Row(
             icon: CupertinoIcons.antenna_radiowaves_left_right,
             title: 'STUN 端口',
             trailing: OsmiumButton(
@@ -1608,7 +1660,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     try {
       final installed = await _version;
       if (installed == null) throw StateError('Missing installed version');
-      final update = await MacUpdate.check(installed, app.signaling.proxy);
+      final update = await MacUpdate.check(
+        installed,
+        app.signaling.proxy,
+        baseUrl: app.accountService.apiBaseUrl,
+      );
       if (!mounted || app.host.controllerName != null) return;
       if (update == null) {
         OsmiumToast.show(context, '已是最新版本');

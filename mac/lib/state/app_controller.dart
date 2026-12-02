@@ -151,8 +151,8 @@ class AppController extends ChangeNotifier {
     policy.bypass = _settings.bypassLocalProxy;
     if (policy.bypass) return;
     final origins = <Uri>{
-      Uri.parse(OsmiumConstants.defaultApiBaseUrl),
-      Uri.parse(OsmiumConstants.defaultSignalingUrl),
+      Uri.parse(accountService.apiBaseUrl),
+      Uri.parse(_settings.signalingServerUrl),
     };
     final proxies = <String, String>{};
     for (final uri in origins) {
@@ -255,6 +255,17 @@ class AppController extends ChangeNotifier {
           : Platform.localHostname,
     );
     _settings = await settingsRepo.loadSettings();
+    final normalizedOverride = SignalingClient.normalizeServerOverride(
+      _settings.signalingServerOverride,
+    );
+    if (normalizedOverride != _settings.signalingServerOverride) {
+      _settings = _settings.copyWith(
+        signalingServerOverride: normalizedOverride,
+      );
+    }
+    accountService.setApiBaseUrl(
+      SignalingClient.apiBaseUrlFromSignaling(_settings.signalingServerUrl),
+    );
     host.fixedAccessCode = await secureStorage.loadFixedAccessCode();
     host.initializeTemporaryCode(await secureStorage.loadTemporaryCode());
     await _applyProxyPolicy();
@@ -355,6 +366,7 @@ class AppController extends ChangeNotifier {
     );
     await _publishAccountActions();
     signaling.start(
+      serverUrl: _settings.signalingServerUrl,
       deviceId: _identity.deviceId,
       deviceName: _identity.deviceName,
       deviceSecret: _identity.deviceSecret,
@@ -702,22 +714,42 @@ class AppController extends ChangeNotifier {
       );
 
   Future<void> updateSettings(OsmiumSettings next) async {
-    if (_settings.enableEncryption != next.enableEncryption ||
-        _settings.hostAllowInputControl != next.hostAllowInputControl ||
-        _settings.hostAllowPrivacyScreen != next.hostAllowPrivacyScreen ||
-        _settings.hostCaptureAudio != next.hostCaptureAudio ||
-        _settings.hostCaptureCursor != next.hostCaptureCursor) {
+    final normalizedOverride = SignalingClient.normalizeServerOverride(
+      next.signalingServerOverride,
+    );
+    final effective = normalizedOverride == next.signalingServerOverride
+        ? next
+        : next.copyWith(signalingServerOverride: normalizedOverride);
+    final serverChanged =
+        effective.signalingServerUrl != _settings.signalingServerUrl;
+    if (serverChanged ||
+        _settings.enableEncryption != effective.enableEncryption ||
+        _settings.hostAllowInputControl != effective.hostAllowInputControl ||
+        _settings.hostAllowPrivacyScreen != effective.hostAllowPrivacyScreen ||
+        _settings.hostCaptureAudio != effective.hostCaptureAudio ||
+        _settings.hostCaptureCursor != effective.hostCaptureCursor) {
       host.disconnect();
     }
-    final proxyChanged = _settings.bypassLocalProxy != next.bypassLocalProxy;
+    final proxyChanged =
+        _settings.bypassLocalProxy != effective.bypassLocalProxy;
     final accountActionsChanged =
-        _settings.hostAllowQuickLaunch != next.hostAllowQuickLaunch ||
-        _settings.hostAllowRemotePower != next.hostAllowRemotePower;
-    _settings = next;
+        _settings.hostAllowQuickLaunch != effective.hostAllowQuickLaunch ||
+        _settings.hostAllowRemotePower != effective.hostAllowRemotePower;
+    _settings = effective;
+    if (serverChanged) {
+      accountService.setApiBaseUrl(
+        SignalingClient.apiBaseUrlFromSignaling(effective.signalingServerUrl),
+      );
+      _signalingEverConnected = false;
+      _unreachableAlertArmed = true;
+    }
     if (accountActionsChanged) unawaited(_publishAccountActions());
-    if (proxyChanged) await _applyProxyPolicy();
+    if (proxyChanged || serverChanged) await _applyProxyPolicy();
+    if (serverChanged) {
+      signaling.updateServerUrl(effective.signalingServerUrl);
+    }
     notifyListeners();
-    await settingsRepo.saveSettings(next);
+    await settingsRepo.saveSettings(effective);
   }
 
   String get fixedAccessCode => host.fixedAccessCode;

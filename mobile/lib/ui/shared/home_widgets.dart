@@ -6,6 +6,17 @@ import 'package:flutter_miuix/miuix.dart';
 import '../../core/theme/osmium_motion.dart';
 import '../../core/theme/osmium_theme.dart';
 
+/// Computes horizontal padding that centers a [maxWidth] column inside a
+/// full-width scrollable viewport so blank side gutters on wide/tablet
+/// screens still receive vertical scroll and pull-to-refresh gestures.
+double responsiveHorizontalPadding(
+  double viewportWidth, {
+  double maxWidth = 720,
+  double minPadding = 16,
+}) {
+  return math.max(minPadding, (viewportWidth - maxWidth) / 2 + minPadding);
+}
+
 /// Hero gradients used by the home surfaces.
 class OsmiumBannerGradients {
   OsmiumBannerGradients._();

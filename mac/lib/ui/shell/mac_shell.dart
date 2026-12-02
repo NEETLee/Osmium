@@ -232,7 +232,11 @@ class _MacShellState extends ConsumerState<MacShell>
       final settings = ref.read(settingsRepositoryProvider);
       final installed = await platform.getAppVersion();
       if (installed == null || _sessionOpen) return;
-      final update = await MacUpdate.check(installed, app.signaling.proxy);
+      final update = await MacUpdate.check(
+        installed,
+        app.signaling.proxy,
+        baseUrl: app.accountService.apiBaseUrl,
+      );
       final download = update?.download;
       if (update == null ||
           download == null ||

@@ -74,6 +74,7 @@ class OsmiumSettings {
     this.enableEncryption = true,
     this.relayOnly = false,
     this.conservativeNatPunch = false,
+    this.signalingServerOverride = '',
     this.osdLevel = OsdLevel.compact,
     this.themePreference = ThemePreference.system,
     this.sharedClipboardEnabled = true,
@@ -164,7 +165,12 @@ class OsmiumSettings {
   final bool enableEncryption;
   final bool relayOnly;
   final bool conservativeNatPunch;
+  final String signalingServerOverride;
   final OsdLevel osdLevel;
+
+  String get signalingServerUrl => signalingServerOverride.trim().isEmpty
+      ? OsmiumConstants.defaultSignalingUrl
+      : signalingServerOverride.trim();
   final ThemePreference themePreference;
   final bool sharedClipboardEnabled;
   final bool fileTransferEnabled;
@@ -193,6 +199,7 @@ class OsmiumSettings {
     bool? enableEncryption,
     bool? relayOnly,
     bool? conservativeNatPunch,
+    String? signalingServerOverride,
     OsdLevel? osdLevel,
     ThemePreference? themePreference,
     bool? sharedClipboardEnabled,
@@ -224,6 +231,8 @@ class OsmiumSettings {
       enableEncryption: enableEncryption ?? this.enableEncryption,
       relayOnly: relayOnly ?? this.relayOnly,
       conservativeNatPunch: conservativeNatPunch ?? this.conservativeNatPunch,
+      signalingServerOverride:
+          signalingServerOverride ?? this.signalingServerOverride,
       osdLevel: osdLevel ?? this.osdLevel,
       themePreference: themePreference ?? this.themePreference,
       sharedClipboardEnabled:
@@ -256,6 +265,7 @@ class OsmiumSettings {
     'enableEncryption': enableEncryption,
     'relayOnly': relayOnly,
     'conservativeNatPunch': conservativeNatPunch,
+    'signalingServerOverride': signalingServerOverride,
     'osdLevel': osdLevel.index,
     'themePreference': themePreference.index,
     'sharedClipboardEnabled': sharedClipboardEnabled,
@@ -309,6 +319,8 @@ class OsmiumSettings {
       enableEncryption: json['enableEncryption'] != false,
       relayOnly: json['relayOnly'] == true,
       conservativeNatPunch: json['conservativeNatPunch'] == true,
+      signalingServerOverride:
+          (json['signalingServerOverride'] ?? '').toString().trim(),
       osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
       themePreference: enumAt(
         ThemePreference.values,

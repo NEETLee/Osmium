@@ -21,9 +21,19 @@ class AndroidUpdateService {
     ),
   );
 
-  static Future<AndroidUpdate?> check(int installedVersionCode) async {
+  static Future<AndroidUpdate?> check(
+    int installedVersionCode, {
+    String? baseUrl,
+  }) async {
+    var effectiveBase = (baseUrl ?? OsmiumConstants.defaultApiBaseUrl).trim();
+    while (effectiveBase.endsWith('/')) {
+      effectiveBase = effectiveBase.substring(0, effectiveBase.length - 1);
+    }
+    if (effectiveBase.isEmpty) {
+      effectiveBase = OsmiumConstants.defaultApiBaseUrl;
+    }
     final response = await _client.get<Map<String, dynamic>>(
-      '/api/update',
+      '$effectiveBase/api/update',
       queryParameters: {'platform': 'android', 'lang': 'zh-CN'},
     );
     final manifest = response.data;

@@ -202,19 +202,21 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
                   }
                   return false;
                 },
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
-                    child: ListView(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final hPad = responsiveHorizontalPadding(
+                      constraints.maxWidth,
+                    );
+                    return ListView(
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       physics: const AlwaysScrollableScrollPhysics(
                         parent: BouncingScrollPhysics(),
                       ),
                       padding: EdgeInsets.fromLTRB(
-                        16,
+                        hPad,
                         headerHeight + 8,
-                        16,
+                        hPad,
                         scrollBottom,
                       ),
                       children: [
@@ -482,8 +484,8 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
                           ),
                         ],
                       ],
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
             ),

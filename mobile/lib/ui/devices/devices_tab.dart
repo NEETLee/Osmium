@@ -358,19 +358,21 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                   color: colors.primary,
                   contentPadding: EdgeInsets.only(top: headerHeight + 14),
                   refreshTexts: const ['下拉刷新', '松开刷新', '刷新中…', '已刷新'],
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 720),
-                      child: ListView(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final hPad = responsiveHorizontalPadding(
+                        constraints.maxWidth,
+                      );
+                      return ListView(
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         physics: const AlwaysScrollableScrollPhysics(
                           parent: BouncingScrollPhysics(),
                         ),
                         padding: EdgeInsets.fromLTRB(
-                          16,
+                          hPad,
                           headerHeight + 6,
-                          16,
+                          hPad,
                           scrollBottom,
                         ),
                         children: [
@@ -437,8 +439,8 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                             ),
                           ],
                         ],
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
               ),

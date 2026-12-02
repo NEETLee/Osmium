@@ -60,22 +60,35 @@ class MacUpdate {
 
   static Future<MacUpdate?> check(
     String installed,
-    LocalProxyPolicy proxy,
-  ) async {
+    LocalProxyPolicy proxy, {
+    String? baseUrl,
+  }) async {
     final client = proxy.createClient()
       ..connectionTimeout = const Duration(seconds: 8);
     try {
       return await _check(
         client,
         installed,
+        baseUrl: baseUrl,
       ).timeout(const Duration(seconds: 8));
     } finally {
       client.close(force: true);
     }
   }
 
-  static Future<MacUpdate?> _check(HttpClient client, String installed) async {
-    final endpoint = Uri.parse(OsmiumConstants.defaultApiBaseUrl).replace(
+  static Future<MacUpdate?> _check(
+    HttpClient client,
+    String installed, {
+    String? baseUrl,
+  }) async {
+    var effectiveBase = (baseUrl ?? OsmiumConstants.defaultApiBaseUrl).trim();
+    while (effectiveBase.endsWith('/')) {
+      effectiveBase = effectiveBase.substring(0, effectiveBase.length - 1);
+    }
+    if (effectiveBase.isEmpty) {
+      effectiveBase = OsmiumConstants.defaultApiBaseUrl;
+    }
+    final endpoint = Uri.parse(effectiveBase).replace(
       path: '/api/update',
       queryParameters: const {'platform': 'macos', 'lang': 'zh-CN'},
     );
