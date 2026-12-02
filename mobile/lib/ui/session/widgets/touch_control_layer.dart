@@ -696,7 +696,6 @@ class TouchControlLayerState extends State<TouchControlLayer>
         TouchPhase.down,
         norm: e.pointer == _soloPointer ? _soloNorm : null,
       );
-      _addRipple(e.localPosition);
       _touchHeartbeat ??= Timer.periodic(
         _touchHeartbeatInterval,
         (_) => widget.controller.sendTouch(_remoteContacts.values.toList()),
@@ -918,16 +917,22 @@ class TouchControlLayerState extends State<TouchControlLayer>
       return;
     }
     if (_remoteContacts.containsKey(e.pointer)) {
-      final tap = e.pointer == _soloPointer;
+      final tap = e.pointer == _soloPointer &&
+          (e.localPosition - _soloDownAt).distance <= _touchSlop;
       _finishRemoteContact(
         e,
         viewport,
         TouchPhase.up,
         norm: tap ? _soloNorm : null,
       );
-      if (tap) {
+      if (e.pointer == _soloPointer) {
         _soloPointer = null;
-        _rememberTap(_soloTapPos, _soloNorm);
+        if (tap) {
+          _rememberTap(_soloTapPos, _soloNorm);
+          _addRipple(_soloTapPos);
+        } else {
+          _forgetTap();
+        }
       }
       return;
     }
@@ -1099,7 +1104,6 @@ class TouchControlLayerState extends State<TouchControlLayer>
     if (_touchPointer == null || _touchDownSent) return;
     _touchDownSent = true;
     _sendTouch(TouchPhase.down);
-    _addRipple(_touchDownAt);
     _touchHeartbeat = Timer.periodic(
       _touchHeartbeatInterval,
       (_) => _sendTouch(TouchPhase.move),
@@ -1155,8 +1159,10 @@ class TouchControlLayerState extends State<TouchControlLayer>
       }
     }
     if (_touchDownSent) _sendTouch(phase);
-    if (phase == TouchPhase.up && !_touchPanning && !_touchTravelled) {
+    if (phase == TouchPhase.up && !_touchPanning && !_touchTravelled &&
+        at != null && (at - _touchDownAt).distance <= _touchSlop) {
       _rememberTap(_touchTapPos, _touchNorm);
+      _addRipple(_touchTapPos);
     } else {
       _forgetTap();
     }
