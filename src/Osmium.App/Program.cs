@@ -257,6 +257,18 @@ public static class Program
                 return true;
             }
 
+            if (string.Equals(args[i], "--install-vdd", StringComparison.OrdinalIgnoreCase))
+            {
+                exitCode = NativeMethods.Osmium_InstallVirtualDisplayDriver() != 0 ? 0 : 1;
+                return true;
+            }
+
+            if (string.Equals(args[i], "--uninstall-vdd", StringComparison.OrdinalIgnoreCase))
+            {
+                exitCode = NativeMethods.Osmium_UninstallVirtualDisplayDriver() != 0 ? 0 : 1;
+                return true;
+            }
+
             if (string.Equals(args[i], "--configure-wol", StringComparison.OrdinalIgnoreCase))
             {
                 var wolRes = Osmium.Core.Services.WakeOnLanService.ConfigureLocalWindowsWol();

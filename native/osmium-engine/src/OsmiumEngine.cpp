@@ -7,6 +7,7 @@
 #include "DriverSetupHelper.h"
 #include "GpuAdapterHelper.h"
 #include "UsbIpVirtualDevices.h"
+#include "VirtualDisplayManager.h"
 #include "HostSystemAgent.h"
 #include "HostCapture.h"
 #include "HostPrivacyScreen.h"
@@ -273,6 +274,8 @@ namespace
         std::mutex audioAttachMutex;
         OsmiumHostConfig config{};
         std::string preferredEncoderGpuId;
+        std::wstring targetDisplayDeviceName;
+        bool isExtendedDisplay = false;
         OsmiumClientConfig clientProfile{};
         OsmiumHostCallbacks callbacks{};
 
@@ -469,17 +472,35 @@ namespace
             << ",\"screenLocked\":" << (locked ? "true" : "false")
             << ",\"hasUsbIpDriver\":" << (hasUsb ? "true" : "false")
             << ",\"allowRemoteDriverMgmt\":" << (ctx->config.allowRemoteDriverMgmt ? "true" : "false")
-            << ",\"allowPrivacyScreen\":" << (ctx->allowPrivacyScreen.load() ? "true" : "false")
+            << ",\"allowPrivacyScreen\":" << ((ctx->allowPrivacyScreen.load() && !ctx->isExtendedDisplay) ? "true" : "false")
             << ",\"privacyScreenActive\":" << (ctx->privacyScreen.IsActive() ? "true" : "false")
             << ",\"touchInput\":" << (HostTouchInjector::IsSupported() ? "true" : "false")
+            << ",\"extendedDisplay\":" << (ctx->isExtendedDisplay ? "true" : "false")
             << ",\"lastAction\":\"" << EscapeJson(lastAct.c_str()) << "\""
             << ",\"lastActionSeq\":" << lastActSeq
             << ",\"displays\":[";
 
-        size_t maxDisp = std::min<size_t>(displays.size(), 8);
+        std::vector<OsmiumDisplayInfo> reportedDisplays;
+        if (ctx->isExtendedDisplay)
+        {
+            for (const auto& d : displays)
+            {
+                if (d.index == activeIdx)
+                {
+                    reportedDisplays.push_back(d);
+                    break;
+                }
+            }
+        }
+        else
+        {
+            reportedDisplays = displays;
+        }
+
+        size_t maxDisp = std::min<size_t>(reportedDisplays.size(), 8);
         for (size_t i = 0; i < maxDisp; ++i)
         {
-            const auto& d = displays[i];
+            const auto& d = reportedDisplays[i];
             std::ostringstream item;
             if (i > 0) item << ",";
             item << "{\"index\":" << d.index
@@ -581,6 +602,13 @@ namespace
 
     void ApplyHostMouseModeLocked(HostSessionContext* ctx)
     {
+        if (ctx->isExtendedDisplay)
+        {
+            ctx->virtualMouseRequested = false;
+            ctx->injector.SetVirtualMousePreferred(false);
+            ctx->capture.SetCaptureCursor(ctx->config.captureCursor != 0);
+            return;
+        }
         bool engageVirtual = !ctx->sessionLocked &&
             ((ctx->mouseMode == 1) || (ctx->mouseMode == 2 && ctx->smartEngaged));
         ctx->virtualMouseRequested = engageVirtual;
@@ -826,9 +854,9 @@ namespace
 
             if (forceInitCapture || dispIdx != ctx->capture.GetDisplayIndex())
             {
-                if (!ctx->capture.Initialize(dispIdx, capCursor))
+                if (!ctx->capture.Initialize(dispIdx, capCursor, ctx->targetDisplayDeviceName))
                 {
-                    if (dispIdx != 0 && ctx->capture.Initialize(0, capCursor))
+                    if (!ctx->isExtendedDisplay && dispIdx != 0 && ctx->capture.Initialize(0, capCursor))
                     {
                         std::lock_guard<std::mutex> lock(ctx->cfgMutex);
                         ctx->activeDisplayIndex = 0;
@@ -838,6 +866,10 @@ namespace
                         pipelineFailReason = "HOST_CAPTURE_INIT_FAILED";
                         return false;
                     }
+                }
+                {
+                    std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                    ctx->activeDisplayIndex = ctx->capture.GetDisplayIndex();
                 }
                 ctx->injector.SetTargetDisplayRect(ctx->capture.GetDesktopRect());
                 ctx->textFocus.SetDisplayRect(ctx->capture.GetDesktopRect());
@@ -2060,6 +2092,10 @@ namespace
                 else if (type == proto::AppPacketType::ControlSwitchDisplay && plain.size() >= sizeof(
                     proto::ControlSwitchDisplayPayload))
                 {
+                    if (ctx->isExtendedDisplay)
+                    {
+                        continue;
+                    }
                     const auto* p = reinterpret_cast<const proto::ControlSwitchDisplayPayload*>(plain.data());
                     bool changed = false;
                     {
@@ -2111,6 +2147,7 @@ namespace
                 else if (type == proto::AppPacketType::ControlVirtualAudio && plain.size() >= sizeof(
                     proto::ControlVirtualAudioPayload))
                 {
+                    if (ctx->isExtendedDisplay) continue;
                     const auto* p = reinterpret_cast<const proto::ControlVirtualAudioPayload*>(plain.data());
                     bool spkOk = ctx->virtualUsb.SetVirtualSpeakerEnabled(p->virtualSpeakerEnabled != 0);
                     bool micOk = ctx->virtualUsb.SetVirtualMicEnabled(p->virtualMicEnabled != 0);
@@ -2137,6 +2174,7 @@ namespace
                 else if (type == proto::AppPacketType::ControlSystemAction && plain.size() >= sizeof(
                     proto::ControlSystemActionPayload))
                 {
+                    if (ctx->isExtendedDisplay) continue;
                     const auto* p = reinterpret_cast<const proto::ControlSystemActionPayload*>(plain.data());
                     {
                         std::lock_guard<std::mutex> sl(ctx->sysActionMutex);
@@ -4033,6 +4071,7 @@ OSMIUM_API int32_t Osmium_Init(const char* gameControllerDbPath, OsmiumLogCallba
 OSMIUM_API void Osmium_Shutdown(void)
 {
     if (!g_Initialized) return;
+    VirtualDisplayManager::Instance().UnplugAll();
     SDL_Quit();
     WSACleanup();
     g_Initialized = false;
@@ -4228,12 +4267,66 @@ OSMIUM_API int32_t Osmium_GetDriverStatus(int32_t* outHasUsbIp, int32_t* outIsEl
 
 OSMIUM_API int32_t Osmium_InstallVirtualDrivers(void)
 {
-    return UsbIpVirtualDevices::EnsureDriverInstalled() ? 1 : 0;
+    bool usbOk = UsbIpVirtualDevices::EnsureDriverInstalled();
+    bool vddOk = VirtualDisplayManager::Instance().EnsureDriverInstalled();
+    return (usbOk && vddOk) ? 1 : (usbOk ? 1 : 0);
 }
 
 OSMIUM_API int32_t Osmium_UninstallVirtualDrivers(void)
 {
-    return UsbIpVirtualDevices::UninstallDriver() ? 1 : 0;
+    bool usbOk = UsbIpVirtualDevices::UninstallDriver();
+    bool vddOk = VirtualDisplayManager::Instance().UninstallDriver();
+    return (usbOk || vddOk) ? 1 : 0;
+}
+
+OSMIUM_API int32_t Osmium_GetVirtualDisplayDriverStatus(
+    int32_t* outInstalled,
+    int32_t* outReady,
+    int32_t* outActiveCount)
+{
+    bool running = false;
+    bool installed = VirtualDisplayManager::Instance().IsDriverInstalled(&running);
+    uint32_t activeCount = 0;
+    bool ready = VirtualDisplayManager::Instance().IsDriverReady(&activeCount);
+    if (outInstalled) *outInstalled = installed ? 1 : 0;
+    if (outReady) *outReady = ready ? 1 : 0;
+    if (outActiveCount) *outActiveCount = static_cast<int32_t>(activeCount);
+    return 1;
+}
+
+OSMIUM_API int32_t Osmium_InstallVirtualDisplayDriver(void)
+{
+    return VirtualDisplayManager::Instance().EnsureDriverInstalled() ? 1 : 0;
+}
+
+OSMIUM_API int32_t Osmium_UninstallVirtualDisplayDriver(void)
+{
+    return VirtualDisplayManager::Instance().UninstallDriver() ? 1 : 0;
+}
+
+OSMIUM_API int32_t Osmium_PlugVirtualDisplay(
+    int32_t width,
+    int32_t height,
+    int32_t refreshHz,
+    int32_t physicalWidthMm,
+    int32_t physicalHeightMm,
+    OsmiumVirtualDisplayInfo* outInfo)
+{
+    if (!outInfo) return 0;
+    return VirtualDisplayManager::Instance().PlugDisplay(
+        width, height, refreshHz, physicalWidthMm, physicalHeightMm, *outInfo)
+        ? 1
+        : 0;
+}
+
+OSMIUM_API int32_t Osmium_UnplugVirtualDisplay(uint32_t slotId)
+{
+    return VirtualDisplayManager::Instance().UnplugDisplay(slotId) ? 1 : 0;
+}
+
+OSMIUM_API void Osmium_UnplugAllVirtualDisplays(void)
+{
+    VirtualDisplayManager::Instance().UnplugAll();
 }
 
 OSMIUM_API int32_t Osmium_RunSystemService(void)
@@ -4730,6 +4823,22 @@ OSMIUM_API int32_t Osmium_StartHostSession(
         ctx->preferredEncoderGpuId = config->preferredEncoderGpuId;
     }
     ctx->config.preferredEncoderGpuId = nullptr;
+    ctx->isExtendedDisplay = (config->isExtendedDisplay != 0);
+    if (config->targetDisplayDeviceName && config->targetDisplayDeviceName[0] != '\0')
+    {
+        int wlen = MultiByteToWideChar(CP_UTF8, 0, config->targetDisplayDeviceName, -1, nullptr, 0);
+        if (wlen > 1)
+        {
+            ctx->targetDisplayDeviceName.resize(static_cast<size_t>(wlen - 1));
+            MultiByteToWideChar(CP_UTF8, 0, config->targetDisplayDeviceName, -1, ctx->targetDisplayDeviceName.data(), wlen);
+        }
+    }
+    ctx->config.targetDisplayDeviceName = nullptr;
+    if (ctx->isExtendedDisplay)
+    {
+        ctx->config.allowRemoteDriverMgmt = 0;
+        ctx->config.captureAudio = 0;
+    }
     if (negotiatedClientProfile)
     {
         ctx->clientProfile = *negotiatedClientProfile;

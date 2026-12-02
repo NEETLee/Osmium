@@ -483,7 +483,6 @@ public sealed class RemoteChatService : IDisposable
                 return;
             }
 
-            // Auto-popup chat window on the peer side when initiated from either Host or Controller.
             WindowPopupRequested?.Invoke(new ChatWindowPopupEventArgs
             {
                 TriggeredByPeer = true,
@@ -500,7 +499,6 @@ public sealed class RemoteChatService : IDisposable
                 return;
             }
 
-            // Glare resolution: if we already created a transport and sent 'open', reuse it directly.
             if (existing != null && existing.WaitingForAccept && !existing.PunchingStarted)
             {
                 existing.WaitingForAccept = false;
@@ -1044,7 +1042,6 @@ public sealed class RemoteChatService : IDisposable
             state.ReceivedBytes += data.Length;
             state.Message.TransferredBytes = state.ReceivedBytes;
 
-            // Throttle progress UI refreshes for large files while keeping voice/images responsive.
             if (state.ReceivedBytes == state.Message.TotalBytes || (chunkIdx & 7) == 0)
             {
                 MessageUpdated?.Invoke(state.Message);
@@ -1653,10 +1650,6 @@ public sealed class RemoteChatService : IDisposable
         });
     }
 
-    /// <summary>
-    /// Immediately destroys all ephemeral chat messages, in-memory media buffers, active transfers,
-    /// P2P transport, and session temporary files when a remote session ends.
-    /// </summary>
     public void DestroyCurrentSession()
     {
         ActiveTransportLink? oldLink;
@@ -1701,7 +1694,6 @@ public sealed class RemoteChatService : IDisposable
             }
         }
 
-        // Notify UI FIRST so active chat window closes & releases any MediaPlayer/audio handles.
         try
         {
             SessionDestroyed?.Invoke();

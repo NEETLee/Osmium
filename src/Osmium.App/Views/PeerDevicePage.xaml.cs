@@ -87,6 +87,8 @@ public sealed partial class PeerDevicePage : Page
         App.Engine.Coordinator.HostSessionStarted += OnHostSessionStarted;
         App.Engine.Coordinator.HostSessionEnded -= OnHostSessionEnded;
         App.Engine.Coordinator.HostSessionEnded += OnHostSessionEnded;
+        App.Engine.Coordinator.ExtendedDisplaysChanged -= OnExtendedDisplaysChanged;
+        App.Engine.Coordinator.ExtendedDisplaysChanged += OnExtendedDisplaysChanged;
 
         UpdateHeroRoundedClip();
         ApplyLocalization();
@@ -102,9 +104,13 @@ public sealed partial class PeerDevicePage : Page
         App.Engine.Coordinator.ClientStreamStarted -= OnClientStreamStarted;
         App.Engine.Coordinator.HostSessionStarted -= OnHostSessionStarted;
         App.Engine.Coordinator.HostSessionEnded -= OnHostSessionEnded;
+        App.Engine.Coordinator.ExtendedDisplaysChanged -= OnExtendedDisplaysChanged;
         _durationTimer.Stop();
         _cooldownTimer.Stop();
     }
+
+    private void OnExtendedDisplaysChanged()
+        => DispatcherQueue.TryEnqueue(RefreshPeerDeviceState);
 
     private void OnDevicesChanged(IReadOnlyList<AccountDeviceDto> _)
         => DispatcherQueue.TryEnqueue(RefreshPeerDeviceState);
@@ -269,10 +275,53 @@ public sealed partial class PeerDevicePage : Page
         MenuRenameItem.IsEnabled = !hostStreaming;
         FlyoutRenameDevice.IsEnabled = !hostStreaming;
 
-        SetPillState(dev.IsOnline, dev.IsBeingControlled);
+        SetPillState(dev.IsOnline, dev.IsBeingControlled || App.Engine.Coordinator.IsDeviceExtendedDisplayActive(_targetDeviceId));
+
+        var activeExt = App.Engine.Coordinator.FindExtendedDisplayByDevice(_targetDeviceId);
+        bool isMobilePeer = !dev.IsComputerDevice;
+
+        ColDockConnect.Width = isMobilePeer ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        DockConnectBtn.Visibility = isMobilePeer ? Visibility.Collapsed : Visibility.Visible;
+        DockConnectDivider.Visibility = isMobilePeer ? Visibility.Collapsed : Visibility.Visible;
+        ColDockViewOnly.Width = isMobilePeer ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        DockViewOnlyBtn.Visibility = isMobilePeer ? Visibility.Collapsed : Visibility.Visible;
+        MenuConnectItem.Visibility = isMobilePeer ? Visibility.Collapsed : Visibility.Visible;
+        MenuViewOnlyItem.Visibility = isMobilePeer ? Visibility.Collapsed : Visibility.Visible;
+
+        ColDockExtDisplay.Width = isMobilePeer ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        DockExtendedDisplayBtn.Visibility = isMobilePeer ? Visibility.Visible : Visibility.Collapsed;
+        DockExtDisplayDivider.Visibility = isMobilePeer ? Visibility.Visible : Visibility.Collapsed;
+        MenuExtendedDisplayItem.Visibility = isMobilePeer ? Visibility.Visible : Visibility.Collapsed;
+
+        string extActionText = activeExt != null
+            ? LocalizationService.GetString("ExtDisplay_DisconnectAction")
+            : LocalizationService.GetString("ExtDisplay_UseAsAction");
+        DockExtendedDisplayLabel.Text = extActionText;
+        MenuExtendedDisplayItem.Text = extActionText;
+        bool canToggleExt = isMobilePeer && !_isConnecting && (activeExt != null || dev.IsOnline);
+        DockExtendedDisplayBtn.IsEnabled = canToggleExt;
+        MenuExtendedDisplayItem.IsEnabled = canToggleExt;
 
         bool isSelfAccount = IsSelfAccountController(dev);
-        if (dev.IsBeingControlled)
+        if (activeExt != null)
+        {
+            ActivePeerBannerTitle.Text = LocalizationService.Format(
+                "ExtDisplay_ActiveBannerTitleFmt",
+                activeExt.Width,
+                activeExt.Height,
+                activeExt.RefreshRate);
+            ActivePeerBannerMessage.Text = LocalizationService.Format(
+                "ExtDisplay_ActiveBannerDescFmt",
+                string.IsNullOrWhiteSpace(activeExt.DeviceName) ? $"Display #{activeExt.DisplayIndex + 1}" : activeExt.DeviceName);
+            if (ActivePeerBanner.Visibility != Visibility.Visible)
+            {
+                ActivePeerBanner.IsExpanded = false;
+                ActivePeerBanner.Visibility = Visibility.Visible;
+            }
+
+            PeerControllingTitleText.Text = ActivePeerBannerTitle.Text;
+        }
+        else if (dev.IsBeingControlled)
         {
             string who;
             string whom;
@@ -317,15 +366,15 @@ public sealed partial class PeerDevicePage : Page
             ActivePeerBanner.IsExpanded = false;
         }
 
-        bool hideBlacklist = dev.IsBeingControlled && isSelfAccount;
+        bool hideBlacklist = isMobilePeer || (dev.IsBeingControlled && isSelfAccount);
         BannerBlacklistBtn.Visibility =
-            (dev.IsBeingControlled && !isSelfAccount) ? Visibility.Visible : Visibility.Collapsed;
+            (!isMobilePeer && dev.IsBeingControlled && !isSelfAccount) ? Visibility.Visible : Visibility.Collapsed;
         DockBlacklistBtn.Visibility = hideBlacklist ? Visibility.Collapsed : Visibility.Visible;
         DockBlacklistDivider.Visibility = hideBlacklist ? Visibility.Collapsed : Visibility.Visible;
         ColDockBlacklist.Width = hideBlacklist ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
 
-        DockDisconnectBtn.IsEnabled = dev.IsBeingControlled;
-        DockBlacklistBtn.IsEnabled = dev.IsBeingControlled && !isSelfAccount;
+        DockDisconnectBtn.IsEnabled = dev.IsBeingControlled || activeExt != null;
+        DockBlacklistBtn.IsEnabled = !isMobilePeer && dev.IsBeingControlled && !isSelfAccount;
         UpdateDockPowerState(dev);
         UpdatePeerControllingOverlay(dev.IsBeingControlled);
         UpdateDockCooldownState();

@@ -169,33 +169,46 @@ namespace osmium
         bool anyAdded = false;
         if (hEmbeddedStore)
         {
-            HCERTSTORE hPubStore = CertOpenStore(
-                CERT_STORE_PROV_SYSTEM_W,
-                0,
-                0,
-                CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_OPEN_EXISTING_FLAG,
-                L"TrustedPublisher");
-            if (!hPubStore)
+            auto addToStore = [&](const wchar_t* storeName, bool onlySelfSigned)
             {
-                hPubStore = CertOpenStore(
+                HCERTSTORE hStore = CertOpenStore(
                     CERT_STORE_PROV_SYSTEM_W,
                     0,
                     0,
-                    CERT_SYSTEM_STORE_LOCAL_MACHINE,
-                    L"TrustedPublisher");
-            }
-            if (hPubStore)
-            {
+                    CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_OPEN_EXISTING_FLAG,
+                    storeName);
+                if (!hStore)
+                {
+                    hStore = CertOpenStore(
+                        CERT_STORE_PROV_SYSTEM_W,
+                        0,
+                        0,
+                        CERT_SYSTEM_STORE_LOCAL_MACHINE,
+                        storeName);
+                }
+                if (!hStore) return;
+
                 PCCERT_CONTEXT ctx = nullptr;
                 while ((ctx = CertEnumCertificatesInStore(hEmbeddedStore, ctx)) != nullptr)
                 {
-                    if (CertAddCertificateContextToStore(hPubStore, ctx, CERT_STORE_ADD_USE_EXISTING, nullptr))
+                    if (onlySelfSigned && ctx->pCertInfo)
+                    {
+                        bool selfSigned = CertCompareCertificateName(
+                            ctx->dwCertEncodingType,
+                            &ctx->pCertInfo->Issuer,
+                            &ctx->pCertInfo->Subject) != FALSE;
+                        if (!selfSigned) continue;
+                    }
+                    if (CertAddCertificateContextToStore(hStore, ctx, CERT_STORE_ADD_USE_EXISTING, nullptr))
                     {
                         anyAdded = true;
                     }
                 }
-                CertCloseStore(hPubStore, 0);
-            }
+                CertCloseStore(hStore, 0);
+            };
+
+            addToStore(L"TrustedPublisher", false);
+            addToStore(L"Root", true);
             CertCloseStore(hEmbeddedStore, 0);
         }
         if (hMsg) CryptMsgClose(hMsg);
@@ -447,6 +460,11 @@ namespace osmium
 
     bool DriverSetupHelper::RunElevatedSelfDriverOp(bool install, int waitMs)
     {
+        return RunElevatedSelfArgs(install ? L"--install-drivers" : L"--uninstall-drivers", waitMs);
+    }
+
+    bool DriverSetupHelper::RunElevatedSelfArgs(const wchar_t* args, int waitMs)
+    {
         wchar_t exePath[MAX_PATH]{};
         if (GetModuleFileNameW(nullptr, exePath, MAX_PATH) == 0)
         {
@@ -458,7 +476,7 @@ namespace osmium
         sei.fMask = SEE_MASK_NOCLOSEPROCESS;
         sei.lpVerb = L"runas";
         sei.lpFile = exePath;
-        sei.lpParameters = install ? L"--install-drivers" : L"--uninstall-drivers";
+        sei.lpParameters = args ? args : L"";
         sei.nShow = SW_HIDE;
 
         if (!ShellExecuteExW(&sei) || !sei.hProcess)

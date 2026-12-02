@@ -1058,4 +1058,32 @@
   <data name="Chat_ErrLocalDisabled" xml:space="preserve"><value>你已在设置中关闭远程对话功能，请先在设置页启用</value></data>
   <data name="Chat_ErrUnsupportedPlatform" xml:space="preserve"><value>远程对话仅支持 Windows 双端使用，macOS 与安卓端不可用</value></data>
   <data name="Chat_ErrNoSession" xml:space="preserve"><value>当前没有进行中的远程会话</value></data>
+  <data name="ExtDisplay_Title" xml:space="preserve"><value>无线扩展显示器</value></data>
+  <data name="ExtDisplay_SubtitleEmpty" xml:space="preserve"><value>可将同账号登录的手机或平板无线扩展为本机副屏，支持多台设备同时接入</value></data>
+  <data name="ExtDisplay_ActiveCountFmt" xml:space="preserve"><value>已接入 {0} 台扩展屏</value></data>
+  <data name="ExtDisplay_AddBtn" xml:space="preserve"><value>添加扩展设备</value></data>
+  <data name="ExtDisplay_OpenWinDisplayBtn" xml:space="preserve"><value>排列显示器</value></data>
+  <data name="ExtDisplay_InstallDriverBtn" xml:space="preserve"><value>安装虚拟显示器驱动</value></data>
+  <data name="ExtDisplay_DriverMissingHint" xml:space="preserve"><value>尚未安装虚拟扩展显示器驱动，首次使用将自动申请管理员权限安装</value></data>
+  <data name="ExtDisplay_DisconnectBtn" xml:space="preserve"><value>断开</value></data>
+  <data name="ExtDisplay_UseAsAction" xml:space="preserve"><value>作为扩展显示器</value></data>
+  <data name="ExtDisplay_DisconnectAction" xml:space="preserve"><value>断开扩展显示器</value></data>
+  <data name="ExtDisplay_ActiveBannerTitleFmt" xml:space="preserve"><value>已作为本机无线扩展显示器（{0}×{1} @ {2}Hz）</value></data>
+  <data name="ExtDisplay_ActiveBannerDescFmt" xml:space="preserve"><value>系统显示输出：{0}，可在 Windows 显示设置中自由排列位置</value></data>
+  <data name="ExtDisplay_InvitingTitle" xml:space="preserve"><value>正在邀请扩展显示器</value></data>
+  <data name="ExtDisplay_InvitingMsgFmt" xml:space="preserve"><value>已向{0}发送扩展显示器请求，请在手机或平板上点击确认…</value></data>
+  <data name="ExtDisplay_PickerTitle" xml:space="preserve"><value>选择无线扩展显示器设备</value></data>
+  <data name="ExtDisplay_PickerEmpty" xml:space="preserve"><value>当前没有在线的同账号手机或平板设备。请先在手机或平板上登录同一账号，或直接从手机端发起扩展屏连接。</value></data>
+  <data name="ExtDisplay_PickerConfirmBtn" xml:space="preserve"><value>发送邀请</value></data>
+  <data name="ExtDisplay_ErrDeclined" xml:space="preserve"><value>对方设备拒绝了扩展显示器请求</value></data>
+  <data name="ExtDisplay_ErrTimeout" xml:space="preserve"><value>等待对方设备确认超时，请重试</value></data>
+  <data name="ExtDisplay_ErrOffline" xml:space="preserve"><value>目标设备当前不在线</value></data>
+  <data name="ExtDisplay_ErrDriver" xml:space="preserve"><value>虚拟扩展显示器驱动未安装或未能就绪，请先在设置中安装驱动</value></data>
+  <data name="ExtDisplay_ErrLimit" xml:space="preserve"><value>已达到同时接入的无线扩展显示器上限</value></data>
+  <data name="ExtDisplay_ErrAccount" xml:space="preserve"><value>无线扩展显示器仅支持登录同一账号的设备</value></data>
+  <data name="Host_RowVddDriver" xml:space="preserve"><value>虚拟扩展显示器驱动</value></data>
+  <data name="Host_VddDriverReady" xml:space="preserve"><value>已安装且运行正常，支持手机/平板作为多屏无线扩展显示器</value></data>
+  <data name="Host_VddDriverMissing" xml:space="preserve"><value>未安装，安装后可将同账号手机或平板扩展为 Windows 副屏</value></data>
+  <data name="Host_VddDriverUninstallTitle" xml:space="preserve"><value>卸载虚拟扩展显示器驱动</value></data>
+  <data name="Host_VddDriverUninstallConfirm" xml:space="preserve"><value>确定卸载 Osmium 虚拟扩展显示器驱动吗？卸载前将断开所有正在使用的无线扩展屏幕。</value></data>
 </root>

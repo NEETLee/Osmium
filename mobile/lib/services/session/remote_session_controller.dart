@@ -43,6 +43,11 @@ class SessionConnectRequest {
     this.accessCode = '',
     this.sameAccount = false,
     this.viewOnly = false,
+    this.extendedDisplay = false,
+    this.extendedDisplayWidth = 0,
+    this.extendedDisplayHeight = 0,
+    this.extendedDisplayRefreshRate = 0,
+    this.extendedDisplayInviteId = '',
   });
 
   final String targetDeviceId;
@@ -50,6 +55,11 @@ class SessionConnectRequest {
   final String accessCode;
   final bool sameAccount;
   final bool viewOnly;
+  final bool extendedDisplay;
+  final int extendedDisplayWidth;
+  final int extendedDisplayHeight;
+  final int extendedDisplayRefreshRate;
+  final String extendedDisplayInviteId;
 }
 
 /// Runs one FFI call that owns a native transport. Production defers it to a
@@ -169,6 +179,16 @@ String formatConnectReject(ConnectRejectEvent rej) {
       return '目标设备正在被其他设备远程控制';
     case 'USER_DECLINED':
       return '对方已拒绝本次连接';
+    case 'VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE':
+      return '电脑端尚未安装虚拟扩展显示器驱动，请在电脑端安装后重试';
+    case 'VIRTUAL_DISPLAY_PLUG_FAILED':
+      return '电脑端创建虚拟扩展显示器失败，请重试';
+    case 'EXTENDED_DISPLAY_SAME_ACCOUNT_REQUIRED':
+      return '无线扩展显示器仅支持同一账号下的设备使用';
+    case 'EXTENDED_DISPLAY_UNSUPPORTED_PLATFORM':
+      return '目标设备不支持无线扩展显示器功能（仅支持 Windows 电脑）';
+    case 'HOST_START_FAILED':
+      return '电脑端启动扩展屏幕串流失败';
   }
 
   if (rej.reason.trim().isNotEmpty) return rej.reason.trim();
@@ -231,6 +251,29 @@ class RemoteSessionController extends ChangeNotifier {
 
   SessionConnectRequest? _request;
   SessionConnectRequest? get request => _request;
+  bool get isExtendedDisplay =>
+      _request?.extendedDisplay == true || _hostStatus.extendedDisplay;
+
+  static ({int width, int height, int refreshRate})
+  resolveNativeExtendedDisplaySpec() {
+    try {
+      final views = PlatformDispatcher.instance.views;
+      if (views.isNotEmpty) {
+        final view = views.first;
+        final phys = view.physicalSize;
+        final rawW = phys.width.round();
+        final rawH = phys.height.round();
+        if (rawW > 0 && rawH > 0) {
+          final w = max(rawW, rawH).clamp(320, 7680) & ~1;
+          final h = min(rawW, rawH).clamp(320, 4320) & ~1;
+          final rawHz = view.display.refreshRate.round();
+          final hz = (rawHz > 0 ? rawHz : 60).clamp(30, 144);
+          return (width: w, height: h, refreshRate: hz);
+        }
+      }
+    } catch (_) {}
+    return (width: 1920, height: 1080, refreshRate: 60);
+  }
 
   String _sessionId = '';
   String _hostName = '';
@@ -568,12 +611,45 @@ class RemoteSessionController extends ChangeNotifier {
       final preStunHost = relayOnly ? null : signaling.advertisedStunHost;
       final preStunPort = relayOnly ? 0 : signaling.advertisedStunPort;
 
+      final nativeExtSpec = req.extendedDisplay
+          ? resolveNativeExtendedDisplaySpec()
+          : null;
+      final extWidth = req.extendedDisplay
+          ? ((req.extendedDisplayWidth > 0
+                    ? req.extendedDisplayWidth
+                    : nativeExtSpec!.width)
+                .clamp(320, 7680) &
+              ~1)
+          : 0;
+      final extHeight = req.extendedDisplay
+          ? ((req.extendedDisplayHeight > 0
+                    ? req.extendedDisplayHeight
+                    : nativeExtSpec!.height)
+                .clamp(320, 4320) &
+              ~1)
+          : 0;
+      final extRefreshHz = req.extendedDisplay
+          ? (req.extendedDisplayRefreshRate > 0
+                  ? req.extendedDisplayRefreshRate
+                  : nativeExtSpec!.refreshRate)
+              .clamp(30, 144)
+          : 0;
+      final effectiveSettings = req.extendedDisplay
+          ? _settings.copyWith(
+              desiredWidth: extWidth,
+              desiredHeight: extHeight,
+              desiredFps: extRefreshHz,
+            )
+          : _settings;
+
       preTransportFuture = _engineOpRunner<(int, String)?>(
         _createTransportOp(engineFactory, preStunHost, preStunPort),
       );
-      preAudioTransportFuture = _engineOpRunner<(int, String)?>(
-        _createTransportOp(engineFactory, preStunHost, preStunPort),
-      );
+      if (!req.extendedDisplay) {
+        preAudioTransportFuture = _engineOpRunner<(int, String)?>(
+          _createTransportOp(engineFactory, preStunHost, preStunPort),
+        );
+      }
 
       final encrypted = signaling.encryptionRequired || _settings.enableEncryption;
       final reqSent = signaling.sendConnectRequest(
@@ -582,8 +658,18 @@ class RemoteSessionController extends ChangeNotifier {
         clientPublicKeyBase64: _keyPair!.publicKeyBase64,
         enableEncryption: encrypted,
         ltoken: ltoken,
-        sameAccountConnect: req.sameAccount,
+        sameAccountConnect: req.sameAccount || req.extendedDisplay,
         viewOnly: req.viewOnly,
+        extendedDisplay: req.extendedDisplay,
+        extendedDisplaySpec: req.extendedDisplay
+            ? <String, dynamic>{
+                'width': extWidth,
+                'height': extHeight,
+                'refreshRate': extRefreshHz,
+                if (req.extendedDisplayInviteId.isNotEmpty)
+                  'inviteId': req.extendedDisplayInviteId,
+              }
+            : null,
       );
       if (!reqSent) {
         _fail('信令连接已断开，请重试');
@@ -714,17 +800,19 @@ class RemoteSessionController extends ChangeNotifier {
       final localCandidatesJson = transportRes.$2;
 
       var localAudioCandidatesJson = '[]';
-      final audioTransportRes = await claimProbe(preAudioTransportFuture);
-      preAudioTransportFuture = null;
-      if (audioTransportRes != null) {
-        final audioPtr = Pointer<Void>.fromAddress(audioTransportRes.$1);
-        if (aborted()) {
-          engine.destroyTransport(audioPtr);
-          return;
-        }
-        _audioTransportHandle = audioPtr;
-        if (audioTransportRes.$2.isNotEmpty) {
-          localAudioCandidatesJson = audioTransportRes.$2;
+      if (preAudioTransportFuture != null) {
+        final audioTransportRes = await claimProbe(preAudioTransportFuture);
+        preAudioTransportFuture = null;
+        if (audioTransportRes != null) {
+          final audioPtr = Pointer<Void>.fromAddress(audioTransportRes.$1);
+          if (aborted()) {
+            engine.destroyTransport(audioPtr);
+            return;
+          }
+          _audioTransportHandle = audioPtr;
+          if (audioTransportRes.$2.isNotEmpty) {
+            localAudioCandidatesJson = audioTransportRes.$2;
+          }
         }
       }
 
@@ -940,8 +1028,8 @@ class RemoteSessionController extends ChangeNotifier {
       // Pre-create Android SurfaceProducer in parallel with tunnel authentication
       // so zero MethodChannel latency sits between auth completion and first video frame.
       preSurfaceFuture = platformBridge.createSurface(
-        width: _settings.desiredWidth,
-        height: _settings.desiredHeight,
+        width: effectiveSettings.desiredWidth,
+        height: effectiveSettings.desiredHeight,
       );
 
       engine.setTransportKcpEnabled(
@@ -951,9 +1039,9 @@ class RemoteSessionController extends ChangeNotifier {
 
       OsmiumSettings authSettingsFor(bool relay) {
         final limit = signaling.relayBitrateLimitKbps(sid);
-        return relay && _settings.streamBitrateKbps > limit
-            ? _settings.copyWith(autoBitrate: false, desiredBitrateKbps: limit)
-            : _settings;
+        return relay && effectiveSettings.streamBitrateKbps > limit
+            ? effectiveSettings.copyWith(autoBitrate: false, desiredBitrateKbps: limit)
+            : effectiveSettings;
       }
       Future<(int, String)> authenticate({required bool relay}) =>
           _runTransportOp(
@@ -1001,7 +1089,7 @@ class RemoteSessionController extends ChangeNotifier {
       _sessionHandle = engine.startSession(
         transport: _transportHandle!,
         surfaceHandleId: _surfaceHandleId,
-        settings: _settings,
+        settings: effectiveSettings,
       );
       if (_sessionHandle == null) {
         _fail('解码会话启动失败');
@@ -1024,8 +1112,15 @@ class RemoteSessionController extends ChangeNotifier {
       // consider the session agreed before it has pushed real video).
       _setupRuntimePipelines();
 
-      unawaited(platformBridge.setOrientationLock(_orientationMode));
-      _setPhase(SessionPhase.streaming, '已连接');
+      unawaited(
+        platformBridge.setOrientationLock(
+          req.extendedDisplay ? 2 : _orientationMode,
+        ),
+      );
+      _setPhase(
+        SessionPhase.streaming,
+        req.extendedDisplay ? '无线扩展显示器已连接' : '已连接',
+      );
     } catch (e) {
       if (!aborted()) {
         _fail('连接异常: $e');
@@ -2101,7 +2196,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   void switchDisplay(int displayIndex) {
-    if (_sessionHandle == null) return;
+    if (_sessionHandle == null || isExtendedDisplay) return;
     engine.switchDisplay(_sessionHandle, displayIndex);
     profile.displayIndex = displayIndex;
     _saveProfile();
@@ -2201,6 +2296,7 @@ class RemoteSessionController extends ChangeNotifier {
       return;
     }
     _profileRestored = true;
+    if (isExtendedDisplay) return;
     final display = profile.displayIndex;
     if (display != null &&
         display != _hostStatus.activeDisplayIndex &&

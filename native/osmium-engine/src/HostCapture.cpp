@@ -352,10 +352,11 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         return result;
     }
 
-    bool HostCapture::Initialize(int displayIndex, bool captureCursor)
+    bool HostCapture::Initialize(int displayIndex, bool captureCursor, const std::wstring& targetDeviceName)
     {
         Shutdown();
         m_DisplayIndex = displayIndex;
+        m_TargetDeviceName = targetDeviceName;
         SetCaptureCursor(captureCursor);
 
         if (InitDuplication())
@@ -782,6 +783,25 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
     bool HostCapture::RefreshMonitorBoundsForGdi()
     {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if (!m_TargetDeviceName.empty())
+        {
+            DEVMODEW dm{};
+            dm.dmSize = sizeof(dm);
+            if (EnumDisplaySettingsExW(m_TargetDeviceName.c_str(), ENUM_CURRENT_SETTINGS, &dm, 0) &&
+                dm.dmPelsWidth > 0 && dm.dmPelsHeight > 0)
+            {
+                m_DesktopRect = {
+                    dm.dmPosition.x,
+                    dm.dmPosition.y,
+                    dm.dmPosition.x + static_cast<LONG>(dm.dmPelsWidth),
+                    dm.dmPosition.y + static_cast<LONG>(dm.dmPelsHeight)
+                };
+                m_Width = static_cast<int>(dm.dmPelsWidth);
+                m_Height = static_cast<int>(dm.dmPelsHeight);
+                return true;
+            }
+            return false;
+        }
         auto displays = EnumerateDisplays();
         for (const auto& d : displays)
         {
@@ -1099,9 +1119,21 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 DXGI_OUTPUT_DESC desc{};
                 if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
 
-                if (curIndex == m_DisplayIndex || (m_DisplayIndex < 0 && desc.DesktopCoordinates.left == 0 && desc.
-                    DesktopCoordinates.top == 0))
+                bool matched = false;
+                if (!m_TargetDeviceName.empty())
                 {
+                    matched = (_wcsicmp(desc.DeviceName, m_TargetDeviceName.c_str()) == 0);
+                }
+                else
+                {
+                    matched = (curIndex == m_DisplayIndex ||
+                               (m_DisplayIndex < 0 && desc.DesktopCoordinates.left == 0 &&
+                                desc.DesktopCoordinates.top == 0));
+                }
+
+                if (matched)
+                {
+                    m_DisplayIndex = curIndex;
                     targetAdapter = adapter;
                     targetOutput = output;
                     targetDesc = desc;

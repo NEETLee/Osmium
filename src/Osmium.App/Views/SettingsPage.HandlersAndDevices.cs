@@ -807,6 +807,17 @@ public sealed partial class SettingsPage : Page
             bool locked = App.Engine.Coordinator.IsHostStreaming;
             InstallDriversBtn.IsEnabled = !locked;
             UninstallDriversBtn.IsEnabled = ready && !locked;
+
+            bool vddReady = App.Engine.Coordinator.IsVirtualDisplayDriverReady(out bool vddInstalled, out _);
+            RowHostVddDriver.Description = vddReady
+                ? LocalizationService.GetString("Host_VddDriverReady")
+                : LocalizationService.GetString("Host_VddDriverMissing");
+            InstallVddDriverBtn.Content = vddReady
+                ? LocalizationService.GetString("Host_DriversReinstallBtn")
+                : LocalizationService.GetString("Host_DriversInstallBtn");
+            UninstallVddDriverBtn.Content = LocalizationService.GetString("Host_DriversUninstallBtn");
+            InstallVddDriverBtn.IsEnabled = !locked;
+            UninstallVddDriverBtn.IsEnabled = (vddReady || vddInstalled) && !locked;
         }
         catch
         {
@@ -940,6 +951,55 @@ public sealed partial class SettingsPage : Page
         }
 
         await ExecuteHostDriverOpAsync(install: false);
+    }
+
+    private async void InstallVddDriverBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Engine.Coordinator.IsHostStreaming) return;
+        InstallVddDriverBtn.IsEnabled = false;
+        UninstallVddDriverBtn.IsEnabled = false;
+        try
+        {
+            await App.Engine.Coordinator.EnsureVirtualDisplayDriverInstalledAsync();
+        }
+        finally
+        {
+            RefreshHostDriverRowStatus();
+        }
+    }
+
+    private async void UninstallVddDriverBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (XamlRoot != null)
+        {
+            var dlg = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                Title = LocalizationService.GetString("Host_VddDriverUninstallTitle"),
+                Content = LocalizationService.GetString("Host_VddDriverUninstallConfirm"),
+                PrimaryButtonText = LocalizationService.GetString("Dialog_Ok"),
+                CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await dlg.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+        }
+
+        InstallVddDriverBtn.IsEnabled = false;
+        UninstallVddDriverBtn.IsEnabled = false;
+        try
+        {
+            App.Engine.Coordinator.DisconnectAllExtendedDisplays(notifyPeers: true);
+            await Task.Run(() => Osmium.Core.Interop.NativeMethods.Osmium_UninstallVirtualDisplayDriver());
+        }
+        finally
+        {
+            RefreshHostDriverRowStatus();
+        }
     }
 
     private void BtnRefreshRemotePowerStatus_Click(object sender, RoutedEventArgs e)

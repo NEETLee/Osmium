@@ -165,10 +165,12 @@ public sealed partial class SettingsPage : Page
         HostLockWindowDuringRemoteSwitch.IsEnabled = !locked;
         InstallSystemServiceBtn.IsEnabled = !locked;
         InstallDriversBtn.IsEnabled = !locked;
+        InstallVddDriverBtn.IsEnabled = !locked;
         if (locked)
         {
             UninstallSystemServiceBtn.IsEnabled = false;
             UninstallDriversBtn.IsEnabled = false;
+            UninstallVddDriverBtn.IsEnabled = false;
             RestoreWolBtn.IsEnabled = false;
             if (BtnRefreshRemotePowerStatus != null)
             {
@@ -615,6 +617,7 @@ public sealed partial class SettingsPage : Page
         RefreshPrivacyWallpaperButtons();
         RowHostSystemService.Title = LocalizationService.GetString("Host_RowSystemService");
         RowHostDrivers.Title = LocalizationService.GetString("Host_RowDrivers");
+        RowHostVddDriver.Title = LocalizationService.GetString("Host_RowVddDriver");
         RowHostAllowRemoteDriverMgmt.Title = LocalizationService.GetString("Host_RowAllowDriverMgmt");
         RowHostAllowRemoteDriverMgmt.Description = LocalizationService.GetString("Host_RowAllowDriverMgmtDesc");
         RowHostRequireDriverConfirm.Title = LocalizationService.GetString("Host_RowRequireDriverConfirm");

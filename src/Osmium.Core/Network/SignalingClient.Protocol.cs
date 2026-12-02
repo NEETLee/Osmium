@@ -51,6 +51,31 @@ public sealed partial class SignalingClient : IDisposable
         };
     }
 
+    private static ExtendedDisplaySpec? ParseExtendedDisplaySpec(JsonElement root, string propName)
+    {
+        if (!root.TryGetProperty(propName, out var spec) || spec.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        int ReadInt(string name, int def) =>
+            spec.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out int v)
+                ? v
+                : def;
+
+        return new ExtendedDisplaySpec
+        {
+            Width = Math.Clamp(ReadInt("width", 1920), 320, 7680) & ~1,
+            Height = Math.Clamp(ReadInt("height", 1080), 320, 4320) & ~1,
+            RefreshRate = Math.Clamp(ReadInt("refreshRate", ReadInt("refreshHz", 60)), 30, 240),
+            PhysicalWidthMm = Math.Clamp(ReadInt("physicalWidthMm", 0), 0, 1500),
+            PhysicalHeightMm = Math.Clamp(ReadInt("physicalHeightMm", 0), 0, 1000),
+            InviteId = spec.TryGetProperty("inviteId", out var iid) && iid.ValueKind == JsonValueKind.String
+                ? iid.GetString() ?? string.Empty
+                : string.Empty
+        };
+    }
+
     private void ProcessMessage(string json)
     {
         try
@@ -557,6 +582,9 @@ public sealed partial class SignalingClient : IDisposable
                                             vor.ValueKind == JsonValueKind.True,
                         WebRtcRequested = root.TryGetProperty("webrtcRequested", out var wr) &&
                                           wr.ValueKind == JsonValueKind.True,
+                        ExtendedDisplay = root.TryGetProperty("extendedDisplay", out var extDisp) &&
+                                          extDisp.ValueKind == JsonValueKind.True,
+                        ExtendedDisplaySpec = ParseExtendedDisplaySpec(root, "extendedDisplaySpec"),
                         CandidatesJson = root.TryGetProperty("candidates", out var cands) ? cands.GetRawText() : "[]",
                         ObservedClientIp = root.TryGetProperty("observedClientIp", out var oip)
                             ? oip.GetString() ?? string.Empty
@@ -785,6 +813,33 @@ public sealed partial class SignalingClient : IDisposable
                     if (!string.IsNullOrWhiteSpace(args.SessionId) && !string.IsNullOrWhiteSpace(args.Action))
                     {
                         ChatSignalReceived?.Invoke(args);
+                    }
+
+                    break;
+                }
+                case "extended_display_invite_reply":
+                {
+                    var args = new ExtendedDisplayInviteReplyEventArgs
+                    {
+                        InviteId = root.TryGetProperty("inviteId", out var invId) && invId.ValueKind == JsonValueKind.String
+                            ? invId.GetString() ?? string.Empty
+                            : string.Empty,
+                        TargetDeviceId = root.TryGetProperty("targetDeviceId", out var tdid) && tdid.ValueKind == JsonValueKind.String
+                            ? tdid.GetString() ?? string.Empty
+                            : string.Empty,
+                        TargetDeviceName = root.TryGetProperty("targetDeviceName", out var tdn) && tdn.ValueKind == JsonValueKind.String
+                            ? tdn.GetString() ?? string.Empty
+                            : string.Empty,
+                        Accepted = root.TryGetProperty("accepted", out var acc) && acc.ValueKind == JsonValueKind.True,
+                        Code = ReadCodeProperty(root, string.Empty),
+                        Reason = root.TryGetProperty("reason", out var rsn) && rsn.ValueKind == JsonValueKind.String
+                            ? rsn.GetString() ?? string.Empty
+                            : string.Empty,
+                        DisplaySpec = ParseExtendedDisplaySpec(root, "displaySpec")
+                    };
+                    if (!string.IsNullOrWhiteSpace(args.InviteId))
+                    {
+                        ExtendedDisplayInviteReplyReceived?.Invoke(args);
                     }
 
                     break;

@@ -1058,4 +1058,32 @@
   <data name="Chat_ErrLocalDisabled" xml:space="preserve"><value>Remote chat is disabled in Settings; enable it first</value></data>
   <data name="Chat_ErrUnsupportedPlatform" xml:space="preserve"><value>Remote chat is only available between Windows devices (unavailable on macOS and Android)</value></data>
   <data name="Chat_ErrNoSession" xml:space="preserve"><value>No active remote session</value></data>
+  <data name="ExtDisplay_Title" xml:space="preserve"><value>Wireless Extended Displays</value></data>
+  <data name="ExtDisplay_SubtitleEmpty" xml:space="preserve"><value>Extend your Windows desktop wirelessly onto same-account phones or tablets simultaneously</value></data>
+  <data name="ExtDisplay_ActiveCountFmt" xml:space="preserve"><value>{0} Extended Display(s) Active</value></data>
+  <data name="ExtDisplay_AddBtn" xml:space="preserve"><value>Add Display Device</value></data>
+  <data name="ExtDisplay_OpenWinDisplayBtn" xml:space="preserve"><value>Arrange Displays</value></data>
+  <data name="ExtDisplay_InstallDriverBtn" xml:space="preserve"><value>Install Virtual Display Driver</value></data>
+  <data name="ExtDisplay_DriverMissingHint" xml:space="preserve"><value>Virtual display driver is not installed yet; admin permission will be requested on first use</value></data>
+  <data name="ExtDisplay_DisconnectBtn" xml:space="preserve"><value>Disconnect</value></data>
+  <data name="ExtDisplay_UseAsAction" xml:space="preserve"><value>Use as Extended Display</value></data>
+  <data name="ExtDisplay_DisconnectAction" xml:space="preserve"><value>Disconnect Extended Display</value></data>
+  <data name="ExtDisplay_ActiveBannerTitleFmt" xml:space="preserve"><value>Active as Wireless Extended Display ({0}×{1} @ {2}Hz)</value></data>
+  <data name="ExtDisplay_ActiveBannerDescFmt" xml:space="preserve"><value>Windows output: {0}. Drag and arrange freely in Windows Display Settings.</value></data>
+  <data name="ExtDisplay_InvitingTitle" xml:space="preserve"><value>Inviting Extended Display</value></data>
+  <data name="ExtDisplay_InvitingMsgFmt" xml:space="preserve"><value>Sent wireless extended display request to "{0}". Please confirm on the device…</value></data>
+  <data name="ExtDisplay_PickerTitle" xml:space="preserve"><value>Select Extended Display Device</value></data>
+  <data name="ExtDisplay_PickerEmpty" xml:space="preserve"><value>No online same-account phone or tablet found. Sign in with the same account on your Android device or initiate directly from the device.</value></data>
+  <data name="ExtDisplay_PickerConfirmBtn" xml:space="preserve"><value>Send Invite</value></data>
+  <data name="ExtDisplay_ErrDeclined" xml:space="preserve"><value>The target device declined the extended display invite</value></data>
+  <data name="ExtDisplay_ErrTimeout" xml:space="preserve"><value>Timed out waiting for confirmation on the target device</value></data>
+  <data name="ExtDisplay_ErrOffline" xml:space="preserve"><value>The target device is currently offline</value></data>
+  <data name="ExtDisplay_ErrDriver" xml:space="preserve"><value>Virtual display driver is unavailable; please install it in Settings first</value></data>
+  <data name="ExtDisplay_ErrLimit" xml:space="preserve"><value>Maximum concurrent wireless extended displays reached</value></data>
+  <data name="ExtDisplay_ErrAccount" xml:space="preserve"><value>Wireless extended displays require devices signed into the same account</value></data>
+  <data name="Host_RowVddDriver" xml:space="preserve"><value>Virtual Extended Display Driver</value></data>
+  <data name="Host_VddDriverReady" xml:space="preserve"><value>Installed and ready for wireless multi-display extension</value></data>
+  <data name="Host_VddDriverMissing" xml:space="preserve"><value>Not installed; required to extend Windows desktop to phones and tablets</value></data>
+  <data name="Host_VddDriverUninstallTitle" xml:space="preserve"><value>Uninstall Virtual Display Driver</value></data>
+  <data name="Host_VddDriverUninstallConfirm" xml:space="preserve"><value>Uninstall the Osmium virtual extended display driver? Active wireless extended displays will be disconnected first.</value></data>
 </root>

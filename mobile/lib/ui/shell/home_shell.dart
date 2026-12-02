@@ -20,6 +20,7 @@ import '../me/me_tab.dart';
 import '../quick_launch/quick_launch_tab.dart';
 import '../session/remote_session_page.dart';
 import '../shared/announcement_dialog.dart';
+import '../shared/extended_display_invite_dialog.dart';
 import '../shared/update_dialog.dart';
 import '../widgets/osmium_container_route.dart';
 import '../widgets/osmium_dock_scope.dart';
@@ -42,9 +43,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
   StreamSubscription<void>? _unreachableSub;
   StreamSubscription<String>? _deepLinkSub;
   StreamSubscription<List<ServerAnnouncement>>? _announcementsSub;
+  StreamSubscription<ExtendedDisplayInviteEvent>? _extDisplayInviteSub;
   final List<ServerAnnouncement> _announcementQueue = [];
   final Set<String> _queuedAnnouncementIds = {};
   bool _showingAnnouncement = false;
+  bool _showingExtDisplayInvite = false;
   bool _unreachableVisible = false;
   bool _handlingDeepLink = false;
   bool _remoteSessionOpen = false;
@@ -57,6 +60,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     _unreachableSub?.cancel();
     _deepLinkSub?.cancel();
     _announcementsSub?.cancel();
+    _extDisplayInviteSub?.cancel();
     _dockHidden.dispose();
     super.dispose();
   }
@@ -75,6 +79,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
     });
     _announcementsSub = app.signaling.announcementsStream.listen((list) {
       unawaited(_enqueueAnnouncements(list));
+    });
+    _extDisplayInviteSub = app.signaling.extendedDisplayInviteStream.listen((
+      invite,
+    ) {
+      unawaited(_handleExtendedDisplayInvite(invite));
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -129,6 +138,72 @@ class _HomeShellState extends ConsumerState<HomeShell>
       } finally {
         _showingAnnouncement = false;
       }
+    }
+  }
+
+  Future<void> _handleExtendedDisplayInvite(
+    ExtendedDisplayInviteEvent invite,
+  ) async {
+    if (!mounted) return;
+    final app = ref.read(appControllerProvider);
+    if (_remoteSessionOpen || _showingExtDisplayInvite) {
+      app.signaling.sendExtendedDisplayInviteReply(
+        inviteId: invite.inviteId,
+        hostDeviceId: invite.hostDeviceId,
+        accepted: false,
+        reason: 'BUSY',
+      );
+      return;
+    }
+
+    _showingExtDisplayInvite = true;
+    try {
+      final spec = RemoteSessionController.resolveNativeExtendedDisplaySpec();
+      final accepted = await showExtendedDisplayInviteDialog(
+        context,
+        invite,
+        width: spec.width,
+        height: spec.height,
+        refreshRate: spec.refreshRate,
+      );
+      if (!mounted) return;
+
+      if (!accepted) {
+        app.signaling.sendExtendedDisplayInviteReply(
+          inviteId: invite.inviteId,
+          hostDeviceId: invite.hostDeviceId,
+          accepted: false,
+          reason: 'USER_DECLINED',
+        );
+        return;
+      }
+
+      app.signaling.sendExtendedDisplayInviteReply(
+        inviteId: invite.inviteId,
+        hostDeviceId: invite.hostDeviceId,
+        accepted: true,
+        displaySpec: {
+          'width': spec.width,
+          'height': spec.height,
+          'refreshRate': spec.refreshRate,
+          'inviteId': invite.inviteId,
+        },
+      );
+
+      await _openSession(
+        SessionConnectRequest(
+          targetDeviceId: invite.hostDeviceId,
+          targetDeviceName: invite.hostDeviceName,
+          sameAccount: true,
+          extendedDisplay: true,
+          extendedDisplayWidth: spec.width,
+          extendedDisplayHeight: spec.height,
+          extendedDisplayRefreshRate: spec.refreshRate,
+          extendedDisplayInviteId: invite.inviteId,
+        ),
+      );
+    } finally {
+      _showingExtDisplayInvite = false;
     }
   }
 

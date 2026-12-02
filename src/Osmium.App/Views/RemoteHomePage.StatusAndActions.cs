@@ -42,6 +42,7 @@ public sealed partial class RemoteHomePage : Page
         UpdateHostStatusPill();
         UpdateDockActionLabels();
         UpdateSystemServiceBar();
+        UpdateExtendedDisplaysCard();
     }
 
     private void UpdateSystemServiceBar()

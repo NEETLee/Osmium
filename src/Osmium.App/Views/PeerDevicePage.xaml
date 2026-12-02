@@ -47,6 +47,7 @@
                         <MenuFlyout x:Name="PeerHeaderFlyout">
                             <MenuFlyoutItem x:Name="MenuConnectItem" Click="ConnectInteractive_Click" />
                             <MenuFlyoutItem x:Name="MenuViewOnlyItem" Click="ConnectViewOnly_Click" />
+                            <MenuFlyoutItem x:Name="MenuExtendedDisplayItem" Click="ToggleExtendedDisplay_Click" Visibility="Collapsed" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem x:Name="MenuRenameItem" Click="RenamePeerDevice_Click" />
                             <MenuFlyoutItem x:Name="MenuCopyIdItem" Click="CopyDeviceId_Click" />
@@ -157,9 +158,11 @@
                             BorderThickness="0,1,0,0">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition x:Name="ColDockConnect" Width="*" />
                                 <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition x:Name="ColDockViewOnly" Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition x:Name="ColDockExtDisplay" Width="0" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition x:Name="ColDockWake" Width="0" />
                                 <ColumnDefinition Width="Auto" />
@@ -184,7 +187,7 @@
                                 </StackPanel>
                             </Button>
 
-                            <Border Grid.Column="1" Style="{StaticResource OsmiumVerticalDividerStyle}" />
+                            <Border x:Name="DockConnectDivider" Grid.Column="1" Style="{StaticResource OsmiumVerticalDividerStyle}" />
 
                             <Button x:Name="DockViewOnlyBtn"
                                     Grid.Column="2"
@@ -196,12 +199,27 @@
                                 </StackPanel>
                             </Button>
 
-                            <Border x:Name="DockWakeDivider" Grid.Column="3"
+                            <Border x:Name="DockExtDisplayDivider" Grid.Column="3"
+                                    Style="{StaticResource OsmiumVerticalDividerStyle}"
+                                    Visibility="Collapsed" />
+
+                            <Button x:Name="DockExtendedDisplayBtn"
+                                    Grid.Column="4"
+                                    Style="{StaticResource OsmiumHeroDockButtonStyle}"
+                                    Visibility="Collapsed"
+                                    Click="ToggleExtendedDisplay_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Style="{StaticResource OsmiumDockActionIconStyle}" Glyph="&#xEABB;" />
+                                    <TextBlock x:Name="DockExtendedDisplayLabel" FontSize="13" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Border x:Name="DockWakeDivider" Grid.Column="5"
                                     Style="{StaticResource OsmiumVerticalDividerStyle}"
                                     Visibility="Collapsed" />
 
                             <Button x:Name="DockWakeBtn"
-                                    Grid.Column="4"
+                                    Grid.Column="6"
                                     Style="{StaticResource OsmiumHeroDockButtonStyle}"
                                     Visibility="Collapsed"
                                     Click="PowerWake_Click">
@@ -211,12 +229,12 @@
                                 </StackPanel>
                             </Button>
 
-                            <Border x:Name="DockRestartDivider" Grid.Column="5"
+                            <Border x:Name="DockRestartDivider" Grid.Column="7"
                                     Style="{StaticResource OsmiumVerticalDividerStyle}"
                                     Visibility="Collapsed" />
 
                             <Button x:Name="DockRestartBtn"
-                                    Grid.Column="6"
+                                    Grid.Column="8"
                                     Style="{StaticResource OsmiumHeroDockButtonStyle}"
                                     Visibility="Collapsed"
                                     Click="PowerRestart_Click">
@@ -226,12 +244,12 @@
                                 </StackPanel>
                             </Button>
 
-                            <Border x:Name="DockShutdownDivider" Grid.Column="7"
+                            <Border x:Name="DockShutdownDivider" Grid.Column="9"
                                     Style="{StaticResource OsmiumVerticalDividerStyle}"
                                     Visibility="Collapsed" />
 
                             <Button x:Name="DockShutdownBtn"
-                                    Grid.Column="8"
+                                    Grid.Column="10"
                                     Style="{StaticResource OsmiumHeroDockButtonStyle}"
                                     Visibility="Collapsed"
                                     Click="PowerShutdown_Click">
@@ -246,10 +264,10 @@
                                 </StackPanel>
                             </Button>
 
-                            <Border Grid.Column="9" Style="{StaticResource OsmiumVerticalDividerStyle}" />
+                            <Border Grid.Column="11" Style="{StaticResource OsmiumVerticalDividerStyle}" />
 
                             <Button x:Name="DockDisconnectBtn"
-                                    Grid.Column="10"
+                                    Grid.Column="12"
                                     Style="{StaticResource OsmiumHeroDockButtonStyle}"
                                     Click="DisconnectPeerSession_Click">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -258,11 +276,11 @@
                                 </StackPanel>
                             </Button>
 
-                            <Border x:Name="DockBlacklistDivider" Grid.Column="11"
+                            <Border x:Name="DockBlacklistDivider" Grid.Column="13"
                                     Style="{StaticResource OsmiumVerticalDividerStyle}" />
 
                             <Button x:Name="DockBlacklistBtn"
-                                    Grid.Column="12"
+                                    Grid.Column="14"
                                     Style="{StaticResource OsmiumHeroDockButtonStyle}"
                                     Click="BlacklistController_Click">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -271,9 +289,9 @@
                                 </StackPanel>
                             </Button>
 
-                            <Border Grid.Column="13" Style="{StaticResource OsmiumVerticalDividerStyle}" />
+                            <Border Grid.Column="15" Style="{StaticResource OsmiumVerticalDividerStyle}" />
 
-                            <Button Grid.Column="14" Style="{StaticResource OsmiumHeroDockButtonStyle}">
+                            <Button Grid.Column="16" Style="{StaticResource OsmiumHeroDockButtonStyle}">
                                 <FontIcon Style="{StaticResource OsmiumDockActionIconStyle}" Glyph="&#xF134;" />
                                 <Button.Flyout>
                                     <MenuFlyout x:Name="DockMoreFlyout" Placement="BottomEdgeAlignedRight">

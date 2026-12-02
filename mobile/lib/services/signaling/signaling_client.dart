@@ -192,6 +192,20 @@ class QuickLaunchStartResponseEvent {
   final int pid;
 }
 
+class ExtendedDisplayInviteEvent {
+  const ExtendedDisplayInviteEvent({
+    required this.inviteId,
+    required this.hostDeviceId,
+    required this.hostDeviceName,
+    this.hostUserName = '',
+  });
+
+  final String inviteId;
+  final String hostDeviceId;
+  final String hostDeviceName;
+  final String hostUserName;
+}
+
 class SignalingClient {
   /// session_end reason when the server tore the session down only because the
   /// peer's signaling socket dropped; a direct media path may still be alive.
@@ -260,6 +274,8 @@ class SignalingClient {
   final _quickLaunchSyncCtrl = StreamController<void>.broadcast();
   final _quickLaunchStartResCtrl =
       StreamController<QuickLaunchStartResponseEvent>.broadcast();
+  final _extendedDisplayInviteCtrl =
+      StreamController<ExtendedDisplayInviteEvent>.broadcast();
   final _deviceIdReassignedCtrl = StreamController<(String, String?)>.broadcast();
   final _accountAuthCtrl = StreamController<bool>.broadcast();
   final _activityCtrl = StreamController<DateTime>.broadcast();
@@ -283,6 +299,8 @@ class SignalingClient {
   Stream<void> get quickLaunchSyncStream => _quickLaunchSyncCtrl.stream;
   Stream<QuickLaunchStartResponseEvent> get quickLaunchStartResponseStream =>
       _quickLaunchStartResCtrl.stream;
+  Stream<ExtendedDisplayInviteEvent> get extendedDisplayInviteStream =>
+      _extendedDisplayInviteCtrl.stream;
   Stream<(String, String?)> get deviceIdReassignedStream =>
       _deviceIdReassignedCtrl.stream;
 
@@ -1046,6 +1064,23 @@ class SignalingClient {
           ),
         );
         break;
+
+      case 'extended_display_invite':
+        final inviteId = (root['inviteId'] ?? '').toString().trim();
+        final hostId = DeviceIdentity.normalizeDeviceId(
+          (root['hostDeviceId'] ?? '').toString(),
+        );
+        if (inviteId.isNotEmpty && hostId.isNotEmpty) {
+          _extendedDisplayInviteCtrl.add(
+            ExtendedDisplayInviteEvent(
+              inviteId: inviteId,
+              hostDeviceId: hostId,
+              hostDeviceName: (root['hostDeviceName'] ?? hostId).toString(),
+              hostUserName: (root['hostUserName'] ?? '').toString(),
+            ),
+          );
+        }
+        break;
     }
   }
 
@@ -1057,8 +1092,10 @@ class SignalingClient {
     required String ltoken,
     required bool sameAccountConnect,
     required bool viewOnly,
+    bool extendedDisplay = false,
+    Map<String, dynamic>? extendedDisplaySpec,
   }) {
-    return sendJson({
+    final payload = <String, dynamic>{
       'type': 'connect_request',
       'sessionId': sessionId,
       'targetDeviceId': DeviceIdentity.normalizeDeviceId(targetDeviceId),
@@ -1069,7 +1106,32 @@ class SignalingClient {
       'sameAccountConnect': sameAccountConnect,
       'viewOnly': viewOnly,
       'candidates': const <dynamic>[],
-    });
+    };
+    if (extendedDisplay) {
+      payload['extendedDisplay'] = true;
+      if (extendedDisplaySpec != null) {
+        payload['extendedDisplaySpec'] = extendedDisplaySpec;
+      }
+    }
+    return sendJson(payload);
+  }
+
+  bool sendExtendedDisplayInviteReply({
+    required String inviteId,
+    required String hostDeviceId,
+    required bool accepted,
+    String reason = '',
+    Map<String, dynamic>? displaySpec,
+  }) {
+    final payload = <String, dynamic>{
+      'type': 'extended_display_invite_reply',
+      'inviteId': inviteId,
+      'hostDeviceId': DeviceIdentity.normalizeDeviceId(hostDeviceId),
+      'accepted': accepted,
+      if (reason.isNotEmpty) 'reason': reason,
+      'displaySpec': ?displaySpec,
+    };
+    return sendJson(payload);
   }
 
   bool sendConnectAuth({
@@ -1365,6 +1427,7 @@ class SignalingClient {
     _unreachableCtrl.close();
     _quickLaunchSyncCtrl.close();
     _quickLaunchStartResCtrl.close();
+    _extendedDisplayInviteCtrl.close();
     _deviceIdReassignedCtrl.close();
     _accountAuthCtrl.close();
     _activityCtrl.close();

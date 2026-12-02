@@ -259,8 +259,131 @@ public sealed partial class PeerDevicePage : Page
 
     private async void DisconnectPeerSession_Click(object sender, RoutedEventArgs e)
     {
+        if (App.Engine.Coordinator.IsDeviceExtendedDisplayActive(_targetDeviceId))
+        {
+            App.Engine.Coordinator.DisconnectExtendedDisplayByDevice(_targetDeviceId);
+            RefreshPeerDeviceState();
+            return;
+        }
+
         await App.Engine.Coordinator.ForceDisconnectAccountDeviceAsync(_targetDeviceId);
         await App.Engine.AccountService.RefreshDevicesAsync();
+    }
+
+    private void ToggleExtendedDisplay_Click(object sender, RoutedEventArgs e)
+        => _ = ToggleExtendedDisplayAsync();
+
+    private async Task ToggleExtendedDisplayAsync()
+    {
+        if (_isConnecting || XamlRoot == null) return;
+
+        if (App.Engine.Coordinator.IsDeviceExtendedDisplayActive(_targetDeviceId))
+        {
+            App.Engine.Coordinator.DisconnectExtendedDisplayByDevice(_targetDeviceId);
+            RefreshPeerDeviceState();
+            return;
+        }
+
+        var dev = App.Engine.AccountService.FindPeerDevice(_targetDeviceId);
+        if (dev == null || !dev.IsOnline || dev.IsComputerDevice) return;
+
+        _isConnecting = true;
+        RefreshPeerDeviceState();
+
+        using var cts = new CancellationTokenSource();
+        try
+        {
+            var inviteTask = App.Engine.Coordinator.InviteDeviceAsExtendedDisplayAsync(_targetDeviceId, cts.Token);
+
+            var progressRing = new ProgressRing
+            {
+                IsActive = true,
+                Width = 22,
+                Height = 22,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var statusText = new TextBlock
+            {
+                Text = LocalizationService.Format("ExtDisplay_InvitingMsgFmt", dev.DeviceName),
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var statusRow = new Grid { ColumnSpacing = 12, MinWidth = 300, MaxWidth = 420 };
+            statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(progressRing, 0);
+            Grid.SetColumn(statusText, 1);
+            statusRow.Children.Add(progressRing);
+            statusRow.Children.Add(statusText);
+
+            var dlg = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                Title = LocalizationService.GetString("ExtDisplay_InvitingTitle"),
+                Content = statusRow,
+                CloseButtonText = LocalizationService.GetString("Assist_CancelBtn"),
+                DefaultButton = ContentDialogButton.Close
+            };
+
+            bool userCancelled = false;
+            bool closedProgrammatically = false;
+            dlg.Closing += (_, _) =>
+            {
+                if (!closedProgrammatically)
+                {
+                    userCancelled = true;
+                    cts.Cancel();
+                }
+            };
+
+            var dialogTask = dlg.ShowAsync().AsTask();
+            var finished = await Task.WhenAny(inviteTask, dialogTask);
+            if (finished == inviteTask)
+            {
+                var (ok, code, fallbackMsg) = await inviteTask;
+                closedProgrammatically = true;
+                dlg.Hide();
+                await dialogTask;
+                if (!ok && !userCancelled)
+                {
+                    await ShowErrorDialogAsync(FormatExtendedDisplayError(code, fallbackMsg));
+                }
+            }
+            else
+            {
+                await dialogTask;
+                var (ok, code, fallbackMsg) = await inviteTask;
+                if (!ok && !userCancelled)
+                {
+                    await ShowErrorDialogAsync(FormatExtendedDisplayError(code, fallbackMsg));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorDialogAsync(ex.Message);
+        }
+        finally
+        {
+            _isConnecting = false;
+            RefreshPeerDeviceState();
+        }
+    }
+
+    internal static string FormatExtendedDisplayError(string code, string fallback)
+    {
+        return code switch
+        {
+            "DECLINED" or "USER_DECLINED" => LocalizationService.GetString("ExtDisplay_ErrDeclined"),
+            "TIMEOUT" => LocalizationService.GetString("ExtDisplay_ErrTimeout"),
+            "DEVICE_OFFLINE" => LocalizationService.GetString("ExtDisplay_ErrOffline"),
+            "DRIVER_UNAVAILABLE" or "VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE" => LocalizationService.GetString("ExtDisplay_ErrDriver"),
+            "LIMIT_REACHED" or "HOST_BUSY" => LocalizationService.GetString("ExtDisplay_ErrLimit"),
+            "ACCOUNT_AUTH_REQUIRED" or "SAME_ACCOUNT_REQUIRED" or "FORBIDDEN" => LocalizationService.GetString("ExtDisplay_ErrAccount"),
+            _ => string.IsNullOrWhiteSpace(fallback) ? code : fallback
+        };
     }
 
     private async void BlacklistController_Click(object sender, RoutedEventArgs e)

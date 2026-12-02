@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <ItemGroup Label="ProjectConfigurations">
+        <ProjectConfiguration Include="Debug|x64">
+            <Configuration>Debug</Configuration>
+            <Platform>x64</Platform>
+        </ProjectConfiguration>
+        <ProjectConfiguration Include="Release|x64">
+            <Configuration>Release</Configuration>
+            <Platform>x64</Platform>
+        </ProjectConfiguration>
+    </ItemGroup>
+
+    <PropertyGroup Label="Globals">
+        <VCProjectVersion>17.0</VCProjectVersion>
+        <Keyword>Win32Proj</Keyword>
+        <ProjectGuid>{7E2B6B14-6D2C-4C19-9A84-3F9E4A12D0C8}</ProjectGuid>
+        <RootNamespace>OsmiumVdd</RootNamespace>
+        <ProjectName>OsmiumVdd</ProjectName>
+        <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+        <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+    </PropertyGroup>
+
+    <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props"/>
+
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+        <ConfigurationType>DynamicLibrary</ConfigurationType>
+        <UseDebugLibraries>true</UseDebugLibraries>
+        <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+        <CharacterSet>Unicode</CharacterSet>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+        <ConfigurationType>DynamicLibrary</ConfigurationType>
+        <UseDebugLibraries>false</UseDebugLibraries>
+        <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+        <WholeProgramOptimization>true</WholeProgramOptimization>
+        <CharacterSet>Unicode</CharacterSet>
+    </PropertyGroup>
+
+    <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props"/>
+
+    <PropertyGroup>
+        <OutDir>$(ProjectDir)bin\$(Platform)\$(Configuration)\</OutDir>
+        <IntDir>$(ProjectDir)obj\$(Platform)\$(Configuration)\</IntDir>
+        <TargetName>OsmiumVdd</TargetName>
+        <TargetExt>.dll</TargetExt>
+    </PropertyGroup>
+
+    <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+        <ClCompile>
+            <WarningLevel>Level3</WarningLevel>
+            <SDLCheck>true</SDLCheck>
+            <ConformanceMode>false</ConformanceMode>
+            <LanguageStandard>stdcpp20</LanguageStandard>
+            <AdditionalIncludeDirectories>$(WindowsSdkDir)Include\$(WindowsTargetPlatformVersion)\um\iddcx\1.4;$(WindowsSdkDir)Include\wdf\umdf\2.27;$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+            <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+            <PreprocessorDefinitions>_DEBUG;_WIN64;_AMD64_;AMD64;UMDF_VERSION_MAJOR=2;UMDF_VERSION_MINOR=27;UMDF_USING_NTSTATUS;IDDCX_VERSION_MAJOR=1;IDDCX_VERSION_MINOR=4;WIN32_LEAN_AND_MEAN;NOMINMAX;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+            <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+        </ClCompile>
+        <Link>
+            <SubSystem>Windows</SubSystem>
+            <GenerateDebugInformation>true</GenerateDebugInformation>
+            <AdditionalLibraryDirectories>$(WindowsSdkDir)Lib\wdf\umdf\x64\2.27;$(WindowsSdkDir)Lib\$(WindowsTargetPlatformVersion)\um\x64\iddcx\1.4;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+            <AdditionalDependencies>WdfDriverStubUm.lib;iddcxstub.lib;ntdll.lib;d3d11.lib;dxgi.lib;avrt.lib;kernel32.lib;user32.lib;advapi32.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+        </Link>
+    </ItemDefinitionGroup>
+
+    <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+        <ClCompile>
+            <WarningLevel>Level3</WarningLevel>
+            <FunctionLevelLinking>true</FunctionLevelLinking>
+            <IntrinsicFunctions>true</IntrinsicFunctions>
+            <SDLCheck>true</SDLCheck>
+            <ConformanceMode>false</ConformanceMode>
+            <LanguageStandard>stdcpp20</LanguageStandard>
+            <AdditionalIncludeDirectories>$(WindowsSdkDir)Include\$(WindowsTargetPlatformVersion)\um\iddcx\1.4;$(WindowsSdkDir)Include\wdf\umdf\2.27;$(ProjectDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+            <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+            <PreprocessorDefinitions>NDEBUG;_WIN64;_AMD64_;AMD64;UMDF_VERSION_MAJOR=2;UMDF_VERSION_MINOR=27;UMDF_USING_NTSTATUS;IDDCX_VERSION_MAJOR=1;IDDCX_VERSION_MINOR=4;WIN32_LEAN_AND_MEAN;NOMINMAX;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+            <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+        </ClCompile>
+        <Link>
+            <SubSystem>Windows</SubSystem>
+            <EnableCOMDATFolding>true</EnableCOMDATFolding>
+            <OptimizeReferences>true</OptimizeReferences>
+            <GenerateDebugInformation>false</GenerateDebugInformation>
+            <AdditionalLibraryDirectories>$(WindowsSdkDir)Lib\wdf\umdf\x64\2.27;$(WindowsSdkDir)Lib\$(WindowsTargetPlatformVersion)\um\x64\iddcx\1.4;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+            <AdditionalDependencies>WdfDriverStubUm.lib;iddcxstub.lib;ntdll.lib;d3d11.lib;dxgi.lib;avrt.lib;kernel32.lib;user32.lib;advapi32.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+        </Link>
+    </ItemDefinitionGroup>
+
+    <ItemGroup>
+        <ClInclude Include="OsmiumVddShared.h"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <ClCompile Include="Driver.cpp"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="OsmiumVdd.inf"/>
+    </ItemGroup>
+
+    <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets"/>
+    <ImportGroup Label="ExtensionTargets"/>
+
+    <Target Name="StageOsmiumVddDriver"
+            AfterTargets="Build"
+            Condition="'$(Configuration)'=='Release' and '$(Platform)'=='x64'"
+            Inputs="$(TargetPath);$(ProjectDir)OsmiumVdd.inf"
+            Outputs="$(ProjectDir)..\drivers\osmium_vdd\osmiumvdd.cat">
+        <PropertyGroup>
+            <VddPkgDir>$(ProjectDir)..\drivers\osmium_vdd</VddPkgDir>
+            <WdkSignTool>$(WindowsSdkDir)bin\$(WindowsTargetPlatformVersion)\x64\signtool.exe</WdkSignTool>
+            <WdkInf2Cat>$(WindowsSdkDir)bin\$(WindowsTargetPlatformVersion)\x86\Inf2Cat.exe</WdkInf2Cat>
+        </PropertyGroup>
+        <MakeDir Directories="$(VddPkgDir)"/>
+        <Copy SourceFiles="$(TargetPath);$(ProjectDir)OsmiumVdd.inf" DestinationFolder="$(VddPkgDir)"/>
+        <Exec Condition="Exists('$(WdkSignTool)') and Exists('$(WdkInf2Cat)')"
+              Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -Command &quot;$c = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq 'CN=Osmium Virtual Display Driver' } | Select-Object -First 1; if (-not $c) { $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Osmium Virtual Display Driver' -CertStoreLocation 'Cert:\CurrentUser\My' -HashAlgorithm SHA256 -KeyLength 2048 -NotAfter (Get-Date).AddYears(15) }; &amp; '$(WdkSignTool)' sign /s My /sha1 $c.Thumbprint /fd SHA256 '$(VddPkgDir)\OsmiumVdd.dll'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; &amp; '$(WdkInf2Cat)' /driver:'$(VddPkgDir)' /os:10_X64; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; &amp; '$(WdkSignTool)' sign /s My /sha1 $c.Thumbprint /fd SHA256 '$(VddPkgDir)\osmiumvdd.cat'; exit $LASTEXITCODE&quot;"/>
+    </Target>
+</Project>

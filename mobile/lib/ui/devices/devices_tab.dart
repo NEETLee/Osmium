@@ -138,6 +138,23 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
     );
   }
 
+  void _connectExtendedDisplay(AccountDeviceDto device) {
+    if (!device.isOnline || !device.isComputerDevice) return;
+    final spec = RemoteSessionController.resolveNativeExtendedDisplaySpec();
+    widget.onConnect(
+      SessionConnectRequest(
+        targetDeviceId: device.deviceId,
+        targetDeviceName: device.displayName,
+        sameAccount: true,
+        extendedDisplay: true,
+        extendedDisplayWidth: spec.width,
+        extendedDisplayHeight: spec.height,
+        extendedDisplayRefreshRate: spec.refreshRate,
+      ),
+      sourceKey: _cardKey(device.deviceId),
+    );
+  }
+
   void _showDeviceActions(AccountDeviceDto device) {
     OsmiumHaptics.lock();
     setState(() {
@@ -681,6 +698,17 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                   _connectDevice(device, viewOnly: true);
                 },
               ),
+              if (device.isComputerDevice &&
+                  device.osVersion.toLowerCase().contains('windows'))
+                MiuixArrowPreference(
+                  title: '作为扩展显示器',
+                  startAction: const OsmiumPrefIcon(Icons.connected_tv_rounded),
+                  onClick: () {
+                    OsmiumHaptics.selection();
+                    _dismissSheet();
+                    _connectExtendedDisplay(device);
+                  },
+                ),
             ],
             if (device.isComputerDevice && !device.isOnline)
               MiuixArrowPreference(

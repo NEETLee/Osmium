@@ -68,6 +68,28 @@ public unsafe struct OsmiumDisplayInfo
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 8)]
+public unsafe struct OsmiumVirtualDisplayInfo
+{
+    public uint SlotId;
+    public int DisplayIndex;
+    public int Width;
+    public int Height;
+    public int RefreshRate;
+    public int Left;
+    public int Top;
+    private fixed byte _deviceName[128];
+
+    public string DeviceName
+    {
+        get
+        {
+            fixed (byte* p = _deviceName)
+                return Utf8FixedHelper.Decode(p, 128);
+        }
+    }
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 8)]
 public unsafe struct OsmiumAudioDeviceInfo
 {
     public int Index;
@@ -266,6 +288,8 @@ public struct OsmiumHostConfig
     public int AllowRemoteDriverMgmt;
     public int RequireLocalDriverConfirm;
     [MarshalAs(UnmanagedType.LPUTF8Str)] public string? PreferredEncoderGpuId;
+    [MarshalAs(UnmanagedType.LPUTF8Str)] public string? TargetDisplayDeviceName;
+    public int IsExtendedDisplay;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -395,6 +419,33 @@ public static class NativeMethods
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern int Osmium_UninstallVirtualDrivers();
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_GetVirtualDisplayDriverStatus(
+        out int outInstalled,
+        out int outReady,
+        out int outActiveCount);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_InstallVirtualDisplayDriver();
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_UninstallVirtualDisplayDriver();
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_PlugVirtualDisplay(
+        int width,
+        int height,
+        int refreshHz,
+        int physicalWidthMm,
+        int physicalHeightMm,
+        out OsmiumVirtualDisplayInfo outInfo);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_UnplugVirtualDisplay(uint slotId);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Osmium_UnplugAllVirtualDisplays();
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern int Osmium_RunSystemService();

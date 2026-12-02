@@ -27,5 +27,7 @@ namespace osmium
         static bool UninstallRootDriver(const wchar_t* hardwareId, const wchar_t* infOriginalNameHint);
 
         static bool RunElevatedSelfDriverOp(bool install, int waitMs = 60000);
+
+        static bool RunElevatedSelfArgs(const wchar_t* args, int waitMs = 60000);
     };
 }

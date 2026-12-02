@@ -40,6 +40,18 @@ typedef struct OsmiumDisplayInfo
     char deviceName[128];
 } OsmiumDisplayInfo;
 
+typedef struct OsmiumVirtualDisplayInfo
+{
+    uint32_t slotId;
+    int32_t displayIndex;
+    int32_t width;
+    int32_t height;
+    int32_t refreshRate;
+    int32_t left;
+    int32_t top;
+    char deviceName[128];
+} OsmiumVirtualDisplayInfo;
+
 typedef struct OsmiumAudioDeviceInfo
 {
     int32_t index;
@@ -150,6 +162,8 @@ typedef struct OsmiumHostConfig
     int32_t allowRemoteDriverMgmt;
     int32_t requireLocalDriverConfirm;
     const char* preferredEncoderGpuId;
+    const char* targetDisplayDeviceName;
+    int32_t isExtendedDisplay;
 } OsmiumHostConfig;
 
 typedef struct OsmiumClientConfig
@@ -228,6 +242,18 @@ OSMIUM_API int32_t Osmium_EnumGpus(OsmiumGpuInfo* outGpus, int32_t maxCount);
 OSMIUM_API int32_t Osmium_GetDriverStatus(int32_t* outHasUsbIp, int32_t* outIsElevated, int32_t* outIsSystem);
 OSMIUM_API int32_t Osmium_InstallVirtualDrivers(void);
 OSMIUM_API int32_t Osmium_UninstallVirtualDrivers(void);
+OSMIUM_API int32_t Osmium_GetVirtualDisplayDriverStatus(int32_t* outInstalled, int32_t* outReady, int32_t* outActiveCount);
+OSMIUM_API int32_t Osmium_InstallVirtualDisplayDriver(void);
+OSMIUM_API int32_t Osmium_UninstallVirtualDisplayDriver(void);
+OSMIUM_API int32_t Osmium_PlugVirtualDisplay(
+    int32_t width,
+    int32_t height,
+    int32_t refreshHz,
+    int32_t physicalWidthMm,
+    int32_t physicalHeightMm,
+    OsmiumVirtualDisplayInfo* outInfo);
+OSMIUM_API int32_t Osmium_UnplugVirtualDisplay(uint32_t slotId);
+OSMIUM_API void Osmium_UnplugAllVirtualDisplays(void);
 OSMIUM_API int32_t Osmium_RunSystemService(void);
 OSMIUM_API int32_t Osmium_RunOneShotSasService(void);
 OSMIUM_API int32_t Osmium_RunInputAgent(void);

@@ -96,6 +96,9 @@ public sealed partial class RemoteHomePage : Page
 
         engine.Coordinator.RemoteSessionStateChanged += () =>
             DispatcherQueue.TryEnqueue(UpdateHostStatusPill);
+
+        engine.Coordinator.ExtendedDisplaysChanged += () =>
+            DispatcherQueue.TryEnqueue(UpdateExtendedDisplaysCard);
     }
 
     private void OnAccountStateChanged()
@@ -103,6 +106,7 @@ public sealed partial class RemoteHomePage : Page
         {
             UpdateDeviceHeader();
             UpdateHostControllingHeadline();
+            UpdateExtendedDisplaysCard();
         });
 
     private void OnAccountDevicesChanged(IReadOnlyList<AccountDeviceDto> _)
@@ -139,6 +143,7 @@ public sealed partial class RemoteHomePage : Page
         UpdateHostStatusPill();
         UpdateDockActionLabels();
         UpdateSystemServiceBar();
+        UpdateExtendedDisplaysCard();
     }
 
     private void RemoteHomePage_Unloaded(object sender, RoutedEventArgs e)

@@ -34,7 +34,7 @@ namespace osmium
 
         static std::vector<OsmiumDisplayInfo> EnumerateDisplays();
 
-        bool Initialize(int displayIndex, bool captureCursor);
+        bool Initialize(int displayIndex, bool captureCursor, const std::wstring& targetDeviceName = L"");
         void Shutdown();
 
         void SetCaptureCursor(bool captureCursor) { m_CaptureCursor.store(captureCursor, std::memory_order_relaxed); }
@@ -88,6 +88,7 @@ namespace osmium
                                          bool& outIsHdr, float& outSdrScale) const;
 
         int m_DisplayIndex = 0;
+        std::wstring m_TargetDeviceName;
         std::atomic<bool> m_CaptureCursor{true};
         int m_Width = 1920;
         int m_Height = 1080;

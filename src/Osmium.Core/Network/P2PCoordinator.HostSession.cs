@@ -18,6 +18,12 @@ public sealed partial class P2PCoordinator : IDisposable
 
     private async Task HandleIncomingConnectAsync(IncomingConnectEventArgs args)
     {
+        if (args.ExtendedDisplay)
+        {
+            await HandleIncomingExtendedDisplayConnectAsync(args);
+            return;
+        }
+
         try
         {
             if (!EffectiveAllowRemoteControl)
@@ -1344,6 +1350,11 @@ public sealed partial class P2PCoordinator : IDisposable
 
     private void OnSignalingSessionEnded(string sessionId, string fromDeviceId, string reason)
     {
+        if (HandleExtendedDisplaySignalingSessionEnded(sessionId, reason))
+        {
+            return;
+        }
+
         bool peerSignalingOffline = string.Equals(reason, SignalingClient.PeerOfflineReason, StringComparison.Ordinal);
 
         bool matchesHost;
@@ -1691,6 +1702,7 @@ public sealed partial class P2PCoordinator : IDisposable
         _signaling.SessionEstablishedReceived -= OnSignalingSessionEstablished;
         _signaling.ConnectCooldownUpdated -= OnSignalingConnectCooldownUpdated;
         ClearActiveChatContext(null);
+        DisconnectAllExtendedDisplays(notifyPeers: true);
         StopHostSession();
     }
 }

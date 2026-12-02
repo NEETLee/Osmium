@@ -109,6 +109,18 @@ public sealed class IncomingConnectEventArgs : EventArgs
         init;
     }
 
+    public bool ExtendedDisplay
+    {
+        get;
+        init;
+    }
+
+    public ExtendedDisplaySpec? ExtendedDisplaySpec
+    {
+        get;
+        init;
+    }
+
     public required string CandidatesJson
     {
         get;
@@ -132,6 +144,27 @@ public sealed class IncomingConnectEventArgs : EventArgs
         get;
         init;
     }
+}
+
+public sealed class ExtendedDisplaySpec
+{
+    public int Width { get; init; } = 1920;
+    public int Height { get; init; } = 1080;
+    public int RefreshRate { get; init; } = 60;
+    public int PhysicalWidthMm { get; init; }
+    public int PhysicalHeightMm { get; init; }
+    public string InviteId { get; init; } = string.Empty;
+}
+
+public sealed class ExtendedDisplayInviteReplyEventArgs : EventArgs
+{
+    public required string InviteId { get; init; }
+    public required string TargetDeviceId { get; init; }
+    public string TargetDeviceName { get; init; } = string.Empty;
+    public bool Accepted { get; init; }
+    public string Code { get; init; } = string.Empty;
+    public string Reason { get; init; } = string.Empty;
+    public ExtendedDisplaySpec? DisplaySpec { get; init; }
 }
 
 public sealed class ConnectChallengeEventArgs : EventArgs
@@ -923,6 +956,7 @@ public sealed partial class SignalingClient : IDisposable
     public event Action<ConnectAuthVerifiedEventArgs>? ConnectAuthVerified;
     public event Action<BridgeReadyEventArgs>? BridgeReady;
     public event Action<ChatSignalEventArgs>? ChatSignalReceived;
+    public event Action<ExtendedDisplayInviteReplyEventArgs>? ExtendedDisplayInviteReplyReceived;
     public event Action<IReadOnlyList<ServerAnnouncement>>? AnnouncementsPushed;
     public event Action<RelayFallbackEventArgs>? RelayFallbackReceived;
     public event Action<string>? RelayBitrateChanged;
@@ -1526,6 +1560,21 @@ public sealed partial class SignalingClient : IDisposable
             type = "chat_signal",
             sessionId,
             action
+        }, ct);
+    }
+
+    public Task<bool> SendExtendedDisplayInviteAsync(
+        string inviteId,
+        string targetDeviceId,
+        string hostDeviceName,
+        CancellationToken ct = default)
+    {
+        return SendJsonAsync(new
+        {
+            type = "extended_display_invite",
+            inviteId,
+            targetDeviceId = DeviceIdentity.NormalizeDeviceId(targetDeviceId),
+            hostDeviceName
         }, ct);
     }
 

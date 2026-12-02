@@ -141,6 +141,7 @@
         <ClInclude Include="src\OsmiumCommon.h"/>
         <ClInclude Include="src\OsmiumTransport.h"/>
         <ClInclude Include="src\UsbIpVirtualDevices.h"/>
+        <ClInclude Include="src\VirtualDisplayManager.h"/>
     </ItemGroup>
 
     <ItemGroup>
@@ -161,6 +162,7 @@
         <ClCompile Include="src\OsmiumEngine.cpp"/>
         <ClCompile Include="src\OsmiumTransport.cpp"/>
         <ClCompile Include="src\UsbIpVirtualDevices.cpp"/>
+        <ClCompile Include="src\VirtualDisplayManager.cpp"/>
     </ItemGroup>
 
     <ItemGroup>
