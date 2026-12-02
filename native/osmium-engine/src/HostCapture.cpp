@@ -430,6 +430,10 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
     {
         ReleaseD3DResources();
         ReleaseCursorScratch();
+        m_OnSecureDesktop = false;
+        m_LastSecureCheckMs = 0;
+        m_LastSecureFrameMs = 0;
+        m_SecureFrame.clear();
         m_LastFramePixels.clear();
         m_LastFrameIsHdr10Pq = false;
         m_HasLastFrame = false;
@@ -1882,6 +1886,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         {
             return true;
         }
+        if (m_OnSecureDesktop) return false;
         if (preferPqHdr || m_OutputIsHdr)
         {
             RefreshOutputHdrState();
@@ -2196,7 +2201,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         return copyCachedFrame(true);
     }
 
-    bool HostCapture::CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor)
+    bool HostCapture::CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor, bool requireSecure)
     {
         outFrame.pixelRevision = 0;
         outFrame.width = m_Width;
@@ -2204,7 +2209,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         outFrame.stride = m_Width * 4;
         outFrame.isHdr10Pq = false;
         outFrame.isNv12 = false;
-        HostSystemAgent::SyncThreadDesktopToInput();
+        const bool synced = HostSystemAgent::SyncThreadDesktopToInput();
+        if (requireSecure && (!synced || !HostSystemAgent::IsInputDesktopSecure())) return false;
         HDC hScreen = GetDC(nullptr);
         if (!hScreen) return false;
 
@@ -2274,26 +2280,40 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
 
     bool HostCapture::CaptureSecureDesktop(CapturedFrame& outFrame, bool captureCursor)
     {
-        // A SYSTEM host (service-host mode) reaches the Winlogon desktop on its own.
-        static const bool s_RunningAsSystem = DriverSetupHelper::IsRunningAsSystem();
-        if (s_RunningAsSystem) return false;
-
         const uint64_t nowMs = NowMillis();
         if (nowMs - m_LastSecureCheckMs >= 250)
         {
             m_LastSecureCheckMs = nowMs;
             const bool secure = HostSystemAgent::IsInputDesktopSecure() || HostSystemAgent::IsSessionLocked();
             if (secure && !m_OnSecureDesktop) RefreshMonitorBoundsForGdi();
-            if (!secure) m_SecureFrame.clear();
+            if (!secure && m_OnSecureDesktop)
+            {
+                m_SecureFrame.clear();
+                // Duplication belongs to the desktop that was active before the switch.
+                if (HostSystemAgent::SyncThreadDesktopToInput()) InitDuplication();
+                else ReleaseD3DResources();
+                m_LastDuplRetryMs = nowMs;
+                m_GdiFallbackUntilMs = 0;
+            }
             m_OnSecureDesktop = secure;
         }
         if (!m_OnSecureDesktop) return false;
 
-        // The lock screen is nearly static; ~15 fps keeps the pipe traffic small.
+        // The secure desktop changes slowly; capture at ~15 fps to limit copies and pipe traffic.
         const bool fresh = m_SecureFrame.empty() || nowMs - m_LastSecureFrameMs >= 66;
         if (fresh)
         {
-            if (!m_SecureCapture.Capture(m_DesktopRect, captureCursor, m_SecureFrame))
+            static const bool s_RunningAsSystem = DriverSetupHelper::IsRunningAsSystem();
+            if (s_RunningAsSystem)
+            {
+                if (!CaptureViaGdi(outFrame, captureCursor, true) || !HostSystemAgent::IsInputDesktopSecure())
+                {
+                    m_SecureFrame.clear();
+                    return false;
+                }
+                m_SecureFrame.swap(outFrame.pixels);
+            }
+            else if (!m_SecureCapture.Capture(m_DesktopRect, captureCursor, m_SecureFrame))
             {
                 m_SecureFrame.clear();
                 return false;

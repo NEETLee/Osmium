@@ -56,7 +56,7 @@ namespace osmium
         int GetWidth() const { return m_Width; }
         int GetHeight() const { return m_Height; }
         RECT GetDesktopRect() const { return m_DesktopRect; }
-        bool IsOutputHdr() const { return m_OutputIsHdr; }
+        bool IsOutputHdr() const { return m_OutputIsHdr && !m_OnSecureDesktop; }
         float GetSdrWhiteScale() const { return m_SdrWhiteScale; }
 
     private:
@@ -75,7 +75,7 @@ namespace osmium
         bool DrawGpuCursorOntoInput(bool freshFrame, bool& outChanged);
         bool RefreshCachedNv12Cursor(bool keepOnGpu, bool captureCursor);
         bool RefreshMonitorBoundsForGdi();
-        bool CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor);
+        bool CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor, bool requireSecure = false);
         bool CaptureSecureDesktop(CapturedFrame& outFrame, bool captureCursor);
         void OverlayCursor(CapturedFrame& frame);
         bool EnsureHdrTonemapPipeline(UINT width, UINT height, DXGI_FORMAT srcFmt, DXGI_FORMAT dstFmt);
