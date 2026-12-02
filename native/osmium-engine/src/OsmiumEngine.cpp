@@ -5179,6 +5179,11 @@ OSMIUM_API void Osmium_ClientSendMouseMove(void* clientHandle, int32_t isAbsolut
         ctx->lastAbsMouseY.store(yOrDeltaY, std::memory_order_relaxed);
         ctx->hasLastAbsMouse.store(true, std::memory_order_release);
     }
+    else
+    {
+        ctx->hasLastAbsMouse.store(false, std::memory_order_release);
+        if (xOrDeltaX == 0 && yOrDeltaY == 0) return;
+    }
     proto::InputMouseMovePayload pkt{};
     pkt.isAbsolute = isAbsolute ? 1 : 0;
     pkt.xOrDeltaX = xOrDeltaX;

@@ -191,18 +191,6 @@ public sealed partial class RemoteSessionWindow : Window
                 return;
         }
 
-        var pts = e.GetIntermediatePoints(VideoInputSurface);
-        if (pts != null && pts.Count > 1)
-        {
-            for (int i = pts.Count - 1; i >= 0; i--)
-            {
-                var (nx, ny) = ComputeNormalizedVideoCoords(pts[i].Position);
-                SendAbsoluteMouseImmediate(nx, ny);
-            }
-
-            return;
-        }
-
         var pt = e.GetCurrentPoint(VideoInputSurface);
         var (cx, cy) = ComputeNormalizedVideoCoords(pt.Position);
         SendAbsoluteMouseImmediate(cx, cy);
@@ -931,7 +919,7 @@ public sealed partial class RemoteSessionWindow : Window
         lock (_mousePacerLock)
         {
             IntPtr handle = _clientHandle;
-            if (handle == IntPtr.Zero || _isClosed || _remoteSessionEnded) return;
+            if (handle == IntPtr.Zero || _isCursorCaptured || _isClosed || _remoteSessionEnded) return;
             if (!force && Math.Abs(nx - _lastSentNormX) < 1e-5f && Math.Abs(ny - _lastSentNormY) < 1e-5f)
                 return;
 

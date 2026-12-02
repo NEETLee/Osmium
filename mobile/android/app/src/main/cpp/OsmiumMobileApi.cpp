@@ -1252,6 +1252,11 @@ extern "C"
             ctx->lastAbsMouseY.store(yOrDy, std::memory_order_relaxed);
             ctx->hasLastAbsMouse.store(true, std::memory_order_relaxed);
         }
+        else
+        {
+            ctx->hasLastAbsMouse.store(false, std::memory_order_relaxed);
+            if (xOrDx == 0 && yOrDy == 0) return;
+        }
         osmium::proto::InputMouseMovePayload pkt{};
         pkt.isAbsolute = isAbsolute ? 1 : 0;
         pkt.xOrDeltaX = xOrDx;
@@ -1453,6 +1458,7 @@ extern "C"
     {
         if (!session) return;
         auto* ctx = static_cast<MobileSessionContext*>(session);
+        if (mouseMode == 1) ctx->hasLastAbsMouse.store(false, std::memory_order_relaxed);
         osmium::proto::ControlMouseModePayload pkt{};
         pkt.mouseMode = mouseMode;
         pkt.hideHostCursor = hideHostCursor;

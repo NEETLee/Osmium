@@ -94,7 +94,16 @@ public sealed partial class RemoteSessionWindow : Window
             }
 
             _hasPrevRawAbs = false;
-            _isCursorCaptured = true;
+            lock (_mousePacerLock)
+            {
+                _isCursorCaptured = true;
+                _hasPendingAbsMove = false;
+                if (_clientHandle != IntPtr.Zero)
+                {
+                    // A click before the first relative move must not replay an old absolute position.
+                    NativeMethods.Osmium_ClientSendMouseMove(_clientHandle, 0, 0, 0);
+                }
+            }
 
             SetBlankClassCursors(true);
             if (_blankCursor != IntPtr.Zero)
