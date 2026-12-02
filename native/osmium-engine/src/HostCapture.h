@@ -92,6 +92,7 @@ namespace osmium
         int m_Width = 1920;
         int m_Height = 1080;
         RECT m_DesktopRect{0, 0, 1920, 1080};
+        DXGI_MODE_ROTATION m_DuplicationRotation = DXGI_MODE_ROTATION_IDENTITY;
         std::wstring m_DeviceName;
         bool m_OutputIsHdr = false;
         DXGI_COLOR_SPACE_TYPE m_OutputColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;

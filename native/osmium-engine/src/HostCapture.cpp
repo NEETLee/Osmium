@@ -37,7 +37,7 @@ cbuffer CbTonemap : register(b0) {
     float sdrScale;
     uint srcMode;
     uint outPq;
-    float pad;
+    uint rotation;
 };
 Texture2D<float4> tex0 : register(t0);
 
@@ -89,7 +89,14 @@ float3 LinearToSrgb(float3 c) {
 }
 
 float4 main(float4 pos : SV_POSITION) : SV_TARGET {
-    float3 raw = tex0.Load(int3(int2(pos.xy), 0)).rgb;
+    int2 p = int2(pos.xy);
+    uint w, h;
+    tex0.GetDimensions(w, h);
+    int2 samplePos = p;
+    if (rotation == 2) samplePos = int2(p.y, int(h) - 1 - p.x);
+    if (rotation == 3) samplePos = int2(int(w) - 1 - p.x, int(h) - 1 - p.y);
+    if (rotation == 4) samplePos = int2(int(w) - 1 - p.y, p.x);
+    float3 raw = tex0.Load(int3(samplePos, 0)).rgb;
 
     if (outPq != 0) {
         if (srcMode == 1) {
@@ -132,8 +139,16 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             float sdrScale;
             uint32_t srcMode;
             uint32_t outPq;
-            float pad;
+            uint32_t rotation;
         };
+
+        static_assert(DXGI_MODE_ROTATION_ROTATE90 == 2 && DXGI_MODE_ROTATION_ROTATE180 == 3 &&
+                      DXGI_MODE_ROTATION_ROTATE270 == 4);
+
+        constexpr bool RotationSwapsAxes(DXGI_MODE_ROTATION rotation)
+        {
+            return rotation == DXGI_MODE_ROTATION_ROTATE90 || rotation == DXGI_MODE_ROTATION_ROTATE270;
+        }
 
         // Composites any Win32 cursor (opaque, 32-bit alpha, monochrome mask, or XOR I-beam)
         // directly on GPU with zero GPU->CPU readback using the exact dual-background identity:
@@ -931,13 +946,17 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             m_SrcCopyH = height;
         }
 
-        if (!m_TonemapRtTex || !m_TonemapRtv || m_TonemapFmt != dstFmt || m_TonemapW != width || m_TonemapH != height)
+        const bool swapAxes = RotationSwapsAxes(m_DuplicationRotation);
+        const UINT outWidth = swapAxes ? height : width;
+        const UINT outHeight = swapAxes ? width : height;
+        if (!m_TonemapRtTex || !m_TonemapRtv || m_TonemapFmt != dstFmt ||
+            m_TonemapW != outWidth || m_TonemapH != outHeight)
         {
             m_TonemapRtv.Reset();
             m_TonemapRtTex.Reset();
             D3D11_TEXTURE2D_DESC rtd{};
-            rtd.Width = width;
-            rtd.Height = height;
+            rtd.Width = outWidth;
+            rtd.Height = outHeight;
             rtd.MipLevels = 1;
             rtd.ArraySize = 1;
             rtd.Format = dstFmt;
@@ -950,17 +969,18 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 return false;
             }
             m_TonemapFmt = dstFmt;
-            m_TonemapW = width;
-            m_TonemapH = height;
+            m_TonemapW = outWidth;
+            m_TonemapH = outHeight;
         }
 
-        if (!m_StagingTex || m_StagingFmt != dstFmt || m_Width != static_cast<int>(width) || m_Height != static_cast<
-            int>(height))
+        D3D11_TEXTURE2D_DESC stagingDesc{};
+        if (m_StagingTex) m_StagingTex->GetDesc(&stagingDesc);
+        if (stagingDesc.Format != dstFmt || stagingDesc.Width != outWidth || stagingDesc.Height != outHeight)
         {
             m_StagingTex.Reset();
             D3D11_TEXTURE2D_DESC stDesc{};
-            stDesc.Width = width;
-            stDesc.Height = height;
+            stDesc.Width = outWidth;
+            stDesc.Height = outHeight;
             stDesc.MipLevels = 1;
             stDesc.ArraySize = 1;
             stDesc.Format = dstFmt;
@@ -973,10 +993,6 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 return false;
             }
             m_StagingFmt = dstFmt;
-            m_Width = static_cast<int>(width);
-            m_Height = static_cast<int>(height);
-            m_DesktopRect.right = m_DesktopRect.left + m_Width;
-            m_DesktopRect.bottom = m_DesktopRect.top + m_Height;
         }
 
         return true;
@@ -996,21 +1012,26 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_Context->CopyResource(m_SrcCopyTex.Get(), srcTex);
 
         uint32_t mode = 0;
-        if (srcDesc.Format == DXGI_FORMAT_R10G10B10A2_UNORM)
+        if (srcDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
+        {
+            mode = 2U;
+        }
+        else if (srcDesc.Format == DXGI_FORMAT_R10G10B10A2_UNORM)
         {
             mode = (m_OutputColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 || m_OutputIsHdr) ? 1U : 2U;
         }
 
         D3D11_MAPPED_SUBRESOURCE cbMap{};
-        if (SUCCEEDED(m_Context->Map(m_TonemapCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &cbMap)))
+        if (FAILED(m_Context->Map(m_TonemapCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &cbMap)))
         {
-            auto* cb = static_cast<CbTonemapData*>(cbMap.pData);
-            cb->sdrScale = m_SdrWhiteScale;
-            cb->srcMode = mode;
-            cb->outPq = outputPqHdr ? 1U : 0U;
-            cb->pad = 0.0f;
-            m_Context->Unmap(m_TonemapCb.Get(), 0);
+            return false;
         }
+        auto* cb = static_cast<CbTonemapData*>(cbMap.pData);
+        cb->sdrScale = m_SdrWhiteScale;
+        cb->srcMode = mode;
+        cb->outPq = outputPqHdr ? 1U : 0U;
+        cb->rotation = static_cast<uint32_t>(m_DuplicationRotation);
+        m_Context->Unmap(m_TonemapCb.Get(), 0);
 
         m_Context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
         m_Context->OMSetDepthStencilState(nullptr, 0);
@@ -1020,8 +1041,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_Context->OMSetRenderTargets(1, &rtv, nullptr);
 
         D3D11_VIEWPORT vp{};
-        vp.Width = static_cast<float>(srcDesc.Width);
-        vp.Height = static_cast<float>(srcDesc.Height);
+        vp.Width = static_cast<float>(m_TonemapW);
+        vp.Height = static_cast<float>(m_TonemapH);
         vp.MinDepth = 0.0f;
         vp.MaxDepth = 1.0f;
         m_Context->RSSetViewports(1, &vp);
@@ -1161,6 +1182,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
 
         m_DesktopRect = targetDesc.DesktopCoordinates;
+        m_DuplicationRotation = targetDesc.Rotation;
         m_Width = std::max<int>(1, m_DesktopRect.right - m_DesktopRect.left);
         m_Height = std::max<int>(1, m_DesktopRect.bottom - m_DesktopRect.top);
 
@@ -2059,11 +2081,14 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                              m_OutputIsHdr ? 1 : 0, m_SdrWhiteScale);
             }
 
-            if (acqDesc.Width > 0 && acqDesc.Height > 0 &&
-                (acqDesc.Width != static_cast<UINT>(m_Width) || acqDesc.Height != static_cast<UINT>(m_Height)))
+            const bool swapAxes = RotationSwapsAxes(m_DuplicationRotation);
+            const UINT desktopWidth = swapAxes ? acqDesc.Height : acqDesc.Width;
+            const UINT desktopHeight = swapAxes ? acqDesc.Width : acqDesc.Height;
+            if (desktopWidth > 0 && desktopHeight > 0 &&
+                (desktopWidth != static_cast<UINT>(m_Width) || desktopHeight != static_cast<UINT>(m_Height)))
             {
-                m_Width = static_cast<int>(acqDesc.Width);
-                m_Height = static_cast<int>(acqDesc.Height);
+                m_Width = static_cast<int>(desktopWidth);
+                m_Height = static_cast<int>(desktopHeight);
                 m_DesktopRect.right = m_DesktopRect.left + m_Width;
                 m_DesktopRect.bottom = m_DesktopRect.top + m_Height;
                 m_StagingTex.Reset();
@@ -2073,16 +2098,18 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             bool outputNv12 = false;
             bool copied = false;
             bool outputPq = false;
-            if (wantNv12 && acqDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM &&
+            const bool rotated = m_DuplicationRotation >= DXGI_MODE_ROTATION_ROTATE90;
+            const bool bgra = acqDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM;
+            if (wantNv12 && bgra && !rotated &&
                 CaptureNv12(acquiredTex.Get(), wantGpuFrame, captureCursor))
             {
                 outputNv12 = true;
                 mapSucceeded = true;
             }
-            else if (acqDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ||
+            else if ((bgra && rotated) || acqDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ||
                 acqDesc.Format == DXGI_FORMAT_R10G10B10A2_UNORM)
             {
-                outputPq = preferPqHdr && m_OutputIsHdr;
+                outputPq = !bgra && wantPq;
                 if (!outputPq && wantNv12)
                 {
                     // Zero-copy GPU HDR->SDR tonemap directly into GPU NV12 texture!
@@ -2105,7 +2132,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                     copied = ConvertAcquiredTexture(acquiredTex.Get(), acqDesc, outputPq, true);
                 }
             }
-            else if (acqDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
+            else if (bgra)
             {
                 if (!m_StagingTex || m_StagingFmt != DXGI_FORMAT_B8G8R8A8_UNORM)
                 {
