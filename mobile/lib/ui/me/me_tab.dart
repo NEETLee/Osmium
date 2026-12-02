@@ -1632,18 +1632,14 @@ class _MeTabState extends ConsumerState<MeTab> {
                                     final options = s.unlockBitrate
                                         ? _bitratesUnlocked
                                         : _bitratesStandard;
-                                    final exactIdx = options.indexOf(
-                                      s.desiredBitrateKbps,
+                                    final bitrate = s.desiredBitrateKbps.clamp(
+                                      2000,
+                                      s.maxBitrateKbps,
                                     );
-                                    final list = exactIdx >= 0 || s.autoBitrate
+                                    final list = s.autoBitrate ||
+                                            options.contains(bitrate)
                                         ? options
-                                        : [
-                                            ...options,
-                                            s.desiredBitrateKbps.clamp(
-                                              2000,
-                                              s.maxBitrateKbps,
-                                            ),
-                                          ]..sort();
+                                        : ([...options, bitrate]..sort());
                                     return MiuixOverlayDropdownPreference(
                                       title: '码率',
                                       startAction: const OsmiumPrefIcon(
@@ -1655,16 +1651,7 @@ class _MeTabState extends ConsumerState<MeTab> {
                                       ],
                                       selectedIndex: s.autoBitrate
                                           ? 0
-                                          : list
-                                                    .indexOf(
-                                                      s.desiredBitrateKbps
-                                                          .clamp(
-                                                            2000,
-                                                            s.maxBitrateKbps,
-                                                          ),
-                                                    )
-                                                    .clamp(0, list.length - 1) +
-                                                1,
+                                          : list.indexOf(bitrate) + 1,
                                       onSelectedIndexChange: (i) {
                                         _update(
                                           i == 0
