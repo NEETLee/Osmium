@@ -91,6 +91,7 @@
   <data name="Assist_ConnectBtn" xml:space="preserve"><value>连接</value></data>
   <data name="Assist_ConnectCooldownFmt" xml:space="preserve"><value>等待{0}秒</value></data>
   <data name="Assist_RecentTitle" xml:space="preserve"><value>最近连接</value></data>
+  <data name="Assist_RecentRemark" xml:space="preserve"><value>编辑设备备注</value></data>
   <data name="Assist_ClearHistory" xml:space="preserve"><value>清除记录</value></data>
   <data name="Assist_NoRecent" xml:space="preserve"><value>暂无历史连接记录</value></data>
   <data name="Assist_EndSession" xml:space="preserve"><value>结束远控</value></data>

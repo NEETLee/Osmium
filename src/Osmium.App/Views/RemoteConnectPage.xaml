@@ -272,6 +272,11 @@
                                         BorderThickness="1"
                                         CornerRadius="6"
                                         Padding="10,0">
+                                    <Border.ContextFlyout>
+                                        <MenuFlyout Opening="RecentSessionMenu_Opening">
+                                            <MenuFlyoutItem Tag="{x:Bind}" Click="EditRecentRemark_Click" />
+                                        </MenuFlyout>
+                                    </Border.ContextFlyout>
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
@@ -286,7 +291,9 @@
                                                   VerticalAlignment="Center" />
 
                                         <TextBlock Grid.Column="1"
-                                                   Text="{x:Bind FormattedId}"
+                                                   Text="{x:Bind DisplayName}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTipService.ToolTip="{x:Bind FormattedId}"
                                                    FontSize="13"
                                                    VerticalAlignment="Center" />
 

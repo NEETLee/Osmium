@@ -20,6 +20,37 @@ public sealed partial class RemoteConnectPage : Page
         }
     }
 
+    private void RecentSessionMenu_Opening(object sender, object e)
+    {
+        if (sender is MenuFlyout flyout && flyout.Items[0] is MenuFlyoutItem item)
+            item.Text = LocalizationService.GetString("Assist_RecentRemark");
+    }
+
+    private async void EditRecentRemark_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: RecentSessionRecord entry }) return;
+        var nameBox = new TextBox
+        {
+            PlaceholderText = string.IsNullOrWhiteSpace(entry.Alias) ? entry.FormattedId : entry.Alias,
+            Text = entry.Remark ?? string.Empty,
+            MaxLength = Osmium.App.Helpers.DeviceRenameDialogHelper.MaxCustomNameLength
+        };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = LocalizationService.GetString("Assist_RecentRemark"),
+            Content = nameBox,
+            PrimaryButtonText = LocalizationService.GetString("Acc_SaveBtn"),
+            CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        string remark = nameBox.Text.Trim();
+        App.Engine.SettingsService.SetRecentSessionRemark(entry.DeviceId, remark.Length > 0 ? remark : null);
+        RefreshRecentSessions();
+    }
+
     private void RemoveRecentItem_Click(object sender, RoutedEventArgs e)
     {
         if (App.Engine.Coordinator.IsHostStreaming) return;

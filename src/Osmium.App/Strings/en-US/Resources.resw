@@ -91,6 +91,7 @@
   <data name="Assist_ConnectBtn" xml:space="preserve"><value>Connect</value></data>
   <data name="Assist_ConnectCooldownFmt" xml:space="preserve"><value>Wait {0}s</value></data>
   <data name="Assist_RecentTitle" xml:space="preserve"><value>Recent Connections</value></data>
+  <data name="Assist_RecentRemark" xml:space="preserve"><value>Edit device label</value></data>
   <data name="Assist_ClearHistory" xml:space="preserve"><value>Clear</value></data>
   <data name="Assist_NoRecent" xml:space="preserve"><value>No recent connections</value></data>
   <data name="Assist_EndSession" xml:space="preserve"><value>End Session</value></data>
