@@ -14,6 +14,8 @@ using Osmium.Core.Services;
 
 namespace Osmium.Core.Network;
 
+public sealed record RelayConnectionInfo(string Endpoint, string Location, string NodeLabel, string Isp);
+
 public sealed class CloudRelayTransport : IDisposable
 {
     private const int MaxPacketBytes = 32768;
@@ -28,6 +30,7 @@ public sealed class CloudRelayTransport : IDisposable
 
     private readonly IntPtr _nativeTransport;
     private readonly LoggingService _log;
+    private readonly string _relayLabel;
     private ClientWebSocket _ws = CreateSocket();
     private readonly CancellationTokenSource _cts = new();
     private TaskCompletionSource<bool> _peerReadyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -67,15 +70,18 @@ public sealed class CloudRelayTransport : IDisposable
     private Task? _recvTask;
     private Task? _routeTask;
 
-    public string EndpointLabel
-    {
-        get;
-    }
+    private RelayConnectionInfo? _connectionInfo;
+    public RelayConnectionInfo? ConnectionInfo => Volatile.Read(ref _disposed) == 0
+        ? Volatile.Read(ref _connectionInfo)
+        : null;
+    public string EndpointLabel => ConnectionInfo is { Location.Length: > 0 } info
+        ? $"{info.Location} ({_relayLabel})"
+        : _relayLabel;
 
     public CloudRelayTransport(IntPtr nativeTransport, string endpointLabel, LoggingService log)
     {
         _nativeTransport = nativeTransport;
-        EndpointLabel = string.IsNullOrWhiteSpace(endpointLabel) ? "Cloud Relay (WSS)" : endpointLabel;
+        _relayLabel = string.IsNullOrWhiteSpace(endpointLabel) ? "Relay" : endpointLabel;
         _log = log;
     }
 
@@ -243,6 +249,7 @@ public sealed class CloudRelayTransport : IDisposable
                     lifetime.Cancel();
                     _ws.Abort();
                     await opening;
+                    Volatile.Write(ref _connectionInfo, null);
                     if (_recvTask != null && _sendTask != null)
                         await Task.WhenAll(_recvTask, _sendTask);
                 }
@@ -291,6 +298,7 @@ public sealed class CloudRelayTransport : IDisposable
         }
         finally
         {
+            Volatile.Write(ref _connectionInfo, null);
             signaling.RelayFallbackReceived -= OnRoute;
             ready.TrySetResult(false);
         }
@@ -413,8 +421,6 @@ public sealed class CloudRelayTransport : IDisposable
                 _authenticatedRouteId = allocation.RouteId;
             }
 
-            _log.Info($"CloudRelayTransport connected ({(localRole == 2 ? "host" : "client")}): {EndpointLabel}");
-
             if (_sendDelegate == null)
             {
                 _sendDelegate = OnNativeSendRelay;
@@ -423,7 +429,7 @@ public sealed class CloudRelayTransport : IDisposable
                         sessionToken16,
                         localRole,
                         _sendDelegate,
-                        EndpointLabel) == 0)
+                        _relayLabel) == 0)
                 {
                     _sendDelegate = null;
                     _log.Warn("Osmium_EnableTransportRelay returned 0");
@@ -455,9 +461,16 @@ public sealed class CloudRelayTransport : IDisposable
             {
                 _log.Warn(RelayDiagnostics.FormatFailure(relayUri, localRole, "peer_ready_timeout",
                     _ws.HttpStatusCode, _ws.HttpResponseHeaders, null));
+                return false;
             }
 
-            return ready;
+            var node = allocation?.Node;
+            var info = new RelayConnectionInfo($"{relayUri.Scheme}://{relayUri.Host}:{relayUri.Port}",
+                node?.Location ?? string.Empty, node?.Label ?? string.Empty, node?.Isp ?? string.Empty);
+            Volatile.Write(ref _connectionInfo, info);
+            _log.Info($"CloudRelayTransport connected ({(localRole == 2 ? "host" : "client")}): " +
+                      $"{EndpointLabel}, endpoint={info.Endpoint}, node={info.NodeLabel}, isp={info.Isp}");
+            return true;
         }
         catch (Exception ex)
         {
@@ -1030,6 +1043,7 @@ public sealed class CloudRelayTransport : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        Volatile.Write(ref _connectionInfo, null);
         _peerReadyTcs.TrySetResult(false);
 
         try

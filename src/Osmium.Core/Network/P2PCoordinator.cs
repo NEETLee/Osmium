@@ -276,6 +276,9 @@ public sealed class RemoteSessionLaunchArgs
         init;
     }
 
+    public Func<RelayConnectionInfo?>? GetVideoRelayInfo { get; init; }
+    public Func<RelayConnectionInfo?>? GetAudioRelayInfo { get; init; }
+
     public required string SignalingServerUrl
     {
         get;
@@ -1317,8 +1320,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                         SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
                                     var relayUri = CloudRelayTransport.BuildRelayUri(
                                         sigNorm, arPath, sessionId, "client", arToken);
-                                    string relayLabel = $"{relayUri.Host} (WSS Audio Relay)";
-                                    var audioRelay = new CloudRelayTransport(audioTransport, relayLabel, _log);
+                                    var audioRelay = new CloudRelayTransport(audioTransport, "Audio Relay", _log);
                                     bool relayOk = await audioRelay.ConnectAndBindAsync(
                                         relayUri, audioSessionToken, 1, 12000, audioCt, _signaling, allocation);
                                     if (relayOk && !audioCt.IsCancellationRequested)
@@ -1479,8 +1481,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     clientRelay?.Dispose();
                     string sigNorm = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
                     var relayUri = CloudRelayTransport.BuildRelayUri(sigNorm, rPath, sessionId, "client", rToken);
-                    string relayLabel = $"{relayUri.Host} (WSS Relay)";
-                    clientRelay = new CloudRelayTransport(transport, relayLabel, _log);
+                    clientRelay = new CloudRelayTransport(transport, "Relay", _log);
                     bool relayOk = await clientRelay.ConnectAndBindAsync(relayUri, sessionToken, 1, 12000, ct,
                         _signaling, allocation);
                     if (!relayOk)
@@ -1492,7 +1493,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                     transportRoute = 4;
                     epSb.Clear();
-                    epSb.Append(relayLabel);
+                    epSb.Append(clientRelay.EndpointLabel);
                     var (upgStunHost, upgStunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
                     NativeMethods.Osmium_ConfigureTransportP2pUpgrade(
                         transport, relayOnly ? 0 : 1, upgStunHost, upgStunPort, 0, 0);
@@ -1651,6 +1652,8 @@ public sealed partial class P2PCoordinator : IDisposable
                         TargetDeviceName = targetDeviceName,
                         TransportRoute = transportRoute,
                         ActiveEndpoint = epSb.ToString(),
+                        GetVideoRelayInfo = () => clientRelay?.ConnectionInfo,
+                        GetAudioRelayInfo = () => clientAudioRelay?.ConnectionInfo,
                         SignalingServerUrl = sigUrl,
                         SignalingServerHost = sigHost,
                         SignalingServerIp = sigIp,

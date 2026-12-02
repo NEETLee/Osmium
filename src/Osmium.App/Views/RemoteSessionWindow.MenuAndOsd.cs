@@ -372,6 +372,10 @@ public sealed partial class RemoteSessionWindow : Window
 
         int route = s.TransportRoute > 0 ? s.TransportRoute : _launchArgs.TransportRoute;
         string routeLabel = FormatTransportRouteLabel(route);
+        if (route == 4 && _launchArgs.GetVideoRelayInfo?.Invoke() is { Location.Length: > 0 } relay)
+        {
+            routeLabel = $"{routeLabel} · {relay.Location}";
+        }
         int natW = s.NativeWidth > 0 ? s.NativeWidth : _hostStatus.NativeWidth;
         int natH = s.NativeHeight > 0 ? s.NativeHeight : _hostStatus.NativeHeight;
         int vidW = s.VideoWidth > 0 ? s.VideoWidth : natW;
@@ -430,8 +434,11 @@ public sealed partial class RemoteSessionWindow : Window
                 _ => LocalizationService.GetString("Session_OsdMouseController")
             };
             OsdMouseText.Text = LocalizationService.Format("Session_OsdMouseFmt", mText);
-            OsdPeerText.Visibility = Visibility.Visible;
-            OsdPeerText.Text = LocalizationService.Format("Session_OsdPeerFmt", s.PeerEndpoint);
+            OsdPeerText.Visibility = route == 4 ? Visibility.Collapsed : Visibility.Visible;
+            if (route != 4)
+            {
+                OsdPeerText.Text = LocalizationService.Format("Session_OsdPeerFmt", s.PeerEndpoint);
+            }
         }
 
         SyncOsdShadow();
@@ -459,12 +466,19 @@ public sealed partial class RemoteSessionWindow : Window
         string localEp = !string.IsNullOrWhiteSpace(s.LocalEndpoint)
             ? s.LocalEndpoint
             : (s.LocalPort > 0 ? $"0.0.0.0:{s.LocalPort}" : LocalizationService.GetString("Session_LocalAutoPort"));
-        string peerEp = !string.IsNullOrWhiteSpace(s.PeerEndpoint) ? s.PeerEndpoint : _launchArgs.ActiveEndpoint;
-
         var sb = new StringBuilder();
         sb.AppendLine(LocalizationService.Format("Session_DbgLineRouteFmt", routeLabel));
         sb.AppendLine(LocalizationService.Format("Session_DbgLineLocalFmt", localEp));
-        sb.AppendLine(LocalizationService.Format("Session_DbgLinePeerFmt", peerEp));
+        if (route == 4)
+        {
+            AppendRelayDebugLine(sb, "Session_DbgLineVideoRelayFmt", _launchArgs.GetVideoRelayInfo?.Invoke());
+        }
+        else
+        {
+            string peerEp = !string.IsNullOrWhiteSpace(s.PeerEndpoint) ? s.PeerEndpoint : _launchArgs.ActiveEndpoint;
+            sb.AppendLine(LocalizationService.Format("Session_DbgLinePeerFmt", peerEp));
+        }
+        AppendRelayDebugLine(sb, "Session_DbgLineAudioRelayFmt", _launchArgs.GetAudioRelayInfo?.Invoke());
         sb.AppendLine(LocalizationService.Format("Session_DbgLineSigHostFmt", _launchArgs.SignalingServerHost,
             _launchArgs.SignalingServerIp));
         sb.AppendLine(LocalizationService.Format("Session_DbgLineSigUriFmt", _launchArgs.SignalingServerUrl));
@@ -849,6 +863,16 @@ public sealed partial class RemoteSessionWindow : Window
             App.Engine.SettingsService.SaveSettings();
             ApplyOsdVisibilityAndDetailLayout();
         }
+    }
+
+    private static void AppendRelayDebugLine(StringBuilder text, string key, RelayConnectionInfo? relay)
+    {
+        if (relay == null) return;
+
+        text.AppendLine(LocalizationService.Format(key, relay.Endpoint,
+            string.IsNullOrEmpty(relay.NodeLabel) ? "—" : relay.NodeLabel,
+            string.IsNullOrEmpty(relay.Location) ? "—" : relay.Location,
+            string.IsNullOrEmpty(relay.Isp) ? "—" : relay.Isp));
     }
 
     private async void ViewDebugInfo_Click(object sender, RoutedEventArgs e)

@@ -154,7 +154,7 @@
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem x:Name="NavAccountItem" Tag="Account">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xEAC8;"
+                        <FontIcon Glyph="&#xE77B;"
                                   FontFamily="{StaticResource FluentIconsFont}"
                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                   RenderTransformOrigin="0.5,0.5">

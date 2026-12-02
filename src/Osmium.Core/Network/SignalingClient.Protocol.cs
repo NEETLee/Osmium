@@ -799,6 +799,7 @@ public sealed partial class SignalingClient : IDisposable
                                   rch.ValueKind == JsonValueKind.String
                             ? rch.GetString() ?? "video"
                             : "video",
+                        Node = root.TryGetProperty("relayNode", out var node) ? ParseRelayNode(node) : null,
                         RelayToken = root.TryGetProperty("relayToken", out var rtok) &&
                                      rtok.ValueKind == JsonValueKind.String
                             ? rtok.GetString() ?? string.Empty
@@ -973,6 +974,21 @@ public sealed partial class SignalingClient : IDisposable
         }
 
         return tcs;
+    }
+
+    private static RelayNodeInfo? ParseRelayNode(JsonElement node)
+    {
+        if (node.ValueKind != JsonValueKind.Object) return null;
+
+        string Read(string key) => node.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()?.Trim() ?? string.Empty
+            : string.Empty;
+
+        string location = string.Join(" · ", new[] { Read("region"), Read("city") }
+            .Where(part => part.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+        if (location.Length == 0) location = Read("country");
+
+        return new RelayNodeInfo(Read("label"), location, Read("isp"));
     }
 
     private void CompletePendingRegister(bool registered)

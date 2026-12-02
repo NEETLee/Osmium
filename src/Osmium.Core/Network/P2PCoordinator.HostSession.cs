@@ -575,8 +575,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                             _settings.Settings.SignalingServerUrl);
                                         var relayUri = CloudRelayTransport.BuildRelayUri(
                                             sigNorm, arPath, sidForAudio, "host", arToken);
-                                        string relayLabel = $"{relayUri.Host} (WSS Audio Relay)";
-                                        var aRelay = new CloudRelayTransport(audioTxLocal, relayLabel, _log);
+                                        var aRelay = new CloudRelayTransport(audioTxLocal, "Audio Relay", _log);
                                         bool relayOk = await aRelay.ConnectAndBindAsync(
                                             relayUri, audioSessionToken, 2, 12000, audioCt, _signaling, allocation);
                                         if (relayOk && !audioCt.IsCancellationRequested)
@@ -744,8 +743,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         string sigNorm = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
                         var relayUri =
                             CloudRelayTransport.BuildRelayUri(sigNorm, rPath, args.SessionId, "host", rToken);
-                        string relayLabel = $"{relayUri.Host} (WSS Relay)";
-                        hostRelay = new CloudRelayTransport(transport, relayLabel, _log);
+                        hostRelay = new CloudRelayTransport(transport, "Relay", _log);
                         bool relayOk = await hostRelay.ConnectAndBindAsync(relayUri, sessionToken, 2, 12000,
                             CancellationToken.None, _signaling, allocation);
                         if (!relayOk)
@@ -757,7 +755,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                         transportRoute = 4;
                         epSb.Clear();
-                        epSb.Append(relayLabel);
+                        epSb.Append(hostRelay.EndpointLabel);
                         var (upgStunHost, upgStunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
                         NativeMethods.Osmium_ConfigureTransportP2pUpgrade(
                             transport, relayOnly ? 0 : 1, upgStunHost, upgStunPort, 0, 0);

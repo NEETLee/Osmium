@@ -400,6 +400,8 @@ public sealed class BridgeReadyEventArgs : EventArgs
 
 internal sealed record RelayQueueStatus(string SessionId, string Channel, int Position, int Total);
 
+internal sealed record RelayNodeInfo(string Label, string Location, string Isp);
+
 public sealed class RelayFallbackEventArgs : EventArgs
 {
     public string RouteId
@@ -425,6 +427,8 @@ public sealed class RelayFallbackEventArgs : EventArgs
         get;
         init;
     } = "video";
+
+    internal RelayNodeInfo? Node { get; init; }
 
     public string RelayToken
     {

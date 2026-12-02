@@ -476,6 +476,8 @@
   <data name="Session_DbgLineRouteFmt" xml:space="preserve"><value>Connection : {0}</value></data>
   <data name="Session_DbgLineLocalFmt" xml:space="preserve"><value>Local      : {0}</value></data>
   <data name="Session_DbgLinePeerFmt" xml:space="preserve"><value>Peer       : {0}</value></data>
+  <data name="Session_DbgLineVideoRelayFmt" xml:space="preserve"><value>Video relay: {0} · Node {1} · Location {2} · Network {3}</value></data>
+  <data name="Session_DbgLineAudioRelayFmt" xml:space="preserve"><value>Audio relay: {0} · Node {1} · Location {2} · Network {3}</value></data>
   <data name="Session_DbgLineSigHostFmt" xml:space="preserve"><value>Signaling  : {0} - {1}</value></data>
   <data name="Session_DbgLineSigUriFmt" xml:space="preserve"><value>Server URI : {0}</value></data>
   <data name="Session_DbgLineNativeFmt" xml:space="preserve"><value>Host Res   : {0} × {1}</value></data>

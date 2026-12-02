@@ -709,7 +709,7 @@
                                                     <Ellipse Fill="{ThemeResource AccentFillColorDefaultBrush}" />
                                                     <FontIcon x:Name="QrOverlayIcon"
                                                               FontFamily="{StaticResource FluentIconsFont}"
-                                                              Glyph="&#xE305;"
+                                                              Glyph="&#xE77B;"
                                                               FontSize="20"
                                                               Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
                                                               HorizontalAlignment="Center"
@@ -862,7 +862,7 @@
                                  Visibility="Collapsed" />
                         <Border Style="{StaticResource OsmiumGroupedCardContainerStyle}">
                             <StackPanel>
-                                <controls:SettingsRowCard x:Name="RowProfileAvatar" IsGrouped="True" Glyph="&#xEAC8;">
+                                <controls:SettingsRowCard x:Name="RowProfileAvatar" IsGrouped="True" Glyph="&#xE77B;">
                                     <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                                         <Border Width="38"
                                                 Height="38"
@@ -873,7 +873,7 @@
                                             <Grid>
                                                 <FontIcon x:Name="AvatarFallbackIcon"
                                                           FontFamily="{StaticResource FluentIconsFont}"
-                                                          Glyph="&#xEAC8;"
+                                                          Glyph="&#xE77B;"
                                                           FontSize="18"
                                                           HorizontalAlignment="Center"
                                                           VerticalAlignment="Center" />

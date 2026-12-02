@@ -476,6 +476,8 @@
   <data name="Session_DbgLineRouteFmt" xml:space="preserve"><value>连接类型      : {0}</value></data>
   <data name="Session_DbgLineLocalFmt" xml:space="preserve"><value>本机节点      : {0}</value></data>
   <data name="Session_DbgLinePeerFmt" xml:space="preserve"><value>对端节点      : {0}</value></data>
+  <data name="Session_DbgLineVideoRelayFmt" xml:space="preserve"><value>视频中继      : {0} · 节点 {1} · 位置 {2} · 运营商 {3}</value></data>
+  <data name="Session_DbgLineAudioRelayFmt" xml:space="preserve"><value>音频中继      : {0} · 节点 {1} · 位置 {2} · 运营商 {3}</value></data>
   <data name="Session_DbgLineSigHostFmt" xml:space="preserve"><value>信令服务器    : {0} - {1}</value></data>
   <data name="Session_DbgLineSigUriFmt" xml:space="preserve"><value>信令URI      : {0}</value></data>
   <data name="Session_DbgLineNativeFmt" xml:space="preserve"><value>被控端分辨率  : {0} × {1}</value></data>
