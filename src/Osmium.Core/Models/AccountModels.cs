@@ -124,6 +124,7 @@ public static class OsmiumErrorCode
     public const int VersionUnsupported = 4023;
     public const int DeviceIdConflict = 4024;
     public const int RecoveryEmailChangeCooldown = 4025;
+    public const int RegistrationDailyLimit = 4026;
 
     public const int InternalError = 5001;
     public const int ServerMisconfigured = 5002;

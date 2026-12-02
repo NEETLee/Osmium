@@ -267,6 +267,7 @@
   <data name="Conn_Offline" xml:space="preserve"><value>本机尚未连接到服务，请检查网络或服务器地址</value></data>
   <data name="Conn_CooldownWait" xml:space="preserve"><value>操作过于频繁，请等待{0}秒后再试</value></data>
   <data name="Conn_Probing" xml:space="preserve"><value>正在探测网络路径...</value></data>
+  <data name="Conn_EstablishingBridge" xml:space="preserve"><value>正在与目标设备协调连接…</value></data>
   <data name="Conn_BindFailed" xml:space="preserve"><value>无法绑定本地传输端口</value></data>
   <data name="Conn_Requesting" xml:space="preserve"><value>正在连接{0}...</value></data>
   <data name="Conn_Rejected" xml:space="preserve"><value>连接被拒绝{0}: {1}</value></data>
@@ -568,6 +569,7 @@
   <data name="Acc_ErrOtpInvalid" xml:space="preserve"><value>邮箱验证码不正确</value></data>
   <data name="Acc_ErrOtpAttempts" xml:space="preserve"><value>验证码错误次数过多，请重新获取验证码</value></data>
   <data name="Acc_ErrOtpCooldown" xml:space="preserve"><value>验证码发送过于频繁，请稍后再试</value></data>
+  <data name="Acc_ErrRegistrationDailyLimit" xml:space="preserve"><value>今日注册用户已达上限</value></data>
   <data name="Acc_ErrCaptchaFailed" xml:space="preserve"><value>安全验证未通过或已过期，请重试</value></data>
   <data name="Acc_ErrGeetestNotConfigured" xml:space="preserve"><value>安全验证服务暂不可用，请稍后再试</value></data>
   <data name="Acc_ErrSmtpNotConfigured" xml:space="preserve"><value>邮件发送服务暂不可用，请稍后再试</value></data>

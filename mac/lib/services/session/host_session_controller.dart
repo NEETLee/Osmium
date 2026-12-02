@@ -862,7 +862,7 @@ Future<bool> _punch(int address, Uint8List token, String candidates) =>
             transport: Pointer<Void>.fromAddress(address),
             sessionToken16: token,
             peerCandidatesJson: candidates,
-            timeoutMs: 1400,
+            timeoutMs: 1800,
           )
           .success,
     );

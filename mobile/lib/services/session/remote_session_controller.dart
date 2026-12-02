@@ -808,7 +808,7 @@ class RemoteSessionController extends ChangeNotifier {
             transportAddr,
             sessionToken,
             peerCandidates,
-            1400,
+            1800,
           ),
         );
         if (aborted()) return;
@@ -1332,7 +1332,7 @@ class RemoteSessionController extends ChangeNotifier {
               audioAddr,
               audioSessionToken,
               audioCandidates,
-              1400,
+              1800,
             ),
           );
           if (aborted()) return;

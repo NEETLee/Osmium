@@ -433,6 +433,10 @@ public static class NativeMethods
         int jsonBufLen);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_CreateLocalTransport(
+        out IntPtr outTransport, System.Text.StringBuilder outLocalCandidatesJson, int jsonBufLen);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Osmium_DestroyTransport(IntPtr transport);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]

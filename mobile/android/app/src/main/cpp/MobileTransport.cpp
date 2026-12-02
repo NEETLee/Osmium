@@ -273,7 +273,23 @@ namespace osmium::mobile
             }
         }
 
-        std::vector<CandidateEndpoint> candidates;
+        std::vector<CandidateEndpoint> primaryLan4;
+        std::vector<CandidateEndpoint> directPub4;
+        std::vector<CandidateEndpoint> pub6List;
+        std::vector<CandidateEndpoint> vpnList;
+        m_LocalLanIps.clear();
+        m_LocalPublicIps.clear();
+        m_HasPublicV6 = false;
+
+        auto appendUnique = [](std::vector<CandidateEndpoint>& dst, const CandidateEndpoint& ep)
+        {
+            for (const auto& existing : dst)
+            {
+                if (IsSameAddr(existing.addr, ep.addr)) return false;
+            }
+            dst.push_back(ep);
+            return true;
+        };
 
         // Enumerate local interfaces via getifaddrs
         ifaddrs* ifap = nullptr;
@@ -283,6 +299,7 @@ namespace osmium::mobile
             {
                 if (!ifa->ifa_addr) continue;
                 if ((ifa->ifa_flags & IFF_UP) == 0 || (ifa->ifa_flags & IFF_LOOPBACK) != 0) continue;
+                if (natpunch::IsLocalProxyAdapterText(ifa->ifa_name)) continue;
 
                 if (ifa->ifa_addr->sa_family == AF_INET)
                 {
@@ -299,16 +316,18 @@ namespace osmium::mobile
                     ep.addrLen = sizeof(sockaddr_in);
                     ep.type = candType;
                     ep.tier = candTier;
-                    bool dup = false;
-                    for (const auto& existing : candidates)
+                    if (candTier == 4)
                     {
-                        if (IsSameAddr(existing.addr, ep.addr))
-                        {
-                            dup = true;
-                            break;
-                        }
+                        appendUnique(vpnList, ep);
                     }
-                    if (!dup) candidates.push_back(ep);
+                    else if (candTier == 3)
+                    {
+                        if (appendUnique(directPub4, ep)) m_LocalPublicIps.push_back(ipHost);
+                    }
+                    else
+                    {
+                        if (appendUnique(primaryLan4, ep)) m_LocalLanIps.push_back(ipHost);
+                    }
                 }
                 else if (ifa->ifa_addr->sa_family == AF_INET6 && m_Sock6 >= 0)
                 {
@@ -330,26 +349,21 @@ namespace osmium::mobile
                     ep.addrLen = sizeof(sockaddr_in6);
                     ep.type = candType;
                     ep.tier = candTier;
-                    bool dup = false;
-                    for (const auto& existing : candidates)
+                    if (candTier == 4)
                     {
-                        if (IsSameAddr(existing.addr, ep.addr))
-                        {
-                            dup = true;
-                            break;
-                        }
+                        appendUnique(vpnList, ep);
                     }
-                    if (!dup) candidates.push_back(ep);
+                    else if (pub6List.size() < 4 && appendUnique(pub6List, ep))
+                    {
+                        m_HasPublicV6 = true;
+                    }
                 }
             }
             freeifaddrs(ifap);
         }
 
-        // Fast racing STUN probe:
-        // Wave 0: send BOTH RFC 5389 and Osmium STUN to primary simultaneously (1 RTT answer,
-        //         avoiding 580ms timeout if primary only speaks RFC 5389 on port 3478).
-        // Wave 1: if primary hasn't replied in 160ms, race all fallback STUN servers in parallel.
-        // Wave 2: one final parallel retry capped at 950ms total.
+        // Fast racing STUN probe with EasyTier domestic + signaling + global servers,
+        // RFC 3489/5780 CHANGE-REQUEST filtering detection, and EasyTier extra_bind_test.
         struct StunTarget
         {
             std::string host;
@@ -360,50 +374,166 @@ namespace osmium::mobile
             int sendSeq = -1;
         };
         std::vector<StunTarget> stunTargets;
-        if (stunHost && *stunHost && stunPort > 0)
+        auto addStunTarget = [&](const char* h, uint16_t p, bool tryBoth)
         {
-            stunTargets.push_back({stunHost, stunPort, stunPort != 19302});
-        }
-        stunTargets.push_back({"stun.miwifi.com", 3478, false});
-        stunTargets.push_back({"stun.qq.com", 3478, false});
-        stunTargets.push_back({"stun.l.google.com", 19302, false});
+            if (!h || !*h || p == 0) return;
+            const std::string low = natpunch::ToLowerAscii(h);
+            for (const auto& t : stunTargets)
+            {
+                if (natpunch::ToLowerAscii(t.host.c_str()) == low && t.port == p) return;
+            }
+            stunTargets.push_back({h, p, tryBoth});
+        };
+        addStunTarget("stun.chat.bilibili.com", 3478, false);
+        addStunTarget("stun.hitv.com", 3478, false);
+        addStunTarget(stunHost, stunPort, stunPort != 19302);
+        addStunTarget("stun.miwifi.com", 3478, false);
+        addStunTarget("stun.qq.com", 3478, false);
+        addStunTarget("stun.cloudflare.com", 3478, false);
+        addStunTarget("fwa.lifesizecloud.com", 3478, false);
+        addStunTarget("stun.l.google.com", 19302, false);
 
-        uint64_t reqId = NowMicros();
+        const uint64_t reqId = NowMicros();
         uint8_t osmReq[16]{};
         std::memcpy(osmReq, proto::kMagic, 4);
         osmReq[4] = 1;
         osmReq[5] = static_cast<uint8_t>(proto::WireMsgType::StunReq);
         std::memcpy(osmReq + 8, &reqId, 8);
 
-        uint8_t rfcReq[20]{};
-        rfcReq[0] = 0x00; rfcReq[1] = 0x01; // Binding Request
-        rfcReq[4] = 0x21; rfcReq[5] = 0x12; rfcReq[6] = 0xA4; rfcReq[7] = 0x42; // Magic Cookie
-        RandomBytes(rfcReq + 8, 12);
+        auto buildRfcRequest = [&](uint8_t targetIdx, uint8_t probeKind, std::vector<uint8_t>& outBuf)
+        {
+            const bool hasChangeReq = (probeKind == 1 || probeKind == 2);
+            outBuf.assign(hasChangeReq ? 28 : 20, 0);
+            outBuf[0] = 0x00;
+            outBuf[1] = 0x01;
+            outBuf[2] = 0x00;
+            outBuf[3] = hasChangeReq ? 0x08 : 0x00;
+            outBuf[4] = 0x21;
+            outBuf[5] = 0x12;
+            outBuf[6] = 0xA4;
+            outBuf[7] = 0x42;
+            std::memcpy(outBuf.data() + 8, &reqId, 8);
+            outBuf[16] = targetIdx;
+            outBuf[17] = probeKind;
+            outBuf[18] = m_NoncePrefix[0];
+            outBuf[19] = m_NoncePrefix[1];
+            if (hasChangeReq)
+            {
+                outBuf[20] = 0x00;
+                outBuf[21] = 0x03; // CHANGE-REQUEST
+                outBuf[22] = 0x00;
+                outBuf[23] = 0x04;
+                outBuf[27] = (probeKind == 2) ? 0x06 : 0x02;
+            }
+        };
+
+        auto parseStunResp = [&](const uint8_t* resp, ssize_t n, uint16_t& outPort,
+                                 uint8_t outIp[4], int& outTargetIdx, uint8_t& outProbeKind) -> bool
+        {
+            outPort = 0;
+            outTargetIdx = -1;
+            outProbeKind = 0;
+            if (n >= 24 && std::memcmp(resp, proto::kMagic, 4) == 0 &&
+                resp[5] == static_cast<uint8_t>(proto::WireMsgType::StunResp) &&
+                std::memcmp(resp + 8, &reqId, 8) == 0)
+            {
+                outPort = ReadBE16(resp + 20);
+                std::memcpy(outIp, resp + 16, 4);
+                return outPort > 0;
+            }
+            if (n >= 20 && resp[0] == 0x01 && resp[1] == 0x01 &&
+                resp[4] == 0x21 && resp[5] == 0x12 && resp[6] == 0xA4 && resp[7] == 0x42 &&
+                std::memcmp(resp + 8, &reqId, 8) == 0 &&
+                resp[18] == m_NoncePrefix[0] && resp[19] == m_NoncePrefix[1])
+            {
+                outTargetIdx = static_cast<int>(resp[16]);
+                outProbeKind = resp[17];
+                uint16_t attrTotal = ReadBE16(resp + 2);
+                int pos = 20;
+                int limit = std::min(static_cast<int>(n), 20 + static_cast<int>(attrTotal));
+                while (pos + 4 <= limit)
+                {
+                    uint16_t attrType = ReadBE16(resp + pos);
+                    uint16_t attrLen = ReadBE16(resp + pos + 2);
+                    const uint8_t* val = resp + pos + 4;
+                    if (pos + 4 + attrLen > limit) break;
+                    if (attrType == 0x0020 && attrLen >= 8 && val[1] == 0x01)
+                    {
+                        outPort = static_cast<uint16_t>(ReadBE16(val + 2) ^ 0x2112U);
+                        outIp[0] = val[4] ^ 0x21;
+                        outIp[1] = val[5] ^ 0x12;
+                        outIp[2] = val[6] ^ 0xA4;
+                        outIp[3] = val[7] ^ 0x42;
+                        break;
+                    }
+                    if (attrType == 0x0001 && attrLen >= 8 && val[1] == 0x01 && outPort == 0)
+                    {
+                        outPort = ReadBE16(val + 2);
+                        std::memcpy(outIp, val + 4, 4);
+                    }
+                    pos += 4 + ((attrLen + 3) & ~3);
+                }
+                return outPort > 0;
+            }
+            return false;
+        };
 
         int nextSendSeq = 0;
         std::vector<natpunch::StunObservation> natObs;
-        uint16_t srflxPort = 0;
-        auto sendStunTo = [&](StunTarget& target)
+        std::vector<sockaddr_in> responsiveServers;
+        bool ipChangedReply = false;
+        bool portChangedReply = false;
+
+        auto ensureResolved = [&](size_t idx) -> bool
         {
-            if (!target.resolved) return;
-            if (target.sendSeq < 0) target.sendSeq = nextSendSeq++;
+            if (idx >= stunTargets.size()) return false;
+            auto& t = stunTargets[idx];
+            if (t.resolved) return true;
+            if (!ResolveIPv4(t.host.c_str(), t.port, t.addr4)) return false;
+            for (size_t j = 0; j < stunTargets.size(); ++j)
+            {
+                if (j == idx || !stunTargets[j].resolved) continue;
+                if (stunTargets[j].port == t.port &&
+                    stunTargets[j].addr4.sin_addr.s_addr == t.addr4.sin_addr.s_addr)
+                {
+                    return false;
+                }
+            }
+            t.resolved = true;
+            if (!m_HasStunKeepaliveAddr)
+            {
+                m_StunKeepaliveAddr = t.addr4;
+                m_HasStunKeepaliveAddr = true;
+            }
+            return true;
+        };
+
+        auto sendStunTo = [&](size_t idx, uint8_t probeKind = 0)
+        {
+            if (idx >= stunTargets.size() || !stunTargets[idx].resolved) return;
+            auto& target = stunTargets[idx];
+            if (probeKind == 0 && target.sendSeq < 0) target.sendSeq = nextSendSeq++;
             sockaddr_storage stunSs{};
             std::memcpy(&stunSs, &target.addr4, sizeof(sockaddr_in));
-            RawSendTo(m_Sock4, stunSs, sizeof(sockaddr_in), rfcReq, sizeof(rfcReq));
-            if (target.tryBothFormats)
+            std::vector<uint8_t> rfcReq;
+            buildRfcRequest(static_cast<uint8_t>(idx), probeKind, rfcReq);
+            RawSendTo(m_Sock4, stunSs, sizeof(sockaddr_in), rfcReq.data(), rfcReq.size());
+            if (probeKind == 0 && target.tryBothFormats)
             {
                 RawSendTo(m_Sock4, stunSs, sizeof(sockaddr_in), osmReq, sizeof(osmReq));
             }
         };
 
-        bool stunResolved = false;
-        auto waitStunReply = [&](uint64_t waitDeadlineMs, size_t wantObs = 1)
+        auto waitStunReply = [&](uint64_t waitDeadlineMs, size_t wantObs, bool stopOnCone, bool stopOnIpChange = false)
         {
-            while (natObs.size() < wantObs)
+            while (natObs.size() < wantObs || stopOnIpChange)
             {
-                if (wantObs > 1 && natObs.size() >= 2 &&
+                if (stopOnIpChange && ipChangedReply) break;
+                if (!stopOnIpChange && stopOnCone && natObs.size() >= 2 &&
                     natpunch::ClassifyNat(natObs).kind == natpunch::NatKind::Cone)
+                {
                     break;
+                }
                 uint64_t nowMs = NowMillis();
                 if (nowMs >= waitDeadlineMs) break;
                 int remMs = static_cast<int>(waitDeadlineMs - nowMs);
@@ -420,159 +550,228 @@ namespace osmium::mobile
 
                 uint16_t mappedPort = 0;
                 uint8_t mappedIp[4]{};
+                int targetIdx = -1;
+                uint8_t probeKind = 0;
+                if (!parseStunResp(resp, n, mappedPort, mappedIp, targetIdx, probeKind)) continue;
 
-                if (n >= 24 && std::memcmp(resp, proto::kMagic, 4) == 0 &&
-                    resp[5] == static_cast<uint8_t>(proto::WireMsgType::StunResp) &&
-                    std::memcmp(resp + 8, &reqId, 8) == 0)
+                const StunTarget* source = nullptr;
+                if (targetIdx >= 0 && static_cast<size_t>(targetIdx) < stunTargets.size() &&
+                    stunTargets[targetIdx].sendSeq >= 0)
                 {
-                    mappedPort = ReadBE16(resp + 20);
-                    std::memcpy(mappedIp, resp + 16, 4);
+                    source = &stunTargets[targetIdx];
                 }
-                else if (n >= 20 && resp[0] == 0x01 && resp[1] == 0x01 &&
-                         resp[4] == 0x21 && resp[5] == 0x12 && resp[6] == 0xA4 && resp[7] == 0x42 &&
-                         std::memcmp(resp + 8, rfcReq + 8, 12) == 0)
+                else
                 {
-                    uint16_t attrTotal = ReadBE16(resp + 2);
-                    int pos = 20;
-                    int limit = std::min(static_cast<int>(n), 20 + static_cast<int>(attrTotal));
-                    while (pos + 4 <= limit)
+                    for (const auto& t : stunTargets)
                     {
-                        uint16_t attrType = ReadBE16(resp + pos);
-                        uint16_t attrLen = ReadBE16(resp + pos + 2);
-                        const uint8_t* val = resp + pos + 4;
-                        if (pos + 4 + attrLen > limit) break;
-                        if (attrType == 0x0020 && attrLen >= 8 && val[1] == 0x01)
+                        if (t.sendSeq >= 0 && t.addr4.sin_addr.s_addr == from.sin_addr.s_addr &&
+                            t.addr4.sin_port == from.sin_port)
                         {
-                            mappedPort = static_cast<uint16_t>(ReadBE16(val + 2) ^ 0x2112U);
-                            mappedIp[0] = val[4] ^ 0x21;
-                            mappedIp[1] = val[5] ^ 0x12;
-                            mappedIp[2] = val[6] ^ 0xA4;
-                            mappedIp[3] = val[7] ^ 0x42;
+                            source = &t;
                             break;
                         }
-                        if (attrType == 0x0001 && attrLen >= 8 && val[1] == 0x01 && mappedPort == 0)
-                        {
-                            mappedPort = ReadBE16(val + 2);
-                            std::memcpy(mappedIp, val + 4, 4);
-                        }
-                        pos += 4 + ((attrLen + 3) & ~3);
                     }
                 }
+                if (!source) continue;
 
-                if (mappedPort > 0)
+                if (from.sin_addr.s_addr != source->addr4.sin_addr.s_addr) ipChangedReply = true;
+                if (from.sin_port != source->addr4.sin_port) portChangedReply = true;
+                if (probeKind != 0) continue;
+
+                sockaddr_in mapped4{};
+                mapped4.sin_family = AF_INET;
+                std::memcpy(&mapped4.sin_addr, mappedIp, 4);
+                mapped4.sin_port = htons(mappedPort);
+
+                natpunch::StunObservation ob;
+                ob.serverIp = ntohl(source->addr4.sin_addr.s_addr);
+                ob.serverPort = source->port;
+                ob.mappedIp = ntohl(mapped4.sin_addr.s_addr);
+                ob.mappedPort = mappedPort;
+                ob.sendSeq = source->sendSeq;
+
+                bool seenServer = false;
+                for (const auto& prev : natObs)
                 {
-                    sockaddr_in mapped4{};
-                    mapped4.sin_family = AF_INET;
-                    std::memcpy(&mapped4.sin_addr, mappedIp, 4);
-                    mapped4.sin_port = htons(mappedPort);
-
-                    natpunch::StunObservation ob;
-                    ob.serverIp = ntohl(from.sin_addr.s_addr);
-                    ob.serverPort = ntohs(from.sin_port);
-                    ob.mappedIp = ntohl(mapped4.sin_addr.s_addr);
-                    ob.mappedPort = mappedPort;
-                    bool seenServer = false;
-                    for (const auto& prev : natObs)
+                    if (prev.serverIp == ob.serverIp && prev.serverPort == ob.serverPort)
                     {
-                        seenServer |= prev.serverIp == ob.serverIp && prev.serverPort == ob.serverPort;
+                        seenServer = true;
+                        break;
                     }
-                    if (!seenServer)
-                    {
-                        for (const auto& t : stunTargets)
-                        {
-                            if (t.resolved && t.addr4.sin_addr.s_addr == from.sin_addr.s_addr &&
-                                t.addr4.sin_port == from.sin_port)
-                            {
-                                ob.sendSeq = t.sendSeq;
-                                break;
-                            }
-                        }
-                        natObs.push_back(ob);
-                    }
-                    if (stunResolved) continue;
-                    srflxPort = mappedPort;
-                    if (natpunch::IsValidStunMappedIPv4(ntohl(mapped4.sin_addr.s_addr)))
-                    {
-                        CandidateEndpoint srflx;
-                        std::memcpy(&srflx.addr, &mapped4, sizeof(sockaddr_in));
-                        srflx.addrLen = sizeof(sockaddr_in);
-                        srflx.type = "srflx";
-                        srflx.tier = 3;
-                        bool dup = false;
-                        for (const auto& c : candidates)
-                        {
-                            if (IsSameAddr(c.addr, srflx.addr)) { dup = true; break; }
-                        }
-                        if (!dup) candidates.push_back(srflx);
-                    }
-                    m_StunKeepaliveAddr = from;
-                    m_HasStunKeepaliveAddr = true;
-                    stunResolved = true;
+                }
+                if (!seenServer)
+                {
+                    natObs.push_back(ob);
+                    responsiveServers.push_back(source->addr4);
                 }
             }
         };
 
         const uint64_t totalStunDeadline = NowMillis() + 950ULL;
-        if (!stunTargets.empty() && ResolveIPv4(stunTargets[0].host.c_str(), stunTargets[0].port, stunTargets[0].addr4))
+        size_t wave0Sent = 0;
+        for (size_t i = 0; i < stunTargets.size() && wave0Sent < 3 && NowMillis() < totalStunDeadline; ++i)
         {
-            stunTargets[0].resolved = true;
-            m_StunKeepaliveAddr = stunTargets[0].addr4;
-            m_HasStunKeepaliveAddr = true;
-            sendStunTo(stunTargets[0]);
-            waitStunReply(std::min<uint64_t>(NowMillis() + 160ULL, totalStunDeadline));
+            if (ensureResolved(i))
+            {
+                sendStunTo(i, 0);
+                ++wave0Sent;
+            }
+        }
+        if (wave0Sent > 0)
+        {
+            waitStunReply(std::min<uint64_t>(NowMillis() + 260ULL, totalStunDeadline), 3, true);
         }
 
-        if (!stunResolved && NowMillis() < totalStunDeadline)
+        if (natObs.size() < 3 &&
+            !(natObs.size() >= 2 && natpunch::ClassifyNat(natObs).kind == natpunch::NatKind::Cone) &&
+            NowMillis() < totalStunDeadline)
         {
-            for (size_t i = 0; i < stunTargets.size(); ++i)
+            for (size_t i = 0; i < stunTargets.size() && NowMillis() < totalStunDeadline; ++i)
             {
-                if (NowMillis() >= totalStunDeadline) break;
-                if (!stunTargets[i].resolved &&
-                    ResolveIPv4(stunTargets[i].host.c_str(), stunTargets[i].port, stunTargets[i].addr4))
+                if (!ensureResolved(i)) continue;
+                const bool answered = std::any_of(natObs.begin(), natObs.end(),
+                    [&](const natpunch::StunObservation& o) { return o.sendSeq == stunTargets[i].sendSeq; });
+                if (!answered) sendStunTo(i, 0);
+            }
+            waitStunReply(totalStunDeadline, 4, true);
+        }
+
+        std::vector<CandidateEndpoint> stunCandidates;
+        if (!natObs.empty())
+        {
+            natpunch::NatInfo prelim = natpunch::ClassifyNat(natObs);
+            uint16_t extraBindPort = 0;
+
+            if (natObs.size() >= 2 &&
+                (prelim.kind == natpunch::NatKind::SymEasy || prelim.kind == natpunch::NatKind::SymHard) &&
+                prelim.publicIp != 0)
+            {
+                uint16_t minP = 65535, maxP = 0;
+                size_t cntOnIp = 0;
+                sockaddr_in probeSrv{};
+                bool hasProbeSrv = false;
+                for (size_t i = 0; i < natObs.size(); ++i)
                 {
-                    stunTargets[i].resolved = true;
-                    if (!m_HasStunKeepaliveAddr)
+                    if (natObs[i].mappedIp != prelim.publicIp) continue;
+                    minP = std::min(minP, natObs[i].mappedPort);
+                    maxP = std::max(maxP, natObs[i].mappedPort);
+                    ++cntOnIp;
+                    if (!hasProbeSrv && i < responsiveServers.size())
                     {
-                        m_StunKeepaliveAddr = stunTargets[i].addr4;
+                        probeSrv = responsiveServers[i];
+                        hasProbeSrv = true;
+                    }
+                }
+                if (cntOnIp >= 2 && hasProbeSrv &&
+                    static_cast<int>(maxP) - static_cast<int>(minP) <= natpunch::kMaxEasySpan)
+                {
+                    int extraSock = OpenExtraPunchSocket();
+                    if (extraSock >= 0)
+                    {
+                        std::vector<uint8_t> extraReq;
+                        buildRfcRequest(0xFE, 0, extraReq);
+                        sockaddr_storage ss{};
+                        std::memcpy(&ss, &probeSrv, sizeof(sockaddr_in));
+                        RawSendTo(extraSock, ss, sizeof(sockaddr_in), extraReq.data(), extraReq.size());
+
+                        const uint64_t exDeadline = NowMillis() + 180ULL;
+                        while (NowMillis() < exDeadline)
+                        {
+                            int rem = static_cast<int>(exDeadline - NowMillis());
+                            if (rem <= 0) break;
+                            pollfd epfd{extraSock, POLLIN, 0};
+                            if (::poll(&epfd, 1, rem) <= 0) break;
+                            uint8_t resp[256]{};
+                            sockaddr_in from{};
+                            socklen_t fromLen = sizeof(from);
+                            ssize_t n = ::recvfrom(extraSock, resp, sizeof(resp), 0,
+                                                   reinterpret_cast<sockaddr*>(&from), &fromLen);
+                            if (n <= 0) continue;
+                            uint16_t mp = 0;
+                            uint8_t mip[4]{};
+                            int tidx = -1;
+                            uint8_t pkind = 0;
+                            if (parseStunResp(resp, n, mp, mip, tidx, pkind) && tidx == 0xFE)
+                            {
+                                sockaddr_in m4{};
+                                std::memcpy(&m4.sin_addr, mip, 4);
+                                if (ntohl(m4.sin_addr.s_addr) == prelim.publicIp) extraBindPort = mp;
+                                break;
+                            }
+                        }
+                        ::close(extraSock);
+                    }
+                }
+            }
+            else if (prelim.kind == natpunch::NatKind::Cone)
+            {
+                size_t sentFilter = 0;
+                for (size_t i = 0; i < stunTargets.size() && sentFilter < 2; ++i)
+                {
+                    if (stunTargets[i].sendSeq < 0) continue;
+                    const bool answered = std::any_of(natObs.begin(), natObs.end(),
+                        [&](const natpunch::StunObservation& o) { return o.sendSeq == stunTargets[i].sendSeq; });
+                    if (!answered) continue;
+                    sendStunTo(i, 2);
+                    sendStunTo(i, 1);
+                    ++sentFilter;
+                }
+                if (sentFilter > 0)
+                {
+                    waitStunReply(NowMillis() + 110ULL, natObs.size() + 1, false, true);
+                }
+            }
+
+            m_LocalNat = natpunch::ClassifyNat(natObs, extraBindPort);
+            if (m_LocalNat.kind == natpunch::NatKind::Cone)
+            {
+                if (ipChangedReply) m_LocalNat.filtering = natpunch::NatFiltering::FullCone;
+                else if (portChangedReply) m_LocalNat.filtering = natpunch::NatFiltering::RestrictedCone;
+                else m_LocalNat.filtering = natpunch::NatFiltering::PortRestricted;
+            }
+
+            uint16_t primarySrflxPort = 0;
+            auto emitSrflx = [&](uint32_t hostIp, uint16_t port) -> bool
+            {
+                if (!natpunch::IsValidStunMappedIPv4(hostIp) || port == 0) return false;
+                sockaddr_in mapped4{};
+                mapped4.sin_family = AF_INET;
+                mapped4.sin_addr.s_addr = htonl(hostIp);
+                mapped4.sin_port = htons(port);
+                CandidateEndpoint srflx;
+                std::memcpy(&srflx.addr, &mapped4, sizeof(sockaddr_in));
+                srflx.addrLen = sizeof(sockaddr_in);
+                srflx.type = "srflx";
+                srflx.tier = 3;
+                if (!appendUnique(stunCandidates, srflx)) return false;
+                if (std::find(m_LocalPublicIps.begin(), m_LocalPublicIps.end(), hostIp) == m_LocalPublicIps.end())
+                {
+                    m_LocalPublicIps.push_back(hostIp);
+                }
+                return true;
+            };
+
+            int earliestSeq = 0x7fffffff;
+            for (size_t i = 0; i < natObs.size(); ++i)
+            {
+                const auto& ob = natObs[i];
+                if (ob.mappedIp == m_LocalNat.publicIp && ob.sendSeq < earliestSeq)
+                {
+                    earliestSeq = ob.sendSeq;
+                    primarySrflxPort = ob.mappedPort;
+                    if (i < responsiveServers.size())
+                    {
+                        m_StunKeepaliveAddr = responsiveServers[i];
                         m_HasStunKeepaliveAddr = true;
                     }
                 }
-                sendStunTo(stunTargets[i]);
             }
-            waitStunReply(std::min<uint64_t>(NowMillis() + 340ULL, totalStunDeadline));
-        }
+            if (primarySrflxPort == 0) primarySrflxPort = natObs.front().mappedPort;
+            emitSrflx(m_LocalNat.publicIp, primarySrflxPort);
 
-        if (!stunResolved && NowMillis() < totalStunDeadline)
-        {
-            for (auto& target : stunTargets)
-            {
-                sendStunTo(target);
-            }
-            waitStunReply(totalStunDeadline);
-        }
-
-        // NAT type: compare the mappings that different STUN servers see for this socket.
-        if (stunResolved)
-        {
-            const uint64_t probeDeadline = NowMillis() + 250ULL;
-            for (auto& t : stunTargets)
-            {
-                if (NowMillis() >= probeDeadline) break;
-                bool answered = false;
-                for (const auto& ob : natObs)
-                {
-                    answered |= t.resolved && ob.serverIp == ntohl(t.addr4.sin_addr.s_addr) &&
-                        ob.serverPort == t.port;
-                }
-                if (answered) continue;
-                if (!t.resolved) t.resolved = ResolveIPv4(t.host.c_str(), t.port, t.addr4);
-                sendStunTo(t);
-            }
-            waitStunReply(probeDeadline, 3);
-
-            m_LocalNat = natpunch::ClassifyNat(natObs);
             const std::string natType = natpunch::EncodeNatType(m_LocalNat);
-            const uint16_t natPort = natpunch::NatCandidatePort(natObs, srflxPort);
+            const uint16_t natPort = natpunch::NatCandidatePort(natObs, primarySrflxPort,
+                                                                m_LocalNat.publicIp, m_LocalNat.basePort);
             if (!natType.empty() && natPort != 0 &&
                 natpunch::ClassifyIPv4(m_LocalNat.publicIp) == natpunch::IPv4Class::Public)
             {
@@ -585,11 +784,25 @@ namespace osmium::mobile
                 natCand.addrLen = sizeof(sockaddr_in);
                 natCand.type = natType;
                 natCand.tier = 3;
-                candidates.push_back(natCand);
+                stunCandidates.push_back(natCand);
             }
-            LOGI("NAT type %s (delta=%d, base=%u, %zu STUN servers answered)",
-                 natpunch::NatKindName(m_LocalNat.kind), m_LocalNat.delta, m_LocalNat.basePort, natObs.size());
+
+            for (const auto& ob : natObs)
+            {
+                if (ob.mappedIp != m_LocalNat.publicIp && emitSrflx(ob.mappedIp, ob.mappedPort)) break;
+            }
+
+            LOGI("NAT type %s (filtering=%s, delta=%d, base=%u, extraBind=%u, %zu STUN servers answered)",
+                 natpunch::NatKindName(m_LocalNat.kind), natpunch::NatFilteringName(m_LocalNat.filtering),
+                 m_LocalNat.delta, m_LocalNat.basePort, extraBindPort, natObs.size());
         }
+
+        std::vector<CandidateEndpoint> candidates;
+        for (const auto& c : primaryLan4) appendUnique(candidates, c);
+        for (const auto& c : directPub4) appendUnique(candidates, c);
+        for (const auto& c : stunCandidates) appendUnique(candidates, c);
+        for (const auto& c : pub6List) appendUnique(candidates, c);
+        for (const auto& c : vpnList) appendUnique(candidates, c);
 
         // Windows always advertises a loopback candidate so same-machine /
         // emulator peers can hole-punch without NAT. Omitting it made the
@@ -604,7 +817,7 @@ namespace osmium::mobile
             loopback.addrLen = sizeof(sockaddr_in);
             loopback.type = "loopback";
             loopback.tier = 1;
-            candidates.push_back(loopback);
+            appendUnique(candidates, loopback);
         }
 
         outCandidatesJson = BuildCandidatesJson(candidates);
@@ -745,41 +958,6 @@ namespace osmium::mobile
             return false;
         }
 
-        natpunch::NatKind peerNat = natpunch::NatKind::Unknown;
-        int peerNatDelta = 0;
-        uint16_t peerNatPort = 0;
-        uint32_t peerPublicIp = 0; // network byte order
-        for (const auto& c : peerCandidates)
-        {
-            if (c.addr.ss_family != AF_INET || c.tier != 3) continue;
-            const auto* sa = reinterpret_cast<const sockaddr_in*>(&c.addr);
-            if (natpunch::DecodeNatType(c.type, peerNat, peerNatDelta))
-            {
-                peerNatPort = ntohs(sa->sin_port);
-                peerPublicIp = sa->sin_addr.s_addr;
-                break;
-            }
-            if (peerPublicIp == 0) peerPublicIp = sa->sin_addr.s_addr;
-        }
-        const natpunch::PunchPlan plan = peerPublicIp != 0
-                                             ? natpunch::PlanPunch(m_LocalNat, peerNat, peerNatDelta, peerNatPort)
-                                             : natpunch::PunchPlan{};
-        if (!plan.IsDefault())
-        {
-            punchTimeoutMs = std::max(punchTimeoutMs, static_cast<int32_t>(plan.minTimeoutMs));
-            while (static_cast<int>(m_ExtraSocks.size()) < plan.extraSockets)
-            {
-                int xs = OpenExtraPunchSocket();
-                if (xs < 0) break;
-                m_ExtraSocks.push_back(xs);
-            }
-            if (plan.sweepPorts && !m_PortSweep) m_PortSweep = std::make_unique<natpunch::PortSweep>();
-            LOGI("NAT punch plan (attempt %d): local=%s peer=%s extraSockets=%zu predictedPorts=%zu sweep=%d "
-                 "timeout=%dms",
-                 attempt, natpunch::NatKindName(m_LocalNat.kind), natpunch::NatKindName(peerNat),
-                 m_ExtraSocks.size(), plan.peerPorts.size(), plan.sweepPorts ? 1 : 0, punchTimeoutMs);
-        }
-
         if (attempt >= 2)
         {
             std::vector<CandidateEndpoint> expanded;
@@ -824,10 +1002,114 @@ namespace osmium::mobile
             }
         }
 
-        bool hasTier1 = false;
+        bool hasRealLan = false;
+        bool hasTier2 = false;
+        std::vector<CandidateEndpoint> peerPublicEps;
+        std::vector<uint32_t> peerLanIps;
+        std::vector<uint32_t> peerPublicIps;
         for (const auto& c : peerCandidates)
         {
-            if (c.tier == 1) hasTier1 = true;
+            if (c.tier == 1 && c.type != "loopback")
+            {
+                hasRealLan = true;
+                if (c.addr.ss_family == AF_INET)
+                {
+                    peerLanIps.push_back(ntohl(reinterpret_cast<const sockaddr_in*>(&c.addr)->sin_addr.s_addr));
+                }
+            }
+            else if (c.tier == 2 && m_Sock6 >= 0)
+            {
+                hasTier2 = true;
+            }
+            else if (c.tier == 3 && c.addr.ss_family == AF_INET)
+            {
+                peerPublicEps.push_back(c);
+                const uint32_t pubHost = ntohl(reinterpret_cast<const sockaddr_in*>(&c.addr)->sin_addr.s_addr);
+                if (std::find(peerPublicIps.begin(), peerPublicIps.end(), pubHost) == peerPublicIps.end())
+                {
+                    peerPublicIps.push_back(pubHost);
+                }
+            }
+        }
+
+        natpunch::NatKind peerNat = natpunch::NatKind::Unknown;
+        int peerNatDelta = 0;
+        uint16_t peerNatPort = 0;
+        uint16_t peerSrflxPort = 0;
+        uint32_t peerPublicIp = 0; // network byte order
+        for (const auto& c : peerCandidates)
+        {
+            if (c.addr.ss_family != AF_INET || c.tier != 3) continue;
+            const auto* sa = reinterpret_cast<const sockaddr_in*>(&c.addr);
+            if (natpunch::DecodeNatType(c.type, peerNat, peerNatDelta))
+            {
+                peerNatPort = ntohs(sa->sin_port);
+                peerPublicIp = sa->sin_addr.s_addr;
+                break;
+            }
+        }
+        for (const auto& c : peerCandidates)
+        {
+            if (c.addr.ss_family != AF_INET || c.tier != 3) continue;
+            const auto* sa = reinterpret_cast<const sockaddr_in*>(&c.addr);
+            if (peerPublicIp == 0) peerPublicIp = sa->sin_addr.s_addr;
+            if (sa->sin_addr.s_addr == peerPublicIp && peerSrflxPort == 0 &&
+                c.type.rfind(natpunch::kNatTypePrefix, 0) != 0)
+            {
+                peerSrflxPort = ntohs(sa->sin_port);
+            }
+        }
+
+        bool samePublicIp = false;
+        for (uint32_t lp : m_LocalPublicIps)
+        {
+            if (std::find(peerPublicIps.begin(), peerPublicIps.end(), lp) != peerPublicIps.end())
+            {
+                samePublicIp = true;
+                break;
+            }
+        }
+        const bool knownDifferentPublicIp = !m_LocalPublicIps.empty() && !peerPublicIps.empty() && !samePublicIp;
+        bool sameLanSubnet = false;
+        for (uint32_t llan : m_LocalLanIps)
+        {
+            for (uint32_t planIp : peerLanIps)
+            {
+                if (natpunch::IsSameSubnet24(llan, planIp))
+                {
+                    sameLanSubnet = true;
+                    break;
+                }
+            }
+            if (sameLanSubnet) break;
+        }
+        const bool likelySameLan =
+            samePublicIp ||
+            (sameLanSubnet && !knownDifferentPublicIp) ||
+            (hasRealLan && (m_LocalPublicIps.empty() || peerPublicIps.empty()));
+
+        const uint16_t effectivePeerBase = peerNatPort != 0 ? peerNatPort : peerSrflxPort;
+        const natpunch::PunchPlan plan = peerPublicIp != 0
+                                             ? natpunch::PlanPunch(m_LocalNat, peerNat, peerNatDelta, effectivePeerBase)
+                                             : natpunch::PunchPlan{};
+        if (!plan.IsDefault())
+        {
+            punchTimeoutMs = std::max(punchTimeoutMs, static_cast<int32_t>(plan.minTimeoutMs));
+            if (plan.sweepPorts)
+            {
+                const uint16_t h1 = peerSrflxPort != 0 ? peerSrflxPort : peerNatPort;
+                const uint16_t h2 = (peerNatPort != 0 && peerNatPort != h1) ? peerNatPort : 0;
+                const bool needFreshSweep =
+                    !m_PortSweep || plan.extraSockets > 0 ||
+                    m_SweepHintIp != peerPublicIp || m_SweepHintPort1 != h1 || m_SweepHintPort2 != h2;
+                if (needFreshSweep)
+                {
+                    m_PortSweep = std::make_unique<natpunch::PortSweep>(h1, h2);
+                    m_SweepHintIp = peerPublicIp;
+                    m_SweepHintPort1 = h1;
+                    m_SweepHintPort2 = h2;
+                }
+            }
         }
 
         uint8_t punchPkt[24]{};
@@ -842,25 +1124,42 @@ namespace osmium::mobile
         punchAckPkt[4] = proto::kVersion;
         punchAckPkt[5] = static_cast<uint8_t>(proto::WireMsgType::PunchAck);
         punchAckPkt[6] = static_cast<uint8_t>(m_LocalRole);
+        punchAckPkt[7] = 0;
         std::memcpy(punchAckPkt + 8, m_SessionToken, 16);
 
+        uint8_t punchNomPkt[24]{};
+        std::memcpy(punchNomPkt, punchAckPkt, sizeof(punchNomPkt));
+        punchNomPkt[7] = natpunch::kPunchFlagNominate;
+
+        const bool localIsSym =
+            (m_LocalNat.kind == natpunch::NatKind::SymEasy || m_LocalNat.kind == natpunch::NatKind::SymHard);
+        const bool isController = (m_LocalRole == proto::PeerRole::Client);
+
         const uint64_t tStart = NowMillis();
-        // No tier staggering: every candidate and every strategy starts at t=0, so
-        // nothing is spent waiting for a tier that may never answer.
-        const uint64_t tStartTier2 = 0;
-        const uint64_t tStartTier3 = 0;
+        const uint64_t tStartNonLan = likelySameLan ? 220ULL : 0ULL;
+        const uint64_t tStartPlan = likelySameLan ? 380ULL : ((hasTier2 && m_HasPublicV6) ? 100ULL : 0ULL);
         const uint64_t deadline = tStart + static_cast<uint64_t>(std::max(500, punchTimeoutMs));
 
         uint64_t lastBlastMs = 0;
         uint64_t lastStunKeepaliveMs = 0;
+        uint64_t upgradeWaitDeadline = 0;
         uint64_t ackGraceDeadline = 0;
+        uint64_t lastNominateMs = 0;
         bool receivedPunch = false;
         bool receivedAck = false;
+        bool localNominated = false;
+        bool peerNominated = false;
+        bool earlyDataReady = false;
+        bool planSocketsOpened = false;
+        bool unknownNeighborSent = false;
         int bestTier = 99;
         sockaddr_storage bestPeer{};
         socklen_t bestPeerLen = 0;
         int bestSock = -1;
         uint64_t lastSprayMs = 0;
+        int peerPortSprayWaves = 0;
+        int anchorWave0Count = 0;
+        int anchorWave1Count = 0;
         int sweepSent = 0;
         int txFailCount = 0;
         int lastTxErr = 0;
@@ -873,21 +1172,48 @@ namespace osmium::mobile
         sprayDst4->sin_family = AF_INET;
         sprayDst4->sin_addr.s_addr = peerPublicIp;
 
+        auto beginNomination = [&](uint64_t nowMs)
+        {
+            if (localNominated || bestSock < 0) return;
+            localNominated = true;
+            lastNominateMs = nowMs;
+            for (int k = 0; k < 2; ++k)
+            {
+                RawSendTo(bestSock, bestPeer, bestPeerLen, punchNomPkt, sizeof(punchNomPkt));
+            }
+            ackGraceDeadline = nowMs + 90ULL;
+        };
+
+        LOGI("Direct punch start (attempt=%d role=%d sameLan=%d local=%s/%s peer=%s mode=%s timeout=%dms)",
+             attempt, static_cast<int>(m_LocalRole), likelySameLan ? 1 : 0,
+             natpunch::NatKindName(m_LocalNat.kind), natpunch::NatFilteringName(m_LocalNat.filtering),
+             natpunch::NatKindName(peerNat), natpunch::PunchModeName(plan.mode), punchTimeoutMs);
+
         while (!m_Closed.load(std::memory_order_acquire) && !IsHostCancelled())
         {
             uint64_t now = NowMillis();
             if (now >= deadline) break;
+            if (peerNominated || earlyDataReady) break;
             if (ackGraceDeadline > 0 && now >= ackGraceDeadline) break;
 
+            if (isController && receivedAck && !localNominated &&
+                upgradeWaitDeadline > 0 && now >= upgradeWaitDeadline)
+            {
+                beginNomination(now);
+            }
+
             uint64_t elapsed = now - tStart;
-            const uint64_t blastInterval = elapsed < 300ULL ? 20ULL : (elapsed < 1000ULL ? 40ULL : 80ULL);
+            const uint64_t blastInterval =
+                (likelySameLan && elapsed < 240ULL) ? 15ULL
+                : (elapsed < 350ULL ? 25ULL : (elapsed < 1000ULL ? 45ULL : 80ULL));
             if (lastBlastMs == 0 || now - lastBlastMs >= blastInterval)
             {
                 lastBlastMs = now;
                 for (const auto& cand : peerCandidates)
                 {
-                    if (cand.tier == 2 && (elapsed < tStartTier2 || m_Sock6 < 0)) continue;
-                    if (cand.tier == 3 && elapsed < tStartTier3) continue;
+                    if (cand.tier > 1 && elapsed < tStartNonLan) continue;
+                    if (cand.tier == 2 && m_Sock6 < 0) continue;
+                    if (receivedAck && cand.tier > bestTier) continue;
                     int txSock = (cand.addr.ss_family == AF_INET6) ? m_Sock6 : m_Sock4;
                     if (txSock >= 0 && !RawSendTo(txSock, cand.addr, cand.addrLen, punchPkt, sizeof(punchPkt)))
                     {
@@ -895,7 +1221,25 @@ namespace osmium::mobile
                         if (errno != 0) lastTxErr = errno;
                     }
                 }
-                if (m_HasStunKeepaliveAddr && (attempt >= 2 || elapsed >= 450ULL) &&
+                if (plan.IsDefault() && peerNat == natpunch::NatKind::Unknown &&
+                    peerPublicIp != 0 && peerSrflxPort != 0 && !receivedPunch &&
+                    !unknownNeighborSent && elapsed >= tStartNonLan && (attempt >= 2 || elapsed >= 550ULL))
+                {
+                    unknownNeighborSent = true;
+                    for (int off = 1; off <= 8; ++off)
+                    {
+                        for (int sgn : {1, -1})
+                        {
+                            const int p = static_cast<int>(peerSrflxPort) + sgn * off;
+                            if (p >= 1024 && p <= 65535)
+                            {
+                                sprayDst4->sin_port = htons(static_cast<uint16_t>(p));
+                                RawSendTo(m_Sock4, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
+                            }
+                        }
+                    }
+                }
+                if (m_HasStunKeepaliveAddr && !localIsSym && (attempt >= 2 || elapsed >= 450ULL) &&
                     (lastStunKeepaliveMs == 0 || now - lastStunKeepaliveMs >= 350ULL))
                 {
                     lastStunKeepaliveMs = now;
@@ -912,47 +1256,175 @@ namespace osmium::mobile
                 }
                 if (receivedPunch && bestSock >= 0)
                 {
-                    RawSendTo(bestSock, bestPeer, bestPeerLen, punchAckPkt, sizeof(punchAckPkt));
+                    const uint8_t* ackBytes = localNominated ? punchNomPkt : punchAckPkt;
+                    RawSendTo(bestSock, bestPeer, bestPeerLen, ackBytes, 24);
                 }
             }
 
-            if (!plan.IsDefault() && !receivedPunch)
+            if (localNominated && bestSock >= 0 && now - lastNominateMs >= 25ULL)
             {
+                lastNominateMs = now;
+                RawSendTo(bestSock, bestPeer, bestPeerLen, punchNomPkt, sizeof(punchNomPkt));
+            }
+
+            if (!plan.IsDefault() && !receivedPunch && elapsed >= tStartPlan)
+            {
+                const uint64_t planElapsed = elapsed - tStartPlan;
+                if (!planSocketsOpened)
+                {
+                    planSocketsOpened = true;
+                    while (static_cast<int>(m_ExtraSocks.size()) < plan.extraSockets)
+                    {
+                        int xs = OpenExtraPunchSocket();
+                        if (xs < 0) break;
+                        m_ExtraSocks.push_back(xs);
+                    }
+                    LOGI("NAT punch plan active (attempt=%d mode=%s extraSockets=%zu predictedPorts=%zu sweep=%d/%d)",
+                         attempt, natpunch::PunchModeName(plan.mode), m_ExtraSocks.size(),
+                         plan.peerPorts.size(), plan.sweepPorts ? 1 : 0, plan.sweepPortsPerSocket);
+                }
+
                 punchSocks.clear();
                 if (m_Sock4 >= 0) punchSocks.push_back(m_Sock4);
                 punchSocks.insert(punchSocks.end(), m_ExtraSocks.begin(), m_ExtraSocks.end());
 
-                if (lastSprayMs == 0 || now - lastSprayMs >= static_cast<uint64_t>(natpunch::kSprayIntervalMs))
+                if (plan.mode == natpunch::PunchMode::SymToCone_SymSide)
                 {
-                    lastSprayMs = now;
-                    for (int xs : punchSocks)
+                    if (lastSprayMs == 0 || now - lastSprayMs >= 160ULL)
                     {
-                        for (const auto& cand : peerCandidates)
+                        const int burst = (lastSprayMs == 0) ? 2 : 1;
+                        lastSprayMs = now;
+                        for (int xs : punchSocks)
                         {
-                            if (cand.tier == 3 && cand.addr.ss_family == AF_INET)
-                                RawSendTo(xs, cand.addr, cand.addrLen, punchPkt, sizeof(punchPkt));
-                        }
-                        if (!plan.sprayPeerPorts) continue;
-                        for (uint16_t port : plan.peerPorts)
-                        {
-                            sprayDst4->sin_port = htons(port);
-                            RawSendTo(xs, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
+                            for (const auto& ep : peerPublicEps)
+                            {
+                                for (int b = 0; b < burst; ++b)
+                                {
+                                    RawSendTo(xs, ep.addr, ep.addrLen, punchPkt, sizeof(punchPkt));
+                                }
+                            }
                         }
                     }
                 }
-                if (plan.sweepPorts && m_PortSweep)
+                else if (plan.mode == natpunch::PunchMode::SymToCone_ConeSide)
                 {
-                    const int due = natpunch::BlastProbesDue(elapsed) - sweepSent;
-                    if (due > 0)
+                    if (plan.sprayPeerPorts && peerPortSprayWaves < 2 &&
+                        (lastSprayMs == 0 || now - lastSprayMs >= static_cast<uint64_t>(natpunch::kSprayIntervalMs)))
                     {
-                        sweepSent += due;
-                        for (int xs : punchSocks)
+                        lastSprayMs = now;
+                        ++peerPortSprayWaves;
+                        for (uint16_t port : plan.peerPorts)
                         {
+                            sprayDst4->sin_port = htons(port);
+                            RawSendTo(m_Sock4, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
+                        }
+                    }
+                    if (plan.sweepPorts && m_PortSweep &&
+                        planElapsed >= static_cast<uint64_t>(plan.sweepDelayMs))
+                    {
+                        const uint64_t sweepElapsed = planElapsed - static_cast<uint64_t>(plan.sweepDelayMs);
+                        const int due = natpunch::SweepProbesDue(
+                            sweepElapsed, plan.sweepPortsPerSocket, plan.sweepSpreadMs) - sweepSent;
+                        if (due > 0)
+                        {
+                            sweepSent += due;
                             m_PortSweep->Take(static_cast<size_t>(due), sweepBatch);
                             for (uint16_t port : sweepBatch)
                             {
                                 sprayDst4->sin_port = htons(port);
-                                RawSendTo(xs, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
+                                RawSendTo(m_Sock4, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
+                            }
+                        }
+                    }
+                }
+                else if (plan.mode == natpunch::PunchMode::BothEasySym)
+                {
+                    if (lastSprayMs == 0 || now - lastSprayMs >= static_cast<uint64_t>(natpunch::kSprayIntervalMs))
+                    {
+                        lastSprayMs = now;
+                        const int w0Burst = (anchorWave0Count == 0) ? 2 : 1;
+                        ++anchorWave0Count;
+                        for (int xs : punchSocks)
+                        {
+                            for (uint16_t port : plan.anchorWave0)
+                            {
+                                sprayDst4->sin_port = htons(port);
+                                for (int b = 0; b < w0Burst; ++b)
+                                {
+                                    RawSendTo(xs, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
+                                }
+                            }
+                        }
+                        if (planElapsed >= static_cast<uint64_t>(plan.anchorWave1DelayMs))
+                        {
+                            const int w1Burst = (anchorWave1Count == 0) ? 2 : 1;
+                            ++anchorWave1Count;
+                            for (int xs : punchSocks)
+                            {
+                                for (uint16_t port : plan.anchorWave1)
+                                {
+                                    sprayDst4->sin_port = htons(port);
+                                    for (int b = 0; b < w1Burst; ++b)
+                                    {
+                                        RawSendTo(xs, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (plan.sweepPorts && m_PortSweep &&
+                        planElapsed >= static_cast<uint64_t>(plan.sweepDelayMs))
+                    {
+                        const uint64_t sweepElapsed = planElapsed - static_cast<uint64_t>(plan.sweepDelayMs);
+                        const int due = natpunch::SweepProbesDue(
+                            sweepElapsed, plan.sweepPortsPerSocket, plan.sweepSpreadMs) - sweepSent;
+                        if (due > 0)
+                        {
+                            sweepSent += due;
+                            for (int xs : punchSocks)
+                            {
+                                m_PortSweep->Take(static_cast<size_t>(due), sweepBatch);
+                                for (uint16_t port : sweepBatch)
+                                {
+                                    sprayDst4->sin_port = htons(port);
+                                    RawSendTo(xs, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
+                                }
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    if (plan.sprayPeerPorts && peerPortSprayWaves < 2 &&
+                        (lastSprayMs == 0 || now - lastSprayMs >= static_cast<uint64_t>(natpunch::kSprayIntervalMs)))
+                    {
+                        lastSprayMs = now;
+                        ++peerPortSprayWaves;
+                        const size_t sockCnt = punchSocks.size();
+                        for (size_t i = 0; i < plan.peerPorts.size() && sockCnt > 0; ++i)
+                        {
+                            sprayDst4->sin_port = htons(plan.peerPorts[i]);
+                            RawSendTo(punchSocks[i % sockCnt], sprayDst, sizeof(sockaddr_in),
+                                      punchPkt, sizeof(punchPkt));
+                        }
+                    }
+                    if (plan.sweepPorts && m_PortSweep &&
+                        planElapsed >= static_cast<uint64_t>(plan.sweepDelayMs))
+                    {
+                        const uint64_t sweepElapsed = planElapsed - static_cast<uint64_t>(plan.sweepDelayMs);
+                        const int due = natpunch::SweepProbesDue(
+                            sweepElapsed, plan.sweepPortsPerSocket, plan.sweepSpreadMs) - sweepSent;
+                        if (due > 0)
+                        {
+                            sweepSent += due;
+                            for (int xs : punchSocks)
+                            {
+                                m_PortSweep->Take(static_cast<size_t>(due), sweepBatch);
+                                for (uint16_t port : sweepBatch)
+                                {
+                                    sprayDst4->sin_port = htons(port);
+                                    RawSendTo(xs, sprayDst, sizeof(sockaddr_in), punchPkt, sizeof(punchPkt));
+                                }
                             }
                         }
                     }
@@ -965,7 +1437,7 @@ namespace osmium::mobile
             for (int xs : m_ExtraSocks) pfds.push_back({xs, POLLIN, 0});
             const nfds_t nfds = static_cast<nfds_t>(pfds.size());
 
-            int sel = ::poll(pfds.data(), nfds, 12);
+            int sel = ::poll(pfds.data(), nfds, 8);
             if (sel < 0 && errno != EINTR) lastRxErr = errno;
             if (sel > 0)
             {
@@ -988,50 +1460,133 @@ namespace osmium::mobile
                             }
                             break;
                         }
-                        if (n >= 24 && std::memcmp(buf, proto::kMagic, 4) == 0 && buf[4] == proto::kVersion)
+                        if (n < 24 || std::memcmp(buf, proto::kMagic, 4) != 0 || buf[4] != proto::kVersion)
                         {
-                            auto type = static_cast<proto::WireMsgType>(buf[5]);
-                            if ((type == proto::WireMsgType::Punch || type == proto::WireMsgType::PunchAck) &&
-                                std::memcmp(buf + 8, m_SessionToken, 16) == 0 &&
-                                buf[6] == static_cast<uint8_t>(RemoteRole()))
-                            {
-                                int tier = ClassifySockAddrTier(from);
-                                for (const auto& c : peerCandidates)
-                                {
-                                    if (IsSameAddr(c.addr, from)) { tier = c.tier; break; }
-                                }
-                                RawSendTo(rs, from, fromLen, punchAckPkt, sizeof(punchAckPkt));
+                            continue;
+                        }
 
-                                if (!receivedPunch || tier < bestTier)
+                        const auto type = static_cast<proto::WireMsgType>(buf[5]);
+                        const uint64_t rxNow = NowMillis();
+
+                        if (receivedPunch &&
+                            (type == proto::WireMsgType::EncryptedData || type == proto::WireMsgType::PlainData) &&
+                            static_cast<size_t>(n) >= sizeof(proto::EncryptedFrameHeader) &&
+                            buf[16] == static_cast<uint8_t>(RemoteRole()))
+                        {
+                            int tier = ClassifySockAddrTier(from);
+                            for (const auto& c : peerCandidates)
+                            {
+                                if (IsSameAddr(c.addr, from)) { tier = c.tier; break; }
+                            }
+                            if (rs == bestSock || IsSameAddr(from, bestPeer) || tier <= bestTier)
+                            {
+                                bestTier = tier;
+                                bestPeer = from;
+                                bestPeerLen = fromLen;
+                                bestSock = rs;
+                                receivedAck = true;
+                                earlyDataReady = true;
+                                RawSendTo(rs, from, fromLen, punchNomPkt, sizeof(punchNomPkt));
+                                break;
+                            }
+                        }
+
+                        if ((type == proto::WireMsgType::Punch || type == proto::WireMsgType::PunchAck) &&
+                            std::memcmp(buf + 8, m_SessionToken, 16) == 0 &&
+                            buf[6] == static_cast<uint8_t>(RemoteRole()))
+                        {
+                            int tier = ClassifySockAddrTier(from);
+                            for (const auto& c : peerCandidates)
+                            {
+                                if (IsSameAddr(c.addr, from)) { tier = c.tier; break; }
+                            }
+                            const bool hasNominate =
+                                (type == proto::WireMsgType::PunchAck) &&
+                                ((buf[7] & natpunch::kPunchFlagNominate) != 0);
+
+                            if (!isController && hasNominate)
+                            {
+                                bestTier = tier;
+                                bestPeer = from;
+                                bestPeerLen = fromLen;
+                                bestSock = rs;
+                                receivedPunch = true;
+                                receivedAck = true;
+                                peerNominated = true;
+                                RawSendTo(rs, from, fromLen, punchNomPkt, sizeof(punchNomPkt));
+                                break;
+                            }
+
+                            if (isController && hasNominate &&
+                                (!localNominated || (rs == bestSock && IsSameAddr(from, bestPeer))))
+                            {
+                                bestTier = tier;
+                                bestPeer = from;
+                                bestPeerLen = fromLen;
+                                bestSock = rs;
+                                receivedPunch = true;
+                                receivedAck = true;
+                                peerNominated = true;
+                                break;
+                            }
+
+                            const bool replyNom =
+                                localNominated && rs == bestSock && IsSameAddr(from, bestPeer);
+                            RawSendTo(rs, from, fromLen, replyNom ? punchNomPkt : punchAckPkt, 24);
+
+                            if (!receivedPunch || (!receivedAck && tier < bestTier))
+                            {
+                                bestTier = tier;
+                                bestPeer = from;
+                                bestPeerLen = fromLen;
+                                bestSock = rs;
+                                receivedPunch = true;
+                            }
+
+                            if (type == proto::WireMsgType::PunchAck)
+                            {
+                                const bool upgraded = receivedAck && (tier < bestTier);
+                                if (!receivedAck || upgraded)
                                 {
+                                    receivedAck = true;
                                     bestTier = tier;
                                     bestPeer = from;
                                     bestPeerLen = fromLen;
                                     bestSock = rs;
-                                    receivedPunch = true;
+                                    if (localNominated && upgraded)
+                                    {
+                                        localNominated = false;
+                                        ackGraceDeadline = 0;
+                                    }
                                 }
-                                if (type == proto::WireMsgType::PunchAck)
+
+                                if (isController)
                                 {
-                                    if (!receivedAck || tier < bestTier)
+                                    const uint64_t rxElapsed = rxNow - tStart;
+                                    const bool waitForLan = (bestTier > 1) && likelySameLan && rxElapsed < 260ULL;
+                                    const bool waitForV6 = (bestTier > 2) && !likelySameLan &&
+                                                           hasTier2 && m_HasPublicV6 && rxElapsed < 180ULL;
+                                    if (!waitForLan && !waitForV6)
                                     {
-                                        receivedAck = true;
-                                        bestTier = tier;
-                                        bestPeer = from;
-                                        bestPeerLen = fromLen;
-                                        bestSock = rs;
+                                        beginNomination(rxNow);
                                     }
-                                    if (bestTier == 1 || (!hasTier1 && bestTier == 2))
+                                    else if (upgradeWaitDeadline == 0)
                                     {
-                                        ackGraceDeadline = NowMillis();
-                                        break;
+                                        upgradeWaitDeadline = waitForLan
+                                            ? std::min(tStart + 300ULL, rxNow + 150ULL)
+                                            : std::min(tStart + 220ULL, rxNow + 100ULL);
                                     }
-                                    else if (ackGraceDeadline == 0)
-                                    {
-                                        ackGraceDeadline = NowMillis() + 35;
-                                    }
+                                }
+                                else if (ackGraceDeadline == 0)
+                                {
+                                    ackGraceDeadline = rxNow + (bestTier == 1 ? 180ULL : (likelySameLan ? 320ULL : 240ULL));
                                 }
                             }
                         }
+                    }
+                    if (peerNominated || earlyDataReady || (ackGraceDeadline > 0 && NowMillis() >= ackGraceDeadline))
+                    {
+                        break;
                     }
                 }
             }
@@ -1040,10 +1595,16 @@ namespace osmium::mobile
         if (!receivedPunch || bestSock < 0)
         {
             const std::string peerTypeSummary = SummarizeCandidateTypes(peerCandidates);
-            LOGW("P2P punch attempt %d did not complete within %dms (local=%s peer=%s peerTypes=%s txFail=%d txErr=%d rxErr=%d sweepProbes=%d)",
-                 attempt, punchTimeoutMs, natpunch::NatKindName(m_LocalNat.kind), natpunch::NatKindName(peerNat),
+            const size_t sweepSockMul = (plan.mode == natpunch::PunchMode::SymToCone_ConeSide)
+                                            ? 1U
+                                            : std::max<size_t>(punchSocks.size(), 1U);
+            LOGW("P2P punch attempt %d did not complete within %dms (local=%s/%s peer=%s mode=%s sameLan=%d "
+                 "peerTypes=%s txFail=%d txErr=%d rxErr=%d sweepProbes=%d)",
+                 attempt, punchTimeoutMs,
+                 natpunch::NatKindName(m_LocalNat.kind), natpunch::NatFilteringName(m_LocalNat.filtering),
+                 natpunch::NatKindName(peerNat), natpunch::PunchModeName(plan.mode), likelySameLan ? 1 : 0,
                  peerTypeSummary.c_str(), txFailCount, lastTxErr, lastRxErr,
-                 sweepSent * static_cast<int>(std::max<size_t>(punchSocks.size(), 1)));
+                 sweepSent * static_cast<int>(sweepSockMul));
             return false;
         }
 
@@ -1070,7 +1631,7 @@ namespace osmium::mobile
         for (int i = 0; i < 3; ++i)
         {
             if (i > 0) usleep(2000);
-            RawSendTo(bestSock, bestPeer, bestPeerLen, punchAckPkt, sizeof(punchAckPkt));
+            RawSendTo(bestSock, bestPeer, bestPeerLen, punchNomPkt, sizeof(punchNomPkt));
         }
 
         m_ActiveSock.store(bestSock, std::memory_order_release);
@@ -1093,14 +1654,9 @@ namespace osmium::mobile
         else
             setsockopt(bestSock, IPPROTO_IP, IP_TOS, &tos, sizeof(tos));
 
-        if (::connect(bestSock, reinterpret_cast<const sockaddr*>(&m_PeerAddr), m_PeerAddrLen) == 0)
-        {
-            m_UdpConnected.store(true, std::memory_order_release);
-        }
-        else
-        {
-            m_UdpConnected.store(false, std::memory_order_release);
-        }
+        // Defer ::connect() until first verified application packet arrives in ReceiveEncrypted
+        // so secondary IPv6 privacy addresses or NAT port shifts never drop Auth packets.
+        m_UdpConnected.store(false, std::memory_order_release);
         m_LastAuthRxMs.store(NowMillis(), std::memory_order_relaxed);
 
         if (m_KcpEnabled.load(std::memory_order_acquire))
@@ -1110,7 +1666,9 @@ namespace osmium::mobile
 
         outTransportRoute = m_Route.load(std::memory_order_relaxed);
         outActiveEndpoint = SockAddrToString(m_PeerAddr);
-        LOGI("P2P connected route=%d endpoint=%s", outTransportRoute, outActiveEndpoint.c_str());
+        LOGI("P2P connected route=%d endpoint=%s (nominated=%d, elapsed=%llums)",
+             outTransportRoute, outActiveEndpoint.c_str(), peerNominated ? 1 : 0,
+             static_cast<unsigned long long>(NowMillis() - tStart));
         return true;
     }
 
@@ -1958,6 +2516,7 @@ namespace osmium::mobile
                     ack[4] = proto::kVersion;
                     ack[5] = static_cast<uint8_t>(proto::WireMsgType::PunchAck);
                     ack[6] = static_cast<uint8_t>(m_LocalRole);
+                    ack[7] = natpunch::kPunchFlagNominate;
                     std::memcpy(ack + 8, m_SessionToken, 16);
                     if (udpConn)
                     {
@@ -1971,6 +2530,26 @@ namespace osmium::mobile
                 }
                 if (wireType == proto::WireMsgType::PunchAck)
                 {
+                    if ((wireBuf[7] & natpunch::kPunchFlagNominate) == 0 &&
+                        std::memcmp(wireBuf + 8, m_SessionToken, 16) == 0 &&
+                        wireBuf[6] == static_cast<uint8_t>(RemoteRole()))
+                    {
+                        uint8_t ack[24]{};
+                        std::memcpy(ack, proto::kMagic, 4);
+                        ack[4] = proto::kVersion;
+                        ack[5] = static_cast<uint8_t>(proto::WireMsgType::PunchAck);
+                        ack[6] = static_cast<uint8_t>(m_LocalRole);
+                        ack[7] = natpunch::kPunchFlagNominate;
+                        std::memcpy(ack + 8, m_SessionToken, 16);
+                        if (udpConn)
+                        {
+                            ::send(activeSock, ack, sizeof(ack), 0);
+                        }
+                        else
+                        {
+                            RawSendTo(activeSock, from, fromLen, ack, sizeof(ack));
+                        }
+                    }
                     continue;
                 }
             }

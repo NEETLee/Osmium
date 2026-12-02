@@ -4395,6 +4395,17 @@ OSMIUM_API int32_t Osmium_CreateTransport(
     return 1;
 }
 
+OSMIUM_API int32_t Osmium_CreateLocalTransport(void** outTransport, char* outLocalCandidatesJson, int32_t jsonBufLen)
+{
+    if (!outTransport) return 0;
+    auto transport = std::make_unique<OsmiumTransport>();
+    std::string candidates;
+    if (!transport->InitializeAndProbeStun(nullptr, 0, candidates, false)) return 0;
+    CopyStringSafe(outLocalCandidatesJson, static_cast<size_t>(jsonBufLen), candidates);
+    *outTransport = transport.release();
+    return 1;
+}
+
 OSMIUM_API void Osmium_DestroyTransport(void* transport)
 {
     if (!transport) return;

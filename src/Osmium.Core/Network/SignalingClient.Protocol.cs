@@ -518,6 +518,7 @@ public sealed partial class SignalingClient : IDisposable
                                 : null,
                         ClientPublicKeyBase64 = root.GetProperty("clientPublicKey").GetString() ?? string.Empty,
                         EncryptionRequired = root.TryGetProperty("encryptionRequired", out var er) && er.ValueKind == JsonValueKind.True,
+                        RelayOnly = root.TryGetProperty("relayOnly", out var relayOnly) && relayOnly.ValueKind == JsonValueKind.True,
                         EnableEncryption = !root.TryGetProperty("enableEncryption", out var ce) ||
                                            ce.ValueKind != JsonValueKind.False,
                         SameAccountVerified = root.TryGetProperty("sameAccountVerified", out var sav) &&
@@ -556,6 +557,7 @@ public sealed partial class SignalingClient : IDisposable
                         HostPublicKeyBase64 = root.GetProperty("hostPublicKey").GetString() ?? string.Empty,
                         HostChallengeNonceBase64 = root.GetProperty("hostChallengeNonce").GetString() ?? string.Empty,
                         EncryptionRequired = root.TryGetProperty("encryptionRequired", out var er) && er.ValueKind == JsonValueKind.True,
+                        RelayOnly = root.TryGetProperty("relayOnly", out var relayOnly) && relayOnly.ValueKind == JsonValueKind.True,
                         EnableEncryption = !root.TryGetProperty("enableEncryption", out var he) ||
                                            he.ValueKind != JsonValueKind.False,
                         SameAccountAuthSecret =

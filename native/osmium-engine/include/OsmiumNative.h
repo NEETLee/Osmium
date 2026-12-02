@@ -247,6 +247,10 @@ OSMIUM_API int32_t Osmium_CreateTransport(
     char* outLocalCandidatesJson,
     int32_t jsonBufLen);
 
+// Bind UDP and collect interface candidates without querying public STUN servers.
+OSMIUM_API int32_t Osmium_CreateLocalTransport(
+    void** outTransport, char* outLocalCandidatesJson, int32_t jsonBufLen);
+
 OSMIUM_API void Osmium_DestroyTransport(void* transport);
 
 OSMIUM_API int32_t Osmium_ConnectPeerP2P(

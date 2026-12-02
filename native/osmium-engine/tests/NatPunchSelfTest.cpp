@@ -49,8 +49,23 @@ int main()
     CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip2, 5000)}).kind == NatKind::SymHard);
     CHECK(ClassifyNat({Obs(-1, 1, ip, 5000), Obs(-1, 2, ip, 5001)}).kind == NatKind::SymHard);
 
+    // Split-tunnel proxy tolerance: 2 domestic STUN servers agree on real ISP IP while 1 foreign
+    // STUN server returns a proxy IP -> classify using the dominant agreeing IP (Cone, not SymHard).
+    auto splitCone = ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5000), Obs(2, 3, ip2, 41234)});
+    CHECK(splitCone.kind == NatKind::Cone && splitCone.publicIp == ip && splitCone.basePort == 5000);
+
+    // EasyTier extra_bind_test confirmation: reordered same-socket replies inside kMaxEasySpan
+    // confirmed by a nearby fresh socket port -> SymEasy with freshest basePort.
+    auto reorderedEasy = ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5003), Obs(2, 3, ip, 5001)}, 5006);
+    CHECK(reorderedEasy.kind == NatKind::SymEasy && reorderedEasy.delta == 1 && reorderedEasy.basePort == 5006);
+    auto reorderedDec = ClassifyNat({Obs(0, 1, ip, 5003), Obs(1, 2, ip, 5000)}, 4996);
+    CHECK(reorderedDec.kind == NatKind::SymEasy && reorderedDec.delta == -3 && reorderedDec.basePort == 4996);
+    auto jumpedHard = ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5001)}, 31000);
+    CHECK(jumpedHard.kind == NatKind::SymHard);
+
     CHECK(NatCandidatePort({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5001), Obs(2, 3, ip, 5002)}, 5000) == 5002);
     CHECK(NatCandidatePort({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5000)}, 5000) == 0);
+    CHECK(NatCandidatePort({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5001)}, 5000, ip, 5006) == 5006);
 
     NatKind k{};
     int d = 0;
@@ -67,33 +82,54 @@ int main()
     CHECK(!DecodeNatType("nat-s+1x", k, d));
     CHECK(EncodeNatType(inc).size() <= 24); // server truncates candidate types at 24 chars
 
-    // A cone on either side receives the other side's first packet and answers it,
-    // so the advertised endpoints are already enough: no sockets, no sweep.
+    // Cone/Unknown <-> Cone/Unknown needs no symmetric plan.
     CHECK(PlanPunch(cone, NatKind::Cone, 0, 0).IsDefault());
     CHECK(PlanPunch(NatInfo{}, NatKind::Unknown, 0, 0).IsDefault());
-    CHECK(PlanPunch(cone, NatKind::SymEasy, 2, 6000).IsDefault());
-    CHECK(PlanPunch(cone, NatKind::SymHard, 0, 6000).IsDefault());
-    CHECK(PlanPunch(inc, NatKind::Cone, 0, 0).IsDefault());
-    CHECK(PlanPunch(NatInfo{NatKind::SymHard}, NatKind::Unknown, 0, 0).IsDefault());
 
-    // Mapping NAT on both sides: cover the port space from every socket at once.
-    auto hardHard = PlanPunch(NatInfo{NatKind::SymHard}, NatKind::SymHard, 0, 6000);
-    CHECK(hardHard.extraSockets == kBlastSockets && hardHard.sweepPorts &&
-          hardHard.sweepPortsPerSocket == kBlastPortsPerSocket);
-    CHECK(hardHard.peerPorts.empty() && hardHard.minTimeoutMs >= 1500);
+    // EasyTier SymToCone:
+    // - Cone/Unknown facing Sym stays on m_Sock4 (0 extra sockets) and sprays predicted/random ports.
+    auto coneVsEasy = PlanPunch(cone, NatKind::SymEasy, 2, 6000);
+    CHECK(coneVsEasy.mode == PunchMode::SymToCone_ConeSide && coneVsEasy.extraSockets == 0 &&
+          coneVsEasy.sprayPeerPorts && !coneVsEasy.peerPorts.empty() && coneVsEasy.sweepPorts &&
+          coneVsEasy.sweepDelayMs > 0);
+    auto coneVsHard = PlanPunch(cone, NatKind::SymHard, 0, 6000);
+    CHECK(coneVsHard.mode == PunchMode::SymToCone_ConeSide && coneVsHard.extraSockets == 0 &&
+          !coneVsHard.sprayPeerPorts && coneVsHard.sweepPorts &&
+          coneVsHard.sweepPortsPerSocket == kSymToConeSweepPorts);
+    NatInfo fullCone = cone;
+    fullCone.filtering = NatFiltering::FullCone;
+    CHECK(PlanPunch(fullCone, NatKind::SymHard, 0, 6000).sweepDelayMs > 0);
 
-    // A predictable peer adds the predicted window on top of the sweep.
-    auto hardEasy = PlanPunch(NatInfo{NatKind::SymHard}, NatKind::SymEasy, -1, 9000);
-    CHECK(hardEasy.extraSockets == kBlastSockets && hardEasy.sweepPorts && hardEasy.sprayPeerPorts);
-    CHECK(!hardEasy.peerPorts.empty() && hardEasy.peerPorts.front() == 8999);
+    // - Sym facing Cone/Unknown opens extra sockets sending ONLY to Cone's fixed srflx (no sweep).
+    auto symVsCone = PlanPunch(inc, NatKind::Cone, 0, 0);
+    CHECK(symVsCone.mode == PunchMode::SymToCone_SymSide && symVsCone.extraSockets == kSymToConeSockets &&
+          !symVsCone.sweepPorts);
+    auto hardVsUnknown = PlanPunch(NatInfo{NatKind::SymHard}, NatKind::Unknown, 0, 0);
+    CHECK(hardVsUnknown.mode == PunchMode::SymToCone_SymSide && hardVsUnknown.extraSockets == kSymToConeSockets &&
+          !hardVsUnknown.sweepPorts);
 
+    // EasyTier BothEasySym: single-port deterministic anchors (zero stride gaps on delta=±2..±4) + fallback sweep.
     auto easyEasy = PlanPunch(inc, NatKind::SymEasy, 2, 6000);
-    CHECK(easyEasy.sweepPorts && easyEasy.sprayPeerPorts);
-    CHECK(!easyEasy.peerPorts.empty() && easyEasy.peerPorts.front() == 6001 && easyEasy.peerPorts.size() == 80);
+    CHECK(easyEasy.mode == PunchMode::BothEasySym && easyEasy.extraSockets == kBothEasySymSockets);
+    CHECK(easyEasy.anchorWave0.size() == 1 && easyEasy.anchorWave0.front() == 6090);
+    CHECK(easyEasy.anchorWave1.size() == 1 && easyEasy.anchorWave1.front() == 6330);
+    CHECK(easyEasy.sweepPorts && easyEasy.sweepDelayMs > easyEasy.anchorWave1DelayMs);
+
+    // SymHard <-> SymHard / SymEasy: router-safe socket & sweep budget.
+    auto hardHard = PlanPunch(NatInfo{NatKind::SymHard}, NatKind::SymHard, 0, 6000);
+    CHECK(hardHard.mode == PunchMode::SymToSymHard && hardHard.extraSockets == kHardSymSockets &&
+          hardHard.sweepPorts && hardHard.sweepPortsPerSocket == kHardSymPortsPerSocket);
+    CHECK(hardHard.peerPorts.empty() && hardHard.minTimeoutMs >= 2000);
+
+    auto hardEasy = PlanPunch(NatInfo{NatKind::SymHard}, NatKind::SymEasy, -1, 9000);
+    CHECK(hardEasy.mode == PunchMode::SymToSymHard && hardEasy.extraSockets == kHardSymSockets &&
+          hardEasy.sweepPorts && hardEasy.sprayPeerPorts);
+    CHECK(!hardEasy.peerPorts.empty() && hardEasy.peerPorts.front() == 8999);
 
     CHECK(PredictWindow(65530, 1, 96).size() == 5);
     CHECK(PredictWindow(1030, -1, 96).size() == 6);
 
+    // Full-space sweep visits every port in [1024..65535] exactly once.
     PortSweep sweep;
     std::set<uint16_t> seen;
     std::vector<uint16_t> batch;
@@ -106,11 +142,49 @@ int main()
             seen.insert(p);
         }
     }
-    CHECK(seen.size() == 64512); // a full cycle visits every port exactly once
+    CHECK(seen.size() == 64512);
+
+    // Prioritized CGNAT PBA sweep probes the aligned 4096 block [24576..28671] first
+    // and still visits all 64,512 ports exactly once.
+    PortSweep pbaSweep(25100, 26000);
+    pbaSweep.Take(512, batch);
+    for (uint16_t p : batch)
+    {
+        CHECK(p >= 24576 && p <= 28671);
+    }
+    PortSweep pba1kSweep(25100, 25500);
+    std::vector<uint16_t> batch1k;
+    pba1kSweep.Take(512, batch1k);
+    for (uint16_t p : batch1k)
+    {
+        CHECK(p >= 24576 && p <= 25599);
+    }
+    std::set<uint16_t> seenPba(batch.begin(), batch.end());
+    for (int i = 1; i < 64512 / 512; ++i)
+    {
+        pbaSweep.Take(512, batch);
+        seenPba.insert(batch.begin(), batch.end());
+    }
+    CHECK(seenPba.size() == 64512);
 
     CHECK(BlastProbesDue(0) == 1);
     CHECK(BlastProbesDue(kBlastSpreadMs / 2) == kBlastPortsPerSocket / 2 + 1);
     CHECK(BlastProbesDue(kBlastSpreadMs * 3) == kBlastPortsPerSocket);
+    CHECK(SweepProbesDue(0, 1800, 1800) == 1);
+    CHECK(SweepProbesDue(900, 1800, 1800) == 901);
+    CHECK(SweepProbesDue(2000, 1800, 1800) == 1800);
+
+    // Local proxy TUN vs hypervisor virtual switch vs real virtual mesh helpers.
+    CHECK(IsLocalProxyAdapterText("FlClash"));
+    CHECK(IsLocalProxyAdapterText("Mihomo Meta"));
+    CHECK(!IsVirtualMeshAdapterText("FlClash Wintun"));
+    CHECK(IsHypervisorVirtualAdapterText("vEthernet (WSL (Hyper-V firewall))"));
+    CHECK(IsHypervisorVirtualAdapterText("VMware Network Adapter VMnet8"));
+    CHECK(!IsHypervisorVirtualAdapterText("Intel(R) Ethernet Controller"));
+    CHECK(IsSameSubnet24((192U << 24) | (168U << 16) | (1U << 8) | 9U,
+                         (192U << 24) | (168U << 16) | (1U << 8) | 25U));
+    CHECK(!IsSameSubnet24((192U << 24) | (168U << 16) | (1U << 8) | 9U,
+                          (192U << 24) | (168U << 16) | (2U << 8) | 25U));
 
     // Virtual mesh IPv4 (Tailscale 100.64/10) vs carrier CGNAT filtering.
     const uint32_t tailscaleIp = (100U << 24) | (101U << 16) | (102U << 8) | 103U;

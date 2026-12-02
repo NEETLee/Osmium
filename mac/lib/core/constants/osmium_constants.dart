@@ -104,6 +104,7 @@ class OsmiumErrorCode {
   static const int versionUnsupported = 4023;
   static const int deviceIdConflict = 4024;
   static const int recoveryEmailChangeCooldown = 4025;
+  static const int registrationDailyLimit = 4026;
   static const int oauthNotConfigured = 5007;
 }
 

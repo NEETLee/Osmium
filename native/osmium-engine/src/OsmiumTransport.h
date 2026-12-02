@@ -49,7 +49,8 @@ namespace osmium
         bool InitializeAndProbeStun(
             const char* stunHost,
             uint16_t stunPort,
-            std::string& outCandidatesJson);
+            std::string& outCandidatesJson,
+            bool probePublic = true);
 
         bool ConnectPeer(
             const uint8_t sessionToken[16],
@@ -127,7 +128,7 @@ namespace osmium
         DiagStats GetDiagStats() const;
 
     private:
-        bool ResolveIPv4(const char* host, uint16_t port, sockaddr_in& outAddr);
+        void ProbeStun(const char* host, uint16_t port, std::vector<CandidateEndpoint>& candidates);
         void CloseExtraSockets(SOCKET keep = INVALID_SOCKET);
         std::vector<CandidateEndpoint> ParseCandidatesJson(const char* jsonStr);
         std::string BuildCandidatesJson(const std::vector<CandidateEndpoint>& list);
@@ -161,8 +162,13 @@ namespace osmium
         bool m_HasStunKeepaliveAddr = false;
         int32_t m_PunchAttemptCount = 0;
         natpunch::NatInfo m_LocalNat;
-        std::vector<SOCKET> m_ExtraSocks; // symmetric-NAT punch sockets, kept across attempts
+        std::vector<uint32_t> m_LocalLanIps;    // host byte order physical LAN IPv4s
+        std::vector<uint32_t> m_LocalPublicIps; // host byte order observed public IPv4s
+        std::vector<SOCKET> m_ExtraSocks;       // symmetric-NAT punch sockets, kept across attempts
         std::unique_ptr<natpunch::PortSweep> m_PortSweep;
+        uint32_t m_SweepHintIp = 0;
+        uint16_t m_SweepHintPort1 = 0;
+        uint16_t m_SweepHintPort2 = 0;
 
         uint8_t m_SessionToken[16]{};
         proto::PeerRole m_LocalRole = proto::PeerRole::Client;

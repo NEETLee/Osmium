@@ -150,8 +150,14 @@ namespace osmium::mobile
         bool m_HasStunKeepaliveAddr = false;
         int32_t m_PunchAttemptCount = 0;
         natpunch::NatInfo m_LocalNat;
+        bool m_HasPublicV6 = false;
+        std::vector<uint32_t> m_LocalLanIps;
+        std::vector<uint32_t> m_LocalPublicIps;
         std::vector<int> m_ExtraSocks; // symmetric-NAT punch sockets, kept across attempts
         std::unique_ptr<natpunch::PortSweep> m_PortSweep;
+        uint32_t m_SweepHintIp = 0;
+        uint16_t m_SweepHintPort1 = 0;
+        uint16_t m_SweepHintPort2 = 0;
         sockaddr_storage m_PeerAddr{};
         socklen_t m_PeerAddrLen = 0;
         std::mutex m_PeerAddrMutex; // guards m_PeerAddr against migration while unconnected

@@ -34,7 +34,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 return;
             }
 
-            bool relayOnly = _settings.Settings.RelayOnly;
+            bool relayOnly = _settings.Settings.RelayOnly || args.RelayOnly;
             bool hostEncrypt = args.EncryptionRequired || _settings.Settings.EnableEncryption;
             if (args.EnableEncryption != hostEncrypt)
             {
@@ -183,23 +183,17 @@ public sealed partial class P2PCoordinator : IDisposable
                     args.ClientDeviceId,
                     Convert.ToBase64String(hostPubBytes),
                     Convert.ToBase64String(challengeNonce),
-                    hostEncrypt);
+                    hostEncrypt,
+                    relayOnly: relayOnly);
 
-                var (preStunHost, preStunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
-                preTransportTask = Task.Run(() =>
-                {
-                    var sb = new StringBuilder(4096);
-                    int ok = NativeMethods.Osmium_CreateTransport(preStunHost, preStunPort, out IntPtr h, sb,
-                        sb.Capacity);
-                    return ok != 0 && h != IntPtr.Zero ? (h, sb.ToString()) : (IntPtr.Zero, string.Empty);
-                });
-                preAudioTransportTask = Task.Run(() =>
-                {
-                    var sb = new StringBuilder(4096);
-                    int ok = NativeMethods.Osmium_CreateTransport(preStunHost, preStunPort, out IntPtr h, sb,
-                        sb.Capacity);
-                    return ok != 0 && h != IntPtr.Zero ? (h, sb.ToString()) : (IntPtr.Zero, string.Empty);
-                });
+                var (stunHost, stunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
+                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort));
+                // Chain audio STUN probing right after video STUN probing so the two transports
+                // never interleave UDP allocations on a sequential (SymEasy) NAT while still
+                // finishing in parallel with auth + version check.
+                preAudioTransportTask = preTransportTask.ContinueWith(
+                    _ => CreateSessionTransport(stunHost, stunPort),
+                    TaskScheduler.Default);
 
                 ConnectAuthEventArgs authMsg;
                 using (var authTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
@@ -266,42 +260,16 @@ public sealed partial class P2PCoordinator : IDisposable
                     return;
                 }
 
-                var (stunHost, stunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
-                string preCandidatesJson = string.Empty;
-                if (preTransportTask != null)
+                string localCandidatesJson;
+                string localAudioCandidatesJson;
+                using (var probeTimeout = new CancellationTokenSource(ConnectionProbeTimeout))
                 {
-                    var pre = await preTransportTask;
+                    var videoProbe = preTransportTask;
                     preTransportTask = null;
-                    transport = pre.Handle;
-                    preCandidatesJson = pre.CandidatesJson;
-                }
-                else
-                {
-                    var candSb = new StringBuilder(4096);
-                    if (NativeMethods.Osmium_CreateTransport(stunHost, stunPort, out transport, candSb,
-                            candSb.Capacity) != 0 && transport != IntPtr.Zero)
-                    {
-                        preCandidatesJson = candSb.ToString();
-                    }
-                }
-
-                string preAudioCandidatesJson = "[]";
-                if (preAudioTransportTask != null)
-                {
-                    try
-                    {
-                        var preAudio = await preAudioTransportTask;
-                        preAudioTransportTask = null;
-                        audioTransport = preAudio.Handle;
-                        if (audioTransport != IntPtr.Zero && !string.IsNullOrWhiteSpace(preAudio.CandidatesJson))
-                        {
-                            preAudioCandidatesJson = preAudio.CandidatesJson;
-                        }
-                    }
-                    catch
-                    {
-                        preAudioTransportTask = null;
-                    }
+                    (transport, localCandidatesJson) = await CompleteTransportProbeAsync(videoProbe, relayOnly, probeTimeout.Token);
+                    var audioProbe = preAudioTransportTask;
+                    preAudioTransportTask = null;
+                    (audioTransport, localAudioCandidatesJson) = await CompleteTransportProbeAsync(audioProbe, relayOnly, probeTimeout.Token);
                 }
 
                 if (transport == IntPtr.Zero)
@@ -438,10 +406,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
                 else
                 {
-                    string localCandidatesJson = preCandidatesJson;
-                    string localAudioCandidatesJson = preAudioCandidatesJson;
-                    await _signaling.SendBridgeCandidatesAsync(args.SessionId, localCandidatesJson,
-                        localAudioCandidatesJson);
+                    if (!await _signaling.SendBridgeCandidatesAsync(args.SessionId, localCandidatesJson, localAudioCandidatesJson)) return;
 
                     BridgeReadyEventArgs bridge;
                     using (var bridgeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
@@ -463,8 +428,8 @@ public sealed partial class P2PCoordinator : IDisposable
 
                                 if (!bridgeTimeout.IsCancellationRequested)
                                 {
-                                    await _signaling.SendBridgeCandidatesAsync(args.SessionId, localCandidatesJson,
-                                        localAudioCandidatesJson);
+                                    if (!await _signaling.SendBridgeCandidatesAsync(args.SessionId, localCandidatesJson,
+                                            localAudioCandidatesJson, bridgeTimeout.Token)) return;
                                 }
                             }
 
@@ -480,7 +445,15 @@ public sealed partial class P2PCoordinator : IDisposable
 
                     aesKey = DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
 
-                    // Setup independent audio transport IN PARALLEL with video punching (zero extra latency!)
+                    var videoPunchDoneTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    bool hasSymmetricNat =
+                        localCandidatesJson.Contains("\"nat-s", StringComparison.Ordinal) ||
+                        (!string.IsNullOrWhiteSpace(bridge.CandidatesJson) &&
+                         bridge.CandidatesJson.Contains("\"nat-s", StringComparison.Ordinal));
+
+                    // Setup independent audio transport asynchronously so audio adds zero video latency.
+                    // When Symmetric NAT punching is active, wait until video punching finishes so audio
+                    // never competes for NAT ports or router conntrack slots.
                     if (audioTransport != IntPtr.Zero)
                     {
                         byte[] audioAesKey = DeriveAudioAesKey(aesKey);
@@ -518,10 +491,23 @@ public sealed partial class P2PCoordinator : IDisposable
                             _signaling.RelayFallbackReceived += OnAudioFb;
                             try
                             {
+                                if (!relayOnly && !audioCt.IsCancellationRequested)
+                                {
+                                    int staggerMs = hasSymmetricNat ? 5500 : 80;
+                                    try
+                                    {
+                                        await Task.WhenAny(videoPunchDoneTcs.Task, Task.Delay(staggerMs, audioCt));
+                                    }
+                                    catch (OperationCanceledException)
+                                    {
+                                        return;
+                                    }
+                                }
+
                                 int aRoute = 0;
                                 var aEpSb = new StringBuilder(128);
                                 int aPunchOk = 0;
-                                bool skipDirectAudio = relayOnly || string.IsNullOrWhiteSpace(bridge.AudioCandidatesJson) ||
+                                bool skipDirectAudio = relayOnly || localAudioCandidatesJson == "[]" || string.IsNullOrWhiteSpace(bridge.AudioCandidatesJson) ||
                                     bridge.AudioCandidatesJson == "[]";
                                 if (!skipDirectAudio)
                                 {
@@ -533,7 +519,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                             audioSessionToken,
                                             2,
                                             bridge.AudioCandidatesJson,
-                                            1400,
+                                            1800,
                                             out aRoute,
                                             aEpSb,
                                             aEpSb.Capacity);
@@ -654,45 +640,53 @@ public sealed partial class P2PCoordinator : IDisposable
                         }, CancellationToken.None);
                     }
 
-                    bool skipDirectVideo = relayOnly || string.IsNullOrWhiteSpace(bridge.CandidatesJson) ||
+                    bool skipDirectVideo = relayOnly || localCandidatesJson == "[]" || string.IsNullOrWhiteSpace(bridge.CandidatesJson) ||
                         bridge.CandidatesJson == "[]";
                     const int maxDirectAttempts = 2;
                     int punchOk = 0;
-                    for (int attempt = 1; !skipDirectVideo && attempt <= maxDirectAttempts; attempt++)
+                    try
                     {
-                        if (attempt > 1)
+                        for (int attempt = 1; !skipDirectVideo && attempt <= maxDirectAttempts; attempt++)
                         {
-                            try
+                            if (attempt > 1)
                             {
-                                await _signaling.SendBridgeCandidatesAsync(args.SessionId, localCandidatesJson,
-                                    localAudioCandidatesJson);
+                                try
+                                {
+                                    await _signaling.SendBridgeCandidatesAsync(args.SessionId, localCandidatesJson,
+                                        localAudioCandidatesJson);
+                                }
+                                catch
+                                {
+                                }
                             }
-                            catch
+
+                            long attemptStartMs = Environment.TickCount64;
+                            epSb.Clear();
+                            punchOk = await Task.Run(() => NativeMethods.Osmium_ConnectPeerP2P(
+                                transport,
+                                sessionToken,
+                                2,
+                                bridge.CandidatesJson,
+                                1800,
+                                out transportRoute,
+                                epSb,
+                                epSb.Capacity));
+
+                            if (punchOk != 0)
                             {
+                                _log.Info($"Host video direct P2P succeeded (attempt={attempt}, route={transportRoute}, ep={epSb})");
+                                break;
+                            }
+
+                            if (Environment.TickCount64 - attemptStartMs < 200 || relayFallbackTcs.Task.IsCompleted)
+                            {
+                                break;
                             }
                         }
-
-                        long attemptStartMs = Environment.TickCount64;
-                        epSb.Clear();
-                        punchOk = await Task.Run(() => NativeMethods.Osmium_ConnectPeerP2P(
-                            transport,
-                            sessionToken,
-                            2,
-                            bridge.CandidatesJson,
-                            1400,
-                            out transportRoute,
-                            epSb,
-                            epSb.Capacity));
-
-                        if (punchOk != 0)
-                        {
-                            break;
-                        }
-
-                        if (Environment.TickCount64 - attemptStartMs < 200 || relayFallbackTcs.Task.IsCompleted)
-                        {
-                            break;
-                        }
+                    }
+                    finally
+                    {
+                        videoPunchDoneTcs.TrySetResult();
                     }
 
                     NativeMethods.Osmium_SetTransportEncryption(transport, hostEncrypt ? 1 : 0);
@@ -1177,31 +1171,8 @@ public sealed partial class P2PCoordinator : IDisposable
                             "Host failed to establish session", role: "host", failed: true);
                     }
 
-                    if (preTransportTask != null)
-                    {
-                        var orphanTask = preTransportTask;
-                        preTransportTask = null;
-                        _ = orphanTask.ContinueWith(t =>
-                        {
-                            if (t.IsCompletedSuccessfully && t.Result.Handle != IntPtr.Zero)
-                            {
-                                NativeMethods.Osmium_DestroyTransport(t.Result.Handle);
-                            }
-                        }, TaskScheduler.Default);
-                    }
-
-                    if (preAudioTransportTask != null)
-                    {
-                        var orphanAudioTask = preAudioTransportTask;
-                        preAudioTransportTask = null;
-                        _ = orphanAudioTask.ContinueWith(t =>
-                        {
-                            if (t.IsCompletedSuccessfully && t.Result.Handle != IntPtr.Zero)
-                            {
-                                NativeMethods.Osmium_DestroyTransport(t.Result.Handle);
-                            }
-                        }, TaskScheduler.Default);
-                    }
+                    ReleaseTransportWhenReady(preTransportTask);
+                    ReleaseTransportWhenReady(preAudioTransportTask);
 
                     try
                     {

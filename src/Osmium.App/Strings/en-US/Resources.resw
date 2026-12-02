@@ -267,6 +267,7 @@
   <data name="Conn_Offline" xml:space="preserve"><value>Device is offline; please check network or server URL</value></data>
   <data name="Conn_CooldownWait" xml:space="preserve"><value>Please wait {0}s before connecting again</value></data>
   <data name="Conn_Probing" xml:space="preserve"><value>Detecting network path...</value></data>
+  <data name="Conn_EstablishingBridge" xml:space="preserve"><value>Coordinating connection with the remote device…</value></data>
   <data name="Conn_BindFailed" xml:space="preserve"><value>Unable to bind local transport port</value></data>
   <data name="Conn_Requesting" xml:space="preserve"><value>Connecting to {0}...</value></data>
   <data name="Conn_Rejected" xml:space="preserve"><value>Connection rejected {0}: {1}</value></data>
@@ -568,6 +569,7 @@
   <data name="Acc_ErrOtpInvalid" xml:space="preserve"><value>Incorrect verification code</value></data>
   <data name="Acc_ErrOtpAttempts" xml:space="preserve"><value>Too many failed verification attempts; please request a new code</value></data>
   <data name="Acc_ErrOtpCooldown" xml:space="preserve"><value>Verification code requested too frequently; please wait before retrying</value></data>
+  <data name="Acc_ErrRegistrationDailyLimit" xml:space="preserve"><value>Today's registration limit has been reached</value></data>
   <data name="Acc_ErrCaptchaFailed" xml:space="preserve"><value>Security human verification failed or expired; please try again</value></data>
   <data name="Acc_ErrGeetestNotConfigured" xml:space="preserve"><value>Security verification is temporarily unavailable; please try again later</value></data>
   <data name="Acc_ErrSmtpNotConfigured" xml:space="preserve"><value>Email verification service is temporarily unavailable; please try again later</value></data>

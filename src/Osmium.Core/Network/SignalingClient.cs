@@ -20,6 +20,7 @@ public enum SignalingConnectionState
 public sealed class IncomingConnectEventArgs : EventArgs
 {
     public bool EncryptionRequired { get; init; }
+    public bool RelayOnly { get; init; }
     public required string SessionId
     {
         get;
@@ -171,6 +172,7 @@ public sealed class ConnectAcceptEventArgs : EventArgs
 public sealed class ConnectChallengeEventArgs : EventArgs
 {
     public bool EncryptionRequired { get; init; }
+    public bool RelayOnly { get; init; }
     public required string SessionId
     {
         get;
@@ -1186,7 +1188,8 @@ public sealed partial class SignalingClient : IDisposable
         bool enableEncryption = true,
         string? ltoken = null,
         bool sameAccountConnect = false,
-        bool viewOnly = false)
+        bool viewOnly = false,
+        bool relayOnly = false)
     {
         using var candDoc = JsonDocument.Parse(string.IsNullOrWhiteSpace(candidatesJson) ? "[]" : candidatesJson);
         await SendJsonAsync(new
@@ -1200,6 +1203,7 @@ public sealed partial class SignalingClient : IDisposable
             ltoken = string.IsNullOrWhiteSpace(ltoken) ? _ltoken : ltoken,
             sameAccountConnect,
             viewOnly,
+            relayOnly,
             candidates = candDoc.RootElement
         });
     }
@@ -1210,7 +1214,8 @@ public sealed partial class SignalingClient : IDisposable
         string hostPublicKeyBase64,
         string hostChallengeNonceBase64,
         bool enableEncryption = true,
-        bool webrtcSupported = true)
+        bool webrtcSupported = true,
+        bool relayOnly = false)
     {
         await SendJsonAsync(new
         {
@@ -1220,7 +1225,8 @@ public sealed partial class SignalingClient : IDisposable
             hostPublicKey = hostPublicKeyBase64,
             hostChallengeNonce = hostChallengeNonceBase64,
             enableEncryption,
-            webrtcSupported
+            webrtcSupported,
+            relayOnly
         });
     }
 
@@ -1277,28 +1283,27 @@ public sealed partial class SignalingClient : IDisposable
         });
     }
 
-    public async Task SendVersionReportAsync(string sessionId, string version)
-    {
-        await SendJsonAsync(new
+    public Task<bool> SendVersionReportAsync(string sessionId, string version, CancellationToken ct = default)
+        => SendJsonAsync(new
         {
             type = "session_version_report",
             sessionId,
             version
-        });
-    }
+        }, ct);
 
-    public async Task SendBridgeCandidatesAsync(string sessionId, string candidatesJson, string? audioCandidatesJson = null)
+    public async Task<bool> SendBridgeCandidatesAsync(string sessionId, string candidatesJson,
+        string? audioCandidatesJson = null, CancellationToken ct = default)
     {
         using var candDoc = JsonDocument.Parse(string.IsNullOrWhiteSpace(candidatesJson) ? "[]" : candidatesJson);
         using var audioCandDoc = JsonDocument.Parse(string.IsNullOrWhiteSpace(audioCandidatesJson) ? "[]" : audioCandidatesJson);
-        await SendJsonAsync(new
+        return await SendJsonAsync(new
         {
             type = "bridge_candidates",
             sessionId,
             candidates = candDoc.RootElement,
             audioCandidates = audioCandDoc.RootElement,
             transportCaps = new[] { "kcp-v1", "audio-sep-v2", "community-relay-v2", "community-relay-queue" }
-        });
+        }, ct);
     }
 
     public async Task SendRelayFallbackAsync(string sessionId, string channel = "video")

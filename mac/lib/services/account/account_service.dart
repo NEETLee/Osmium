@@ -150,6 +150,8 @@ class AccountService {
   }) {
     final wait = _formatWaitDuration(retryAfterSec);
     switch (code) {
+      case OsmiumErrorCode.registrationDailyLimit:
+        return '今日注册用户已达上限';
       case OsmiumErrorCode.usernameChangeCooldown:
         return wait.isNotEmpty
             ? '名称每1小时最多修改一次，请在$wait后重试'

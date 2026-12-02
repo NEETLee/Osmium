@@ -61,6 +61,8 @@ public sealed partial class AccountService : IDisposable
                 => Tr("Acc_ErrInvalidCredentials", "Incorrect email or password"),
             OsmiumErrorCode.EmailAlreadyRegistered
                 => Tr("Acc_ErrEmailRegistered", "Email is already registered"),
+            OsmiumErrorCode.RegistrationDailyLimit
+                => Tr("Acc_ErrRegistrationDailyLimit", "Today's registration limit has been reached"),
             OsmiumErrorCode.EmailMismatch
                 => Tr("Acc_ErrEmailMismatch", "Entered email does not match the bound email"),
             OsmiumErrorCode.InvalidEmail or OsmiumErrorCode.InvalidEmailHeader
