@@ -107,6 +107,7 @@ public partial class App : Application
         MainWindowInstance.Closed += (_, _) =>
         {
             Engine.Coordinator.RemoteSessionStateChanged -= OnRemoteSessionStateChanged;
+            ShutdownRemoteChat();
             StopUpdateAnnouncements();
             StopServerAnnouncements();
             try
@@ -132,6 +133,7 @@ public partial class App : Application
 
         _ = CheckForUpdateAsync();
         InitializeServerAnnouncements();
+        InitializeRemoteChat();
     }
 
     public LanguageRestartAction RequestLanguageRestart(string targetLanguage)
@@ -235,6 +237,7 @@ public partial class App : Application
 
         try
         {
+            CloseAndDestroyRemoteChatWindowOnUi();
             _activeRemoteWindow?.Close();
         }
         catch

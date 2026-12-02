@@ -228,6 +228,12 @@
                             </StackPanel>
                         </Border>
 
+                        <controls:SettingsRowCard x:Name="RowRemoteChat" Glyph="&#xF287;">
+                            <ToggleSwitch x:Name="RemoteChatSwitch"
+                                          Style="{StaticResource OsmiumCompactToggleStyle}"
+                                          Toggled="SettingSwitch_Toggled" />
+                        </controls:SettingsRowCard>
+
                         <TextBlock x:Name="SecLocalLogsTitle"
                                    Style="{StaticResource OsmiumSectionHeaderStyle}"
                                    Margin="0,8,0,0" />

@@ -110,6 +110,11 @@ public sealed class EngineService : IDisposable
         get;
     }
 
+    public RemoteChatService RemoteChat
+    {
+        get;
+    }
+
     public OsmiumCapabilities Capabilities
     {
         get;
@@ -139,6 +144,7 @@ public sealed class EngineService : IDisposable
         DeviceWallpapers = new DeviceWallpaperStore(SettingsService.DataDirectory, Logging);
         RemotePower = new RemotePowerService(SettingsService, AccountService, Coordinator, Logging);
         QuickLaunch = new QuickLaunchHostService(SettingsService, AccountService, Signaling, Coordinator, Logging);
+        RemoteChat = new RemoteChatService(SettingsService, Signaling, Coordinator, Logging);
 
         AccountService.DeviceRemoved += deviceId => DeviceWallpapers.RemoveWallpaper(deviceId);
         AccountService.LoginSessionApplied += () => Signaling.ClearRejectedAuthDeviceId();
@@ -460,6 +466,7 @@ public sealed class EngineService : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
         _ltokenRefreshTimer.Dispose();
+        RemoteChat.Dispose();
         QuickLaunch.Dispose();
         Coordinator.Dispose();
         Signaling.Dispose();

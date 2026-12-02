@@ -586,6 +586,7 @@ public sealed partial class RemoteSessionWindow : Window
 
             FullscreenMenuItem.Text =
                 LocalizationService.GetString(_isFullscreen ? "Session_FullscreenExit" : "Session_FullscreenEnter");
+            SyncRemoteChatMenuItem();
             DisconnectMenuItem.Text = LocalizationService.GetString("Session_DisconnectBtn");
 
             PopulateFpsMenu();

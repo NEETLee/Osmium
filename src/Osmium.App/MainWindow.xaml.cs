@@ -154,6 +154,7 @@ public sealed partial class MainWindow : Window
         RemoteLockControllerLabelText.Text = LocalizationService.GetString("RemoteLock_ControllerLabel");
         RemoteLockModeLabelText.Text = LocalizationService.GetString("RemoteLock_ModeLabel");
         RemoteLockDurationLabelText.Text = LocalizationService.GetString("RemoteLock_DurationLabel");
+        BtnRemoteLockChat.Content = LocalizationService.GetString("RemoteLock_ChatBtn");
         BtnRemoteLockDisconnect.Content = LocalizationService.GetString("RemoteLock_DisconnectBtn");
         if (_isRemoteWindowLocked)
         {
@@ -440,12 +441,20 @@ public sealed partial class MainWindow : Window
                 DispatcherQueue.TryEnqueue(() => _ = Task.Run(() => App.Engine.Coordinator.StopHostSession())),
             onExit: () => DispatcherQueue.TryEnqueue(ExitFromTray),
             onSystemShutdown: ForceExit,
-            getSnapshot: BuildTrayMenuSnapshot);
+            getSnapshot: BuildTrayMenuSnapshot,
+            onOpenChat: () => DispatcherQueue.TryEnqueue(async () =>
+            {
+                if (App.CurrentApp != null)
+                {
+                    await App.CurrentApp.OpenRemoteChatFromControlMenuAsync(fallbackDialogRoot: RootShellGrid.XamlRoot);
+                }
+            }));
     }
 
     private TrayMenuSnapshot BuildTrayMenuSnapshot()
     {
         bool streaming = App.Engine.Coordinator.IsHostStreaming;
+        bool canChat = streaming && App.Engine.RemoteChat.CanOpenChat;
         return new TrayMenuSnapshot(
             OpenLabel: LocalizationService.GetString("Tray_OpenMain"),
             AutoStartLabel: LocalizationService.GetString("Tray_AutoStart"),
@@ -454,7 +463,9 @@ public sealed partial class MainWindow : Window
             DisconnectLabel: LocalizationService.GetString("Tray_DisconnectHost"),
             ExitLabel: LocalizationService.GetString("Tray_Exit"),
             Tooltip: BuildTrayTooltip(),
-            ShowExit: !_isRemoteWindowLocked);
+            ShowExit: !_isRemoteWindowLocked,
+            ShowChat: canChat,
+            ChatLabel: LocalizationService.GetString("Tray_OpenChat"));
     }
 
     private static string BuildTrayTooltip()
@@ -541,6 +552,9 @@ public sealed partial class MainWindow : Window
         _remoteLockStartedAtUtc = App.Engine.Coordinator.HostSessionStartedAtUtc ?? DateTimeOffset.UtcNow;
 
         BtnRemoteLockDisconnect.IsEnabled = true;
+        bool chatSupported = App.Engine.RemoteChat.IsChatSupportedByPeer;
+        BtnRemoteLockChat.Visibility = chatSupported ? Visibility.Visible : Visibility.Collapsed;
+        BtnRemoteLockChat.IsEnabled = chatSupported && App.Engine.SettingsService.Settings.EnableRemoteChat;
         AppTitleBar.Visibility = Visibility.Collapsed;
         NavView.Visibility = Visibility.Collapsed;
         RemoteLockOverlay.Visibility = Visibility.Visible;
@@ -635,6 +649,14 @@ public sealed partial class MainWindow : Window
         RemoteLockDurationValueText.Text = elapsed.TotalHours >= 1
             ? $"{(int)elapsed.TotalHours:D2}:{elapsed.Minutes:D2}:{elapsed.Seconds:D2}"
             : $"{elapsed.Minutes:D2}:{elapsed.Seconds:D2}";
+    }
+
+    private async void BtnRemoteLockChat_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.CurrentApp != null)
+        {
+            await App.CurrentApp.OpenRemoteChatFromControlMenuAsync(fallbackDialogRoot: RootShellGrid.XamlRoot);
+        }
     }
 
     private void BtnRemoteLockDisconnect_Click(object sender, RoutedEventArgs e)

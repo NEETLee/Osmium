@@ -1014,4 +1014,48 @@
   <data name="RemoteLock_DisconnectBtn" xml:space="preserve"><value>Disconnect</value></data>
   <data name="RemoteLock_ModeFull" xml:space="preserve"><value>Full Control</value></data>
   <data name="RemoteLock_ModeViewOnly" xml:space="preserve"><value>View Only</value></data>
+  <data name="RemoteLock_ChatBtn" xml:space="preserve"><value>Open Remote Chat</value></data>
+  <data name="Home_OpenChatBtn" xml:space="preserve"><value>Remote Chat</value></data>
+  <data name="Tray_OpenChat" xml:space="preserve"><value>Open Remote Chat</value></data>
+  <data name="Session_MenuChat" xml:space="preserve"><value>Remote Chat</value></data>
+  <data name="Session_MenuChatDisabled" xml:space="preserve"><value>Remote Chat (Disabled in Settings)</value></data>
+  <data name="Session_MenuChatUnsupported" xml:space="preserve"><value>Remote Chat (Windows Only)</value></data>
+  <data name="Set_RemoteChatTitle" xml:space="preserve"><value>Enable peer-to-peer remote chat</value></data>
+  <data name="Set_RemoteChatDesc" xml:space="preserve"><value>Allow ephemeral text, voice, file, and video messaging between Windows host and controller over a dedicated encrypted P2P link; destroyed immediately when the session ends</value></data>
+  <data name="Chat_WindowTitle" xml:space="preserve"><value>Remote Chat</value></data>
+  <data name="Chat_DefaultPeerName" xml:space="preserve"><value>Remote Peer</value></data>
+  <data name="Chat_PeerRoleHost" xml:space="preserve"><value>Host</value></data>
+  <data name="Chat_PeerRoleController" xml:space="preserve"><value>Controller</value></data>
+  <data name="Chat_MeShort" xml:space="preserve"><value>Me</value></data>
+  <data name="Chat_RetryConnect" xml:space="preserve"><value>Reconnect</value></data>
+  <data name="Chat_EphemeralNotice" xml:space="preserve"><value>Dedicated encrypted P2P channel — nothing is persisted and all messages are destroyed immediately when the remote session ends</value></data>
+  <data name="Chat_EmptyHint" xml:space="preserve"><value>Send text, voice notes, images, videos, and files once the dedicated P2P link connects</value></data>
+  <data name="Chat_InputPlaceholder" xml:space="preserve"><value>Type a message (Enter to send, Shift+Enter for newline, paste images or drop files)</value></data>
+  <data name="Chat_SendBtn" xml:space="preserve"><value>Send</value></data>
+  <data name="Chat_BtnFile" xml:space="preserve"><value>File</value></data>
+  <data name="Chat_BtnVideo" xml:space="preserve"><value>Video</value></data>
+  <data name="Chat_BtnImage" xml:space="preserve"><value>Image</value></data>
+  <data name="Chat_BtnVoice" xml:space="preserve"><value>Voice</value></data>
+  <data name="Chat_CancelBtn" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Chat_SendVoiceBtn" xml:space="preserve"><value>Send Voice</value></data>
+  <data name="Chat_SaveAsBtn" xml:space="preserve"><value>Save As</value></data>
+  <data name="Chat_PlayVideoBtn" xml:space="preserve"><value>Play Video</value></data>
+  <data name="Chat_VoicePlaying" xml:space="preserve"><value>Playing</value></data>
+  <data name="Chat_StatusConnectedFmt" xml:space="preserve"><value>Dedicated P2P Encrypted ({0})</value></data>
+  <data name="Chat_StatusConnecting" xml:space="preserve"><value>Establishing dedicated P2P link...</value></data>
+  <data name="Chat_StatusPeerDisabled" xml:space="preserve"><value>Peer has disabled remote chat in Settings</value></data>
+  <data name="Chat_StatusUnsupported" xml:space="preserve"><value>Peer platform unsupported (Windows only)</value></data>
+  <data name="Chat_StatusFailed" xml:space="preserve"><value>Dedicated P2P hole punch failed — click Reconnect</value></data>
+  <data name="Chat_StatusIdle" xml:space="preserve"><value>Dedicated P2P chat channel not connected</value></data>
+  <data name="Chat_StateSending" xml:space="preserve"><value>Sending</value></data>
+  <data name="Chat_StateReceiving" xml:space="preserve"><value>Receiving</value></data>
+  <data name="Chat_StateSent" xml:space="preserve"><value>Sent</value></data>
+  <data name="Chat_StateDelivered" xml:space="preserve"><value>Delivered</value></data>
+  <data name="Chat_StateFailed" xml:space="preserve"><value>Failed</value></data>
+  <data name="Chat_StateCanceled" xml:space="preserve"><value>Canceled</value></data>
+  <data name="Chat_MicFailed" xml:space="preserve"><value>Unable to access microphone; check audio input permissions</value></data>
+  <data name="Chat_FileTooLarge" xml:space="preserve"><value>File exceeds size limit (24 MB for images, 512 MB for files/videos)</value></data>
+  <data name="Chat_ErrLocalDisabled" xml:space="preserve"><value>Remote chat is disabled in Settings; enable it first</value></data>
+  <data name="Chat_ErrUnsupportedPlatform" xml:space="preserve"><value>Remote chat is only available between Windows devices (unavailable on macOS and Android)</value></data>
+  <data name="Chat_ErrNoSession" xml:space="preserve"><value>No active remote session</value></data>
 </root>

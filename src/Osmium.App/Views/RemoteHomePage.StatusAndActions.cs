@@ -16,6 +16,7 @@ public sealed partial class RemoteHomePage : Page
 {
     private void ApplyLocalization()
     {
+        OpenHostChatBtn.Content = LocalizationService.GetString("Home_OpenChatBtn");
         DisconnectHostBtn.Content = LocalizationService.GetString("Home_DisconnectBtn");
         BlacklistHostControllerBtn.Content = LocalizationService.GetString("Peer_BlacklistControllerBtn");
         UpdateHostControllingHeadline();
@@ -148,6 +149,14 @@ public sealed partial class RemoteHomePage : Page
         {
             ActiveHostBanner.Visibility = Visibility.Collapsed;
             ActiveHostBanner.IsExpanded = false;
+        }
+
+        if (OpenHostChatBtn != null)
+        {
+            bool chatSupported = App.Engine.RemoteChat.IsChatSupportedByPeer;
+            bool chatEnabled = App.Engine.SettingsService.Settings.EnableRemoteChat;
+            OpenHostChatBtn.Visibility = streaming && chatSupported ? Visibility.Visible : Visibility.Collapsed;
+            OpenHostChatBtn.IsEnabled = streaming && chatSupported && chatEnabled;
         }
 
         UpdateHostControllingOverlay(streaming);
@@ -294,6 +303,14 @@ public sealed partial class RemoteHomePage : Page
 
     private void GoToSettings_Click(object sender, RoutedEventArgs e)
         => App.MainWindowInstance?.NavigateToSettings();
+
+    private async void OpenHostChat_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.CurrentApp != null)
+        {
+            await App.CurrentApp.OpenRemoteChatFromControlMenuAsync(fallbackDialogRoot: XamlRoot);
+        }
+    }
 
     private async void DisconnectHostSession_Click(object sender, RoutedEventArgs e)
     {

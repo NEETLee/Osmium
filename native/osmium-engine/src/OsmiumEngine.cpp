@@ -4430,6 +4430,12 @@ OSMIUM_API void Osmium_SetTransportPunchHint(
     static_cast<OsmiumTransport*>(transport)->SetPunchHint(punchDelayMs, samePublicNetwork != 0);
 }
 
+OSMIUM_API void Osmium_CloseTransport(void* transport)
+{
+    if (!transport) return;
+    static_cast<OsmiumTransport*>(transport)->Close();
+}
+
 OSMIUM_API void Osmium_DestroyTransport(void* transport)
 {
     if (!transport) return;
@@ -4521,6 +4527,58 @@ OSMIUM_API int32_t Osmium_SetTransportKcpEnabled(void* transport, int32_t enable
 {
     if (!transport) return 0;
     static_cast<OsmiumTransport*>(transport)->SetKcpEnabled(enableKcp != 0);
+    return 1;
+}
+
+OSMIUM_API int32_t Osmium_TransportGetKcpWaitSnd(void* transport)
+{
+    if (!transport) return 0;
+    return static_cast<OsmiumTransport*>(transport)->GetAuxKcpWaitSnd();
+}
+
+OSMIUM_API int32_t Osmium_TransportSendPacket(
+    void* transport,
+    uint8_t packetType,
+    const uint8_t* payload,
+    int32_t payloadLen)
+{
+    if (!transport || payloadLen < 0 || payloadLen > 128 * 1024) return 0;
+    if (payloadLen > 0 && !payload) return 0;
+    auto* t = static_cast<OsmiumTransport*>(transport);
+    std::vector<uint8_t> buf(sizeof(proto::AppPacketHeader) + static_cast<size_t>(payloadLen));
+    buf[0] = packetType;
+    buf[1] = 0;
+    buf[2] = 0;
+    buf[3] = 0;
+    if (payloadLen > 0)
+    {
+        memcpy(buf.data() + sizeof(proto::AppPacketHeader), payload, static_cast<size_t>(payloadLen));
+    }
+    return t->SendEncrypted(static_cast<proto::AppPacketType>(packetType), buf.data(), buf.size()) ? 1 : 0;
+}
+
+OSMIUM_API int32_t Osmium_TransportReceivePacket(
+    void* transport,
+    uint8_t* outPacketType,
+    uint8_t* outPayload,
+    int32_t maxPayloadLen,
+    int32_t timeoutMs,
+    int32_t* outPayloadLen)
+{
+    if (!transport) return -1;
+    auto* t = static_cast<OsmiumTransport*>(transport);
+    std::vector<uint8_t> plain;
+    const int n = t->ReceiveEncrypted(plain, timeoutMs);
+    if (n <= 0) return n;
+    if (plain.size() < sizeof(proto::AppPacketHeader)) return 0;
+    const size_t bodyLen = plain.size() - sizeof(proto::AppPacketHeader);
+    if (outPacketType) *outPacketType = plain[0];
+    if (outPayloadLen) *outPayloadLen = static_cast<int32_t>(bodyLen);
+    if (bodyLen > 0)
+    {
+        if (!outPayload || static_cast<int32_t>(bodyLen) > maxPayloadLen) return -2;
+        memcpy(outPayload, plain.data() + sizeof(proto::AppPacketHeader), bodyLen);
+    }
     return 1;
 }
 

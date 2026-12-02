@@ -63,6 +63,7 @@ namespace osmium::proto
         InputStateSync = 0x41,
         HostCursorShape = 0x42,
         HostGamepadRumble = 0x43,
+        ChatData = 0x44,
         KcpSegment = 0x50,
         P2pUpgradeControl = 0x51
     };
@@ -478,6 +479,7 @@ namespace osmium::proto
             return 0;
 
         case AppPacketType::AuxData:
+        case AppPacketType::ChatData:
             return kKcpConvAux;
 
         default:

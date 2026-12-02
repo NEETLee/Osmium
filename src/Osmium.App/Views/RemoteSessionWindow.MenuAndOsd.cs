@@ -1048,6 +1048,41 @@ public sealed partial class RemoteSessionWindow : Window
         RefreshLocalMicList();
         UpdateDisplayMenuSelection();
         UpdateTransferStatusHintUi();
+        SyncRemoteChatMenuItem();
+    }
+
+    private void SyncRemoteChatMenuItem()
+    {
+        if (RemoteChatMenuItem == null) return;
+        bool supported = _launchArgs.ChatSupported && App.Engine.RemoteChat.IsChatSupportedByPeer;
+        bool enabledLocally = App.Engine.SettingsService.Settings.EnableRemoteChat;
+
+        if (!supported)
+        {
+            RemoteChatMenuItem.IsEnabled = false;
+            RemoteChatMenuItem.Text = LocalizationService.GetString("Session_MenuChatUnsupported");
+        }
+        else if (!enabledLocally)
+        {
+            RemoteChatMenuItem.IsEnabled = false;
+            RemoteChatMenuItem.Text = LocalizationService.GetString("Session_MenuChatDisabled");
+        }
+        else
+        {
+            RemoteChatMenuItem.IsEnabled = !_remoteSessionEnded;
+            RemoteChatMenuItem.Text = LocalizationService.GetString("Session_MenuChat");
+        }
+    }
+
+    private async void RemoteChatMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isClosed || _remoteSessionEnded) return;
+        ReleaseCursorCapture(manualPause: false);
+        ReleaseHeldRemoteInput(includeKeys: false);
+        if (App.CurrentApp != null)
+        {
+            await App.CurrentApp.OpenRemoteChatFromControlMenuAsync(ShowTopToast, RootSessionGrid.XamlRoot);
+        }
     }
 
     private void SettingsFlyout_Closed(object? sender, object e)

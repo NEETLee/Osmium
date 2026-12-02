@@ -1014,4 +1014,48 @@
   <data name="RemoteLock_DisconnectBtn" xml:space="preserve"><value>断开远程连接</value></data>
   <data name="RemoteLock_ModeFull" xml:space="preserve"><value>完全控制</value></data>
   <data name="RemoteLock_ModeViewOnly" xml:space="preserve"><value>仅观看</value></data>
+  <data name="RemoteLock_ChatBtn" xml:space="preserve"><value>打开远程对话</value></data>
+  <data name="Home_OpenChatBtn" xml:space="preserve"><value>远程对话</value></data>
+  <data name="Tray_OpenChat" xml:space="preserve"><value>打开远程对话</value></data>
+  <data name="Session_MenuChat" xml:space="preserve"><value>远程对话</value></data>
+  <data name="Session_MenuChatDisabled" xml:space="preserve"><value>远程对话（设置中已关闭）</value></data>
+  <data name="Session_MenuChatUnsupported" xml:space="preserve"><value>远程对话（仅支持 Windows）</value></data>
+  <data name="Set_RemoteChatTitle" xml:space="preserve"><value>启用双端远程对话</value></data>
+  <data name="Set_RemoteChatDesc" xml:space="preserve"><value>允许在 Windows 主控与被控端之间通过独立 P2P 加密链路进行即时文字、语音、文件与视频对话；不保留记录，远程结束即刻销毁</value></data>
+  <data name="Chat_WindowTitle" xml:space="preserve"><value>远程即时对话</value></data>
+  <data name="Chat_DefaultPeerName" xml:space="preserve"><value>远程设备</value></data>
+  <data name="Chat_PeerRoleHost" xml:space="preserve"><value>被控端</value></data>
+  <data name="Chat_PeerRoleController" xml:space="preserve"><value>主控端</value></data>
+  <data name="Chat_MeShort" xml:space="preserve"><value>我</value></data>
+  <data name="Chat_RetryConnect" xml:space="preserve"><value>重新连接</value></data>
+  <data name="Chat_EphemeralNotice" xml:space="preserve"><value>本次对话采用独立 P2P 加密链路传输，不保留任何记录，远程结束后将即刻销毁</value></data>
+  <data name="Chat_EmptyHint" xml:space="preserve"><value>建立独立 P2P 连接后，即可实时发送文本、语音、图片、视频与文件</value></data>
+  <data name="Chat_InputPlaceholder" xml:space="preserve"><value>输入消息（Enter 发送，Shift+Enter 换行，支持粘贴图片或拖拽文件）</value></data>
+  <data name="Chat_SendBtn" xml:space="preserve"><value>发送</value></data>
+  <data name="Chat_BtnFile" xml:space="preserve"><value>文件</value></data>
+  <data name="Chat_BtnVideo" xml:space="preserve"><value>视频</value></data>
+  <data name="Chat_BtnImage" xml:space="preserve"><value>图片</value></data>
+  <data name="Chat_BtnVoice" xml:space="preserve"><value>语音</value></data>
+  <data name="Chat_CancelBtn" xml:space="preserve"><value>取消</value></data>
+  <data name="Chat_SendVoiceBtn" xml:space="preserve"><value>发送语音</value></data>
+  <data name="Chat_SaveAsBtn" xml:space="preserve"><value>另存为</value></data>
+  <data name="Chat_PlayVideoBtn" xml:space="preserve"><value>播放视频</value></data>
+  <data name="Chat_VoicePlaying" xml:space="preserve"><value>播放中</value></data>
+  <data name="Chat_StatusConnectedFmt" xml:space="preserve"><value>独立 P2P 加密已连接（{0}）</value></data>
+  <data name="Chat_StatusConnecting" xml:space="preserve"><value>正在建立独立 P2P 打洞连接...</value></data>
+  <data name="Chat_StatusPeerDisabled" xml:space="preserve"><value>对方已在设置中关闭远程对话功能</value></data>
+  <data name="Chat_StatusUnsupported" xml:space="preserve"><value>对方平台不支持（仅支持 Windows 双端）</value></data>
+  <data name="Chat_StatusFailed" xml:space="preserve"><value>独立 P2P 打洞连接失败，请点击重试</value></data>
+  <data name="Chat_StatusIdle" xml:space="preserve"><value>尚未建立独立 P2P 对话链路</value></data>
+  <data name="Chat_StateSending" xml:space="preserve"><value>发送中</value></data>
+  <data name="Chat_StateReceiving" xml:space="preserve"><value>接收中</value></data>
+  <data name="Chat_StateSent" xml:space="preserve"><value>已发送</value></data>
+  <data name="Chat_StateDelivered" xml:space="preserve"><value>已送达</value></data>
+  <data name="Chat_StateFailed" xml:space="preserve"><value>失败</value></data>
+  <data name="Chat_StateCanceled" xml:space="preserve"><value>已取消</value></data>
+  <data name="Chat_MicFailed" xml:space="preserve"><value>无法打开麦克风录音，请检查麦克风权限</value></data>
+  <data name="Chat_FileTooLarge" xml:space="preserve"><value>文件超过大小限制（图片最大 24 MB，文件/视频最大 512 MB）</value></data>
+  <data name="Chat_ErrLocalDisabled" xml:space="preserve"><value>你已在设置中关闭远程对话功能，请先在设置页启用</value></data>
+  <data name="Chat_ErrUnsupportedPlatform" xml:space="preserve"><value>远程对话仅支持 Windows 双端使用，macOS 与安卓端不可用</value></data>
+  <data name="Chat_ErrNoSession" xml:space="preserve"><value>当前没有进行中的远程会话</value></data>
 </root>

@@ -167,6 +167,10 @@ public sealed partial class P2PCoordinator : IDisposable
             var epSb = new StringBuilder(128);
             OsmiumClientConfig negotiatedProfile;
             bool bridgeReadyReached = false;
+            bool chatSupported = false;
+            string chatStunHost = string.Empty;
+            ushort chatStunPort = 0;
+            bool chatSamePublicNetwork = false;
             try
             {
                 await _signaling.SendConnectChallengeAsync(
@@ -426,6 +430,10 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
 
                     aesKey = DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
+                    chatSupported = bridge.ChatSupported;
+                    chatStunHost = !string.IsNullOrWhiteSpace(bridge.StunHost) ? bridge.StunHost : (stunHost ?? string.Empty);
+                    chatStunPort = bridge.StunPort > 0 ? bridge.StunPort : stunPort;
+                    chatSamePublicNetwork = bridge.SamePublicNetwork;
 
                     NativeMethods.Osmium_SetNatPunchConservative(_settings.Settings.ConservativeNatPunch ? 1 : 0);
                     NativeMethods.Osmium_SetTransportPunchHint(transport, bridge.PunchDelayMs,
@@ -1059,8 +1067,27 @@ public sealed partial class P2PCoordinator : IDisposable
                     ControllerDisplayName = controllerDisplay,
                     HostDisplayName = localHostDisplay,
                     ActiveEndpoint = epSb.ToString(),
-                    TransportRoute = transportRoute
+                    TransportRoute = transportRoute,
+                    ChatSupported = chatSupported
                 };
+
+                if (aesKey != null)
+                {
+                    var (fallbackStunHost, fallbackStunPort) = GetStunEndpoint();
+                    SetActiveChatContext(new RemoteChatSessionContext
+                    {
+                        SessionId = args.SessionId,
+                        IsHost = true,
+                        PeerDeviceId = args.ClientDeviceId,
+                        PeerName = controllerDisplay,
+                        ChatSupported = chatSupported,
+                        ChatSessionToken16 = DeriveChatSessionToken(sessionToken),
+                        ChatAesKey32 = DeriveChatAesKey(aesKey),
+                        StunHost = !string.IsNullOrWhiteSpace(chatStunHost) ? chatStunHost : (fallbackStunHost ?? string.Empty),
+                        StunPort = chatStunPort > 0 ? chatStunPort : fallbackStunPort,
+                        SamePublicNetwork = chatSamePublicNetwork
+                    });
+                }
 
                 startedHost = true;
                 var confirmWatchdogCts = new CancellationTokenSource();
@@ -1587,9 +1614,11 @@ public sealed partial class P2PCoordinator : IDisposable
         if (!hadSession)
         {
             hostAudioCts?.Dispose();
+            if (!string.IsNullOrEmpty(sid)) ClearActiveChatContext(sid);
             return;
         }
 
+        ClearActiveChatContext(sid);
         StopHostClipboardWatcher();
         Interlocked.Exchange(ref _hostAuxChannel, null)?.Dispose();
 
@@ -1661,6 +1690,7 @@ public sealed partial class P2PCoordinator : IDisposable
         _signaling.SessionEnded -= OnSignalingSessionEnded;
         _signaling.SessionEstablishedReceived -= OnSignalingSessionEstablished;
         _signaling.ConnectCooldownUpdated -= OnSignalingConnectCooldownUpdated;
+        ClearActiveChatContext(null);
         StopHostSession();
     }
 }

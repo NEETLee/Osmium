@@ -738,12 +738,55 @@ public sealed partial class SignalingClient : IDisposable
                             root.TryGetProperty("kcpEnabled", out var ke) && ke.ValueKind == JsonValueKind.True,
                         SamePublicNetwork = root.TryGetProperty("samePublicNetwork", out var spn) &&
                                             spn.ValueKind == JsonValueKind.True,
+                        ChatSupported = root.TryGetProperty("chatSupported", out var cs) &&
+                                        cs.ValueKind == JsonValueKind.True,
                         PunchDelayMs = root.TryGetProperty("punchDelayMs", out var pd) &&
                                        pd.ValueKind == JsonValueKind.Number
                             ? Math.Clamp(pd.GetInt32(), 0, 300)
                             : 0
                     };
                     BridgeReady?.Invoke(args);
+                    break;
+                }
+                case "chat_signal":
+                {
+                    var args = new ChatSignalEventArgs
+                    {
+                        SessionId = root.TryGetProperty("sessionId", out var sid) && sid.ValueKind == JsonValueKind.String
+                            ? sid.GetString() ?? string.Empty
+                            : string.Empty,
+                        FromDeviceId = root.TryGetProperty("fromDeviceId", out var fid) && fid.ValueKind == JsonValueKind.String
+                            ? fid.GetString() ?? string.Empty
+                            : string.Empty,
+                        FromRole = root.TryGetProperty("fromRole", out var fr) && fr.ValueKind == JsonValueKind.String
+                            ? fr.GetString() ?? string.Empty
+                            : string.Empty,
+                        Action = root.TryGetProperty("action", out var act) && act.ValueKind == JsonValueKind.String
+                            ? act.GetString() ?? string.Empty
+                            : string.Empty,
+                        CandidatesJson = root.TryGetProperty("candidates", out var cands) && cands.ValueKind == JsonValueKind.Array
+                            ? cands.GetRawText()
+                            : "[]",
+                        StunHost = root.TryGetProperty("stunHost", out var sh) && sh.ValueKind == JsonValueKind.String
+                            ? sh.GetString() ?? string.Empty
+                            : AdvertisedStunHost,
+                        StunPort = root.TryGetProperty("stunPort", out var sp) && sp.ValueKind == JsonValueKind.Number
+                            ? (ushort)sp.GetInt32()
+                            : AdvertisedStunPort,
+                        SamePublicNetwork = root.TryGetProperty("samePublicNetwork", out var spn) &&
+                                            spn.ValueKind == JsonValueKind.True,
+                        PunchDelayMs = root.TryGetProperty("punchDelayMs", out var pd) && pd.ValueKind == JsonValueKind.Number
+                            ? Math.Clamp(pd.GetInt32(), 0, 300)
+                            : 0,
+                        Reason = root.TryGetProperty("reason", out var rs) && rs.ValueKind == JsonValueKind.String
+                            ? rs.GetString() ?? string.Empty
+                            : string.Empty
+                    };
+                    if (!string.IsNullOrWhiteSpace(args.SessionId) && !string.IsNullOrWhiteSpace(args.Action))
+                    {
+                        ChatSignalReceived?.Invoke(args);
+                    }
+
                     break;
                 }
                 case "relay_auth_result":

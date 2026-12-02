@@ -3054,6 +3054,13 @@ namespace osmium
         }
     }
 
+    int32_t OsmiumTransport::GetAuxKcpWaitSnd()
+    {
+        if (!m_KcpActive.load(std::memory_order_acquire)) return 0;
+        std::lock_guard<std::mutex> kl(m_KcpMutex);
+        return m_KcpAux ? static_cast<int32_t>(m_KcpAux->WaitSnd()) : 0;
+    }
+
     void OsmiumTransport::StartKcp()
     {
         if (m_Closed.load(std::memory_order_acquire) ||

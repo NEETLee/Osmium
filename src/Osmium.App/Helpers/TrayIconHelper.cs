@@ -10,7 +10,9 @@ internal sealed record TrayMenuSnapshot(
     string DisconnectLabel,
     string ExitLabel,
     string Tooltip,
-    bool ShowExit = true);
+    bool ShowExit = true,
+    bool ShowChat = false,
+    string ChatLabel = "");
 
 internal sealed class TrayIconHelper : IDisposable
 {
@@ -56,6 +58,7 @@ internal sealed class TrayIconHelper : IDisposable
     private const uint CmdAutoStart = 1002;
     private const uint CmdDisconnect = 1003;
     private const uint CmdExit = 1004;
+    private const uint CmdOpenChat = 1005;
 
     private delegate IntPtr WndProcDelegate(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
@@ -73,6 +76,7 @@ internal sealed class TrayIconHelper : IDisposable
     private readonly Action _onDisconnectHost;
     private readonly Action _onExit;
     private readonly Action _onSystemShutdown;
+    private readonly Action? _onOpenChat;
     private readonly Func<TrayMenuSnapshot> _getSnapshot;
 
     private IntPtr _hwnd;
@@ -88,7 +92,8 @@ internal sealed class TrayIconHelper : IDisposable
         Action onDisconnectHost,
         Action onExit,
         Action onSystemShutdown,
-        Func<TrayMenuSnapshot> getSnapshot)
+        Func<TrayMenuSnapshot> getSnapshot,
+        Action? onOpenChat = null)
     {
         _onRestore = onRestore;
         _onToggleAutoStart = onToggleAutoStart;
@@ -96,6 +101,7 @@ internal sealed class TrayIconHelper : IDisposable
         _onExit = onExit;
         _onSystemShutdown = onSystemShutdown;
         _getSnapshot = getSnapshot;
+        _onOpenChat = onOpenChat;
 
         _hInstance = GetModuleHandle(null);
         _className = $"OsmiumTrayHost_{Environment.ProcessId}_{Guid.NewGuid():N}";
@@ -287,6 +293,11 @@ internal sealed class TrayIconHelper : IDisposable
             AppendMenu(hMenu, MfString | (snap.AutoStartChecked ? MfChecked : MfUnchecked),
                 (UIntPtr)CmdAutoStart, snap.AutoStartLabel);
 
+            if (snap.ShowChat && !string.IsNullOrWhiteSpace(snap.ChatLabel))
+            {
+                AppendMenu(hMenu, MfString, (UIntPtr)CmdOpenChat, snap.ChatLabel);
+            }
+
             if (snap.ShowDisconnect)
             {
                 AppendMenu(hMenu, MfString, (UIntPtr)CmdDisconnect, snap.DisconnectLabel);
@@ -311,6 +322,9 @@ internal sealed class TrayIconHelper : IDisposable
                     break;
                 case CmdAutoStart:
                     _onToggleAutoStart();
+                    break;
+                case CmdOpenChat:
+                    _onOpenChat?.Invoke();
                     break;
                 case CmdDisconnect:
                     _onDisconnectHost();

@@ -89,6 +89,9 @@
                                    TextWrapping="NoWrap"
                                    VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button x:Name="OpenHostChatBtn" Click="OpenHostChat_Click"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    CornerRadius="6" />
                             <Button x:Name="DisconnectHostBtn" Click="DisconnectHostSession_Click" CornerRadius="6" />
                             <Button x:Name="BlacklistHostControllerBtn" Click="BlacklistHostController_Click"
                                     CornerRadius="6"

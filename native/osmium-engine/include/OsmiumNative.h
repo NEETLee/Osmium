@@ -266,6 +266,7 @@ OSMIUM_API int32_t Osmium_GetTransportRoute(void* transport);
 OSMIUM_API void Osmium_SetTransportPunchHint(
     void* transport, int32_t punchDelayMs, int32_t samePublicNetwork);
 
+OSMIUM_API void Osmium_CloseTransport(void* transport);
 OSMIUM_API void Osmium_DestroyTransport(void* transport);
 
 OSMIUM_API int32_t Osmium_ConnectPeerP2P(
@@ -298,6 +299,19 @@ OSMIUM_API int32_t Osmium_PushTransportRelayBatch(
 OSMIUM_API int32_t Osmium_SetTransportKey(void* transport, const uint8_t* aesKey32);
 OSMIUM_API int32_t Osmium_SetTransportEncryption(void* transport, int32_t enableEncryption);
 OSMIUM_API int32_t Osmium_SetTransportKcpEnabled(void* transport, int32_t enableKcp);
+OSMIUM_API int32_t Osmium_TransportGetKcpWaitSnd(void* transport);
+OSMIUM_API int32_t Osmium_TransportSendPacket(
+    void* transport,
+    uint8_t packetType,
+    const uint8_t* payload,
+    int32_t payloadLen);
+OSMIUM_API int32_t Osmium_TransportReceivePacket(
+    void* transport,
+    uint8_t* outPacketType,
+    uint8_t* outPayload,
+    int32_t maxPayloadLen,
+    int32_t timeoutMs,
+    int32_t* outPayloadLen);
 
 OSMIUM_API int32_t Osmium_AuthenticateClient(
     void* transport,

@@ -455,6 +455,9 @@ public static class NativeMethods
     public static extern void Osmium_SetTransportPunchHint(IntPtr transport, int punchDelayMs, int samePublicNetwork);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Osmium_CloseTransport(IntPtr transport);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Osmium_DestroyTransport(IntPtr transport);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
@@ -496,6 +499,25 @@ public static class NativeMethods
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern int Osmium_SetTransportKcpEnabled(IntPtr transport, int enableKcp);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_TransportGetKcpWaitSnd(IntPtr transport);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_TransportSendPacket(
+        IntPtr transport,
+        byte packetType,
+        byte[]? payload,
+        int payloadLen);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_TransportReceivePacket(
+        IntPtr transport,
+        out byte outPacketType,
+        byte[] outPayload,
+        int maxPayloadLen,
+        int timeoutMs,
+        out int outPayloadLen);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern int Osmium_AuthenticateClient(

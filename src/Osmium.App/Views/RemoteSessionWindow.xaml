@@ -415,6 +415,13 @@
 
                             <MenuFlyoutSeparator />
 
+                            <MenuFlyoutItem x:Name="RemoteChatMenuItem"
+                                            Click="RemoteChatMenuItem_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon FontFamily="{StaticResource FluentIconsFont}" Glyph="&#xF287;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+
                             <MenuFlyoutItem x:Name="FullscreenMenuItem"
                                             KeyboardAcceleratorTextOverride="F11"
                                             Click="FullscreenBtn_Click">

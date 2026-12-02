@@ -698,6 +698,12 @@ public sealed class OsmiumSettings
         set;
     } = 256;
 
+    public bool EnableRemoteChat
+    {
+        get;
+        set;
+    } = true;
+
     public bool ShowSameAccountDevicesInSidebar
     {
         get;

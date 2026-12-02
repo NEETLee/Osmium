@@ -309,6 +309,12 @@ public sealed class RemoteSessionLaunchArgs
         init;
     }
 
+    public bool ChatSupported
+    {
+        get;
+        init;
+    }
+
     public Action<IntPtr>? OnClientHandleReady
     {
         get;
@@ -376,6 +382,32 @@ public sealed class HostSessionActiveInfo
     {
         get;
         init;
+    }
+
+    public bool ChatSupported
+    {
+        get;
+        init;
+    }
+}
+
+public sealed class RemoteChatSessionContext
+{
+    public required string SessionId { get; init; }
+    public required bool IsHost { get; init; }
+    public required string PeerDeviceId { get; init; }
+    public required string PeerName { get; init; }
+    public required bool ChatSupported { get; init; }
+    public required byte[] ChatSessionToken16 { get; init; }
+    public required byte[] ChatAesKey32 { get; init; }
+    public string StunHost { get; init; } = string.Empty;
+    public ushort StunPort { get; init; }
+    public bool SamePublicNetwork { get; init; }
+
+    public void ZeroKeys()
+    {
+        CryptographicOperations.ZeroMemory(ChatSessionToken16);
+        CryptographicOperations.ZeroMemory(ChatAesKey32);
     }
 }
 
@@ -482,6 +514,56 @@ public sealed partial class P2PCoordinator : IDisposable
     public event Action<string>? ClientSessionEnded;
     public event Action<int>? ConnectCooldownChanged;
     public event Action? RemoteSessionStateChanged;
+    public event Action<RemoteChatSessionContext?>? RemoteChatContextChanged;
+
+    private readonly object _chatCtxLock = new();
+    private RemoteChatSessionContext? _activeChatContext;
+
+    public RemoteChatSessionContext? ActiveChatContext
+    {
+        get
+        {
+            lock (_chatCtxLock) return _activeChatContext;
+        }
+    }
+
+    private void SetActiveChatContext(RemoteChatSessionContext? context)
+    {
+        RemoteChatSessionContext? previous;
+        lock (_chatCtxLock)
+        {
+            previous = _activeChatContext;
+            _activeChatContext = context;
+        }
+
+        if (previous != null && !ReferenceEquals(previous, context))
+        {
+            previous.ZeroKeys();
+        }
+
+        RemoteChatContextChanged?.Invoke(context);
+    }
+
+    private void ClearActiveChatContext(string? sessionId)
+    {
+        RemoteChatSessionContext? previous = null;
+        lock (_chatCtxLock)
+        {
+            if (_activeChatContext != null &&
+                (string.IsNullOrEmpty(sessionId) ||
+                 string.Equals(_activeChatContext.SessionId, sessionId, StringComparison.Ordinal)))
+            {
+                previous = _activeChatContext;
+                _activeChatContext = null;
+            }
+        }
+
+        if (previous != null)
+        {
+            previous.ZeroKeys();
+            RemoteChatContextChanged?.Invoke(null);
+        }
+    }
 
     public bool HasActiveHostPipeline => _activeHostHandle != IntPtr.Zero;
     public bool IsHostStreaming => _activeHostHandle != IntPtr.Zero && _hostSessionEstablished;
@@ -707,6 +789,24 @@ public sealed partial class P2PCoordinator : IDisposable
     {
         using var hmac = new HMACSHA256(sessionAesKey32);
         return hmac.ComputeHash(Encoding.ASCII.GetBytes("OSM2-AUDIO-KEY"));
+    }
+
+    private static byte[] DeriveChatSessionToken(byte[] sessionToken16)
+    {
+        byte[] tok = (byte[])sessionToken16.Clone();
+        if (tok.Length >= 16)
+        {
+            tok[15] ^= 0x5C;
+            tok[14] ^= 0x3A;
+        }
+
+        return tok;
+    }
+
+    private static byte[] DeriveChatAesKey(byte[] sessionAesKey32)
+    {
+        using var hmac = new HMACSHA256(sessionAesKey32);
+        return hmac.ComputeHash(Encoding.ASCII.GetBytes("OSM2-CHAT-KEY"));
     }
 
     private static byte[] ComputeAccessAuthTag(
@@ -1659,6 +1759,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         SignalingServerIp = sigIp,
                         InitialConfig = clientCfg,
                         KcpEnabled = bridge.KcpEnabled && transportRoute != 4,
+                        ChatSupported = bridge.ChatSupported,
                         OnClientHandleReady = handle =>
                         {
                             bool attachNow = false;
@@ -1689,6 +1790,30 @@ public sealed partial class P2PCoordinator : IDisposable
                         _activeClientDirectRoute = transportRoute != 4;
                     }
 
+                    if (aesKey != null)
+                    {
+                        var (chatStunHost, chatStunPort) = GetStunEndpoint();
+                        if (!string.IsNullOrWhiteSpace(bridge.StunHost) && bridge.StunPort > 0)
+                        {
+                            chatStunHost = bridge.StunHost;
+                            chatStunPort = bridge.StunPort;
+                        }
+
+                        SetActiveChatContext(new RemoteChatSessionContext
+                        {
+                            SessionId = sessionId,
+                            IsHost = false,
+                            PeerDeviceId = normalizedTarget,
+                            PeerName = hostWhom,
+                            ChatSupported = bridge.ChatSupported,
+                            ChatSessionToken16 = DeriveChatSessionToken(sessionToken),
+                            ChatAesKey32 = DeriveChatAesKey(aesKey),
+                            StunHost = chatStunHost ?? string.Empty,
+                            StunPort = chatStunPort,
+                            SamePublicNetwork = bridge.SamePublicNetwork
+                        });
+                    }
+
                     try
                     {
                         ClientStreamStarted?.Invoke();
@@ -1696,6 +1821,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                     finally
                     {
+                        ClearActiveChatContext(sessionId);
                         launchedSessionHandledEnd = true;
                         bool peerEnded;
                         bool wasEstablished;
