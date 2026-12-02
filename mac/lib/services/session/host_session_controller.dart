@@ -25,8 +25,12 @@ class HostSessionController extends ChangeNotifier {
     this._platform,
     this._settings, {
     Future<void> Function(String)? persistCode,
+    Future<(int, String)?> Function(String? stun, int port)? createTransport,
+    Future<(int, String)?> Function()? createLocalTransport,
     // ignore: prefer_initializing_formals
-  }) : _persistCode = persistCode {
+  }) : _persistCode = persistCode,
+       _createTransportFn = createTransport ?? _createTransport,
+       _createLocalTransportFn = createLocalTransport ?? _createLocalTransport {
     _incoming = _signaling.incomingConnectStream.listen(_connect);
     _ended = _signaling.sessionEndedStream.listen((event) {
       if (_attempt?.request.sessionId == event.$1.toUpperCase()) {
@@ -39,6 +43,9 @@ class HostSessionController extends ChangeNotifier {
   final OsmiumEngine _engine;
   final PlatformBridge _platform;
   final OsmiumSettings Function() _settings;
+  final Future<(int, String)?> Function(String? stun, int port)
+  _createTransportFn;
+  final Future<(int, String)?> Function() _createLocalTransportFn;
   late final StreamSubscription<IncomingConnectEvent> _incoming;
   late final StreamSubscription<(String, String)> _ended;
   _HostAttempt? _attempt;
@@ -352,7 +359,7 @@ class HostSessionController extends ChangeNotifier {
               ? request.stunPort
               : stunPort;
       Future<(int, String)?> claimHostTransport() async {
-        final probe = _createTransport(effectiveStunHost, effectiveStunPort);
+        final probe = _createTransportFn(effectiveStunHost, effectiveStunPort);
         try {
           final res = settings.relayOnly
               ? await probe
@@ -369,10 +376,10 @@ class HostSessionController extends ChangeNotifier {
         }
         if (!attempt.active) return null;
         if (!settings.relayOnly) {
-          final local = await _createLocalTransport();
+          final local = await _createLocalTransportFn();
           if (local != null) return local;
         }
-        return _createTransport(null, 0);
+        return _createTransportFn(null, 0);
       }
 
       final created = await claimHostTransport();
@@ -394,7 +401,7 @@ class HostSessionController extends ChangeNotifier {
         final audioKey = _engine.deriveAudioKey(material.aesKey32);
         if (audioKey != null) {
           try {
-            final audio = await _createTransport(effectiveStunHost, effectiveStunPort);
+            final audio = await _createTransportFn(effectiveStunHost, effectiveStunPort);
             if (audio != null) {
               final pointer = Pointer<Void>.fromAddress(audio.$1);
               attempt.audioTransport = pointer;
