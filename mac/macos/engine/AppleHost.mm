@@ -211,7 +211,7 @@ bool SameTag(const uint8_t* a, const uint8_t* b) {
 
 void ReplyAuth(MobileTransport& t, bool accept) {
     proto::AuthResponsePayload response{};
-    response.hdr.flags = accept ? proto::kPeerCapInputStateSync : 0;
+    response.hdr.flags = accept ? (proto::kPeerCapInputStateSync | proto::kPeerCapP2pUpgrade) : 0;
     response.accepted = accept;
     response.errorCode = accept ? 0 : 403;
     std::strcpy(response.message, accept ? "Authenticated" : "Invalid remote access code");
@@ -1368,6 +1368,7 @@ EXPORT int32_t OsmiumMac_StartHostConfigured(void* handle, const uint8_t* tag, i
         try {
             auto host = std::make_unique<Host>(transport, viewOnly, showCursor, captureAudio, *req, capture,
                 allowPrivacy, wallpaper);
+            transport.SetPeerCaps(req->hdr.flags);
             mbedtls_platform_zeroize(req->authTag, sizeof(req->authTag));
             ReplyAuth(transport, true);
             auto* ptr = host.get();

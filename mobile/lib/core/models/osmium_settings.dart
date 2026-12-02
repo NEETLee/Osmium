@@ -73,6 +73,7 @@ class OsmiumSettings {
     this.enableAudio = true,
     this.enableEncryption = true,
     this.relayOnly = false,
+    this.conservativeNatPunch = false,
     this.osdLevel = OsdLevel.compact,
     this.themePreference = ThemePreference.system,
     this.sharedClipboardEnabled = true,
@@ -162,6 +163,7 @@ class OsmiumSettings {
   final bool enableAudio;
   final bool enableEncryption;
   final bool relayOnly;
+  final bool conservativeNatPunch;
   final OsdLevel osdLevel;
   final ThemePreference themePreference;
   final bool sharedClipboardEnabled;
@@ -190,6 +192,7 @@ class OsmiumSettings {
     bool? enableAudio,
     bool? enableEncryption,
     bool? relayOnly,
+    bool? conservativeNatPunch,
     OsdLevel? osdLevel,
     ThemePreference? themePreference,
     bool? sharedClipboardEnabled,
@@ -220,6 +223,7 @@ class OsmiumSettings {
       enableAudio: enableAudio ?? this.enableAudio,
       enableEncryption: enableEncryption ?? this.enableEncryption,
       relayOnly: relayOnly ?? this.relayOnly,
+      conservativeNatPunch: conservativeNatPunch ?? this.conservativeNatPunch,
       osdLevel: osdLevel ?? this.osdLevel,
       themePreference: themePreference ?? this.themePreference,
       sharedClipboardEnabled:
@@ -251,6 +255,7 @@ class OsmiumSettings {
     'enableAudio': enableAudio,
     'enableEncryption': enableEncryption,
     'relayOnly': relayOnly,
+    'conservativeNatPunch': conservativeNatPunch,
     'osdLevel': osdLevel.index,
     'themePreference': themePreference.index,
     'sharedClipboardEnabled': sharedClipboardEnabled,
@@ -303,6 +308,7 @@ class OsmiumSettings {
       enableAudio: json['enableAudio'] != false,
       enableEncryption: json['enableEncryption'] != false,
       relayOnly: json['relayOnly'] == true,
+      conservativeNatPunch: json['conservativeNatPunch'] == true,
       osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
       themePreference: enumAt(
         ThemePreference.values,

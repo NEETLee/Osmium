@@ -103,6 +103,38 @@ class BridgeReadyEvent {
 
 typedef RelayQueueStatus = ({String sessionId, String channel, int position, int total});
 
+class RelayNodeInfo {
+  const RelayNodeInfo({
+    this.label = '',
+    this.location = '',
+    this.isp = '',
+  });
+
+  final String label;
+  final String location;
+  final String isp;
+
+  static RelayNodeInfo? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    String read(String key) =>
+        (raw[key] is String ? raw[key] as String : '').trim();
+    final parts = <String>[];
+    for (final key in const ['region', 'city']) {
+      final v = read(key);
+      if (v.isNotEmpty &&
+          !parts.any((p) => p.toLowerCase() == v.toLowerCase())) {
+        parts.add(v);
+      }
+    }
+    final location = parts.isNotEmpty ? parts.join(' · ') : read('country');
+    return RelayNodeInfo(
+      label: read('label'),
+      location: location,
+      isp: read('isp'),
+    );
+  }
+}
+
 class RelayFallbackEvent {
   const RelayFallbackEvent({
     this.routeId = '',
@@ -113,6 +145,7 @@ class RelayFallbackEvent {
     required this.relayPath,
     this.audioRelayToken = '',
     this.audioRelayPath = '/relay-audio',
+    this.node,
   });
 
   final String routeId;
@@ -123,6 +156,7 @@ class RelayFallbackEvent {
   final String relayPath;
   final String audioRelayToken;
   final String audioRelayPath;
+  final RelayNodeInfo? node;
 }
 
 class ConnectRejectEvent {
@@ -999,6 +1033,7 @@ class SignalingClient {
               : '/relay-audio',
           routeId: (root['routeId'] ?? '').toString(),
           unavailable: root['unavailable'] == true,
+          node: RelayNodeInfo.fromJson(root['node']),
         );
         if (allocation.routeId.isNotEmpty || allocation.unavailable) {
           _relayQueues.remove(_routeKey(allocation));

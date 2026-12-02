@@ -12,6 +12,8 @@ typedef OpenRelayRoute = Future<bool> Function(
 
 /// Follows allocations while keeping the existing native transport and keys.
 class CommunityRelayConnection {
+  static const int recoveryTimeoutSeconds = 30;
+
   CommunityRelayConnection(this.signaling, this.open, this.closeSocket);
   final SignalingClient signaling;
   final OpenRelayRoute open;
@@ -21,7 +23,11 @@ class CommunityRelayConnection {
   StreamSubscription<RelayFallbackEvent>? _subscription;
   StreamSubscription<RelayQueueStatus>? _queueSubscription;
   Timer? _deadline;
+  Timer? _recoveryTimer;
+  Timer? _recoveryDeadline;
   bool _queueDeadlineExtended = false;
+  bool _wasConnected = false;
+  bool _recovering = false;
   int _generation = 0;
   bool _closed = false;
 
@@ -46,13 +52,50 @@ class CommunityRelayConnection {
     return _initial.future;
   }
 
+  void _stopRecovery() {
+    _recovering = false;
+    _recoveryTimer?.cancel();
+    _recoveryTimer = null;
+    _recoveryDeadline?.cancel();
+    _recoveryDeadline = null;
+  }
+
+  void _startRecovery(RelayFallbackEvent failedRoute) {
+    if (_closed || _recovering) return;
+    _recovering = true;
+    _recoveryDeadline?.cancel();
+    _recoveryDeadline = Timer(
+      const Duration(seconds: recoveryTimeoutSeconds),
+      close,
+    );
+    void requestReplacement() {
+      if (_closed || !_recovering) return;
+      if (signaling.state == SignalingConnectionState.connected) {
+        signaling.sendRelayRouteStatus(failedRoute, 'failed');
+        signaling.sendRelayFallback(
+          sessionId: failedRoute.sessionId,
+          channel: failedRoute.channel,
+        );
+      }
+    }
+
+    requestReplacement();
+    _recoveryTimer?.cancel();
+    _recoveryTimer = Timer.periodic(
+      const Duration(milliseconds: 2500),
+      (_) => requestReplacement(),
+    );
+  }
+
   void _switch(RelayFallbackEvent route) {
     if (_closed) return;
     if (route.unavailable) {
+      if (_recovering) return;
       close();
       return;
     }
     if (route.routeId.isEmpty || !_seen.add(route.routeId)) return;
+    _stopRecovery();
     final generation = ++_generation;
     closeSocket();
     bool cancelled() => _closed || _generation != generation;
@@ -61,6 +104,9 @@ class CommunityRelayConnection {
       if (cancelled() || lost) return;
       lost = true;
       signaling.sendRelayRouteStatus(route, 'failed');
+      if (_wasConnected) {
+        _startRecovery(route);
+      }
     }
 
     unawaited(() async {
@@ -79,6 +125,7 @@ class CommunityRelayConnection {
         failed();
         return;
       }
+      _wasConnected = true;
       signaling.sendRelayRouteStatus(route, 'ready');
       _deadline?.cancel();
       if (!_initial.isCompleted) _initial.complete(true);
@@ -89,6 +136,7 @@ class CommunityRelayConnection {
     if (_closed) return;
     _closed = true;
     _deadline?.cancel();
+    _stopRecovery();
     unawaited(_subscription?.cancel());
     unawaited(_queueSubscription?.cancel());
     closeSocket();

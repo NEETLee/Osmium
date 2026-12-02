@@ -1266,6 +1266,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               onChanged: (v) => save(s.copyWith(relayOnly: v)),
             ),
           ),
+          _Row(
+            icon: CupertinoIcons.shield,
+            title: '保守打洞模式',
+            caption: '路由器易断流或卡顿时开启，降低 P2P 探测并发',
+            trailing: _Switch(
+              label: '保守打洞模式',
+              value: s.conservativeNatPunch,
+              onChanged: (v) => save(s.copyWith(conservativeNatPunch: v)),
+            ),
+          ),
         ],
       ),
       _Group(

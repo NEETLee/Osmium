@@ -108,6 +108,25 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_CreateTransport(
     char* outCandidatesJson,
     int32_t jsonCap);
 
+OSMIUM_MOBILE_API int32_t OsmiumMobile_CreateLocalTransport(
+    void** outTransport,
+    char* outCandidatesJson,
+    int32_t jsonCap);
+
+OSMIUM_MOBILE_API void OsmiumMobile_SetNatPunchConservative(
+    int32_t enabled);
+
+OSMIUM_MOBILE_API void OsmiumMobile_ConfigureTransportP2pUpgrade(
+    void* transport,
+    int32_t enabled,
+    const char* stunHost,
+    uint16_t stunPort,
+    int32_t initialDelayMs,
+    int32_t intervalMs);
+
+OSMIUM_MOBILE_API int32_t OsmiumMobile_GetTransportRoute(
+    void* transport);
+
 OSMIUM_MOBILE_API int32_t OsmiumMobile_ConnectPeerP2P(
     void* transport,
     const uint8_t* sessionToken16,

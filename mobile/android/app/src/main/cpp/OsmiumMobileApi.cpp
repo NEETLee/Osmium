@@ -131,6 +131,7 @@ namespace
         std::atomic<uint64_t> activeKeyNackUntilMs{0};
         std::atomic<uint32_t> idrRetryCount{0};
         std::atomic<uint64_t> lastVideoChunkMs{0};
+        std::atomic<uint64_t> lastRecvAnyPktMs{0};
         std::atomic<uint64_t> lastRenderedMs{0};
         std::atomic<bool> resetReassembler{false};
         std::atomic<bool> hasLastAbsMouse{false};
@@ -397,6 +398,7 @@ namespace
                 }
 
                 lastRxMs = nowMs;
+                ctx->lastRecvAnyPktMs.store(nowMs, std::memory_order_relaxed);
                 ctx->bytesRecvWindow.fetch_add(plain.size(), std::memory_order_relaxed);
 
                 auto type = static_cast<osmium::proto::AppPacketType>(plain[0]);
@@ -665,6 +667,7 @@ namespace
         uint32_t watchdogRecoverCount = 0;
         uint64_t lastSurfaceRebindReqMs = 0;
         uint64_t lastBacklogIdrMs = 0;
+        bool needsVideoAfterLinkGap = false;
 
         auto onRendered = [&](uint32_t rendered, uint32_t decUs, uint64_t renderedCaptureUs, bool resetIdrBackoff)
         {
@@ -676,6 +679,7 @@ namespace
             }
             const uint64_t nowMs = nowUs / 1000ULL;
             ctx->lastRenderedMs.store(nowMs, std::memory_order_relaxed);
+            needsVideoAfterLinkGap = false;
             if (resetIdrBackoff)
             {
                 ctx->idrRetryCount.store(0, std::memory_order_relaxed);
@@ -790,11 +794,18 @@ namespace
                     continue;
                 }
 
+                const uint64_t lastRx = ctx->lastRecvAnyPktMs.load(std::memory_order_relaxed);
+                if (ctx->firstFrameRendered.load(std::memory_order_relaxed) &&
+                    lastRx != 0 && nowMs > lastRx && nowMs - lastRx >= 2000ULL)
+                {
+                    needsVideoAfterLinkGap = true;
+                }
+                const bool linkIsBack = lastRx != 0 && lastRx <= nowMs && nowMs - lastRx < 1000ULL;
                 if (!ctx->firstFrameRendered.load(std::memory_order_relaxed))
                 {
                     ctx->RequestIdr(140, false);
                 }
-                else if (gateWaiting)
+                else if (gateWaiting || (needsVideoAfterLinkGap && linkIsBack))
                 {
                     ctx->RequestIdr(220);
                 }
@@ -953,7 +964,7 @@ extern "C"
         {
             json = "[]";
         }
-        else if (!t->InitializeAndProbeStun(stunHost, stunPort, json))
+        else if (!t->InitializeAndProbeStun(stunHost, stunPort, json, true))
         {
             delete t;
             return 0;
@@ -965,6 +976,54 @@ extern "C"
         }
         *outTransport = t;
         return 1;
+    }
+
+    int32_t OsmiumMobile_CreateLocalTransport(
+        void** outTransport,
+        char* outCandidatesJson,
+        int32_t jsonCap)
+    {
+        if (!outTransport) return 0;
+        auto* t = new MobileTransport();
+        std::string json;
+        if (!t->InitializeAndProbeStun(nullptr, 0, json, false))
+        {
+            delete t;
+            return 0;
+        }
+        if (outCandidatesJson && jsonCap > 0)
+        {
+            std::strncpy(outCandidatesJson, json.c_str(), static_cast<size_t>(jsonCap - 1));
+            outCandidatesJson[jsonCap - 1] = '\0';
+        }
+        *outTransport = t;
+        return 1;
+    }
+
+    void OsmiumMobile_SetNatPunchConservative(int32_t enabled)
+    {
+        osmium::natpunch::SetConservativePunchMode(enabled != 0);
+    }
+
+    void OsmiumMobile_ConfigureTransportP2pUpgrade(
+        void* transport,
+        int32_t enabled,
+        const char* stunHost,
+        uint16_t stunPort,
+        int32_t initialDelayMs,
+        int32_t intervalMs)
+    {
+        if (!transport) return;
+        const int32_t initMs = initialDelayMs > 0 ? initialDelayMs : 38000;
+        const int32_t ivMs = intervalMs > 0 ? intervalMs : 45000;
+        static_cast<MobileTransport*>(transport)->ConfigureP2pUpgrade(
+            enabled != 0, stunHost, stunPort, initMs, ivMs);
+    }
+
+    int32_t OsmiumMobile_GetTransportRoute(void* transport)
+    {
+        if (!transport) return 0;
+        return static_cast<MobileTransport*>(transport)->GetRoute();
     }
 
     int32_t OsmiumMobile_ConnectPeerP2P(

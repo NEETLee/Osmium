@@ -1757,6 +1757,18 @@ class _MeTabState extends ConsumerState<MeTab> {
                                 ),
                                 const OsmiumCardDivider(),
                                 MiuixSwitchPreference(
+                                  title: '保守打洞模式',
+                                  summary: '路由器易断流或卡顿时开启，降低 P2P 探测并发',
+                                  startAction: const OsmiumPrefIcon(
+                                    Icons.shield_outlined,
+                                  ),
+                                  value: s.conservativeNatPunch,
+                                  onChanged: (v) => _update(
+                                    s.copyWith(conservativeNatPunch: v),
+                                  ),
+                                ),
+                                const OsmiumCardDivider(),
+                                MiuixSwitchPreference(
                                   title: '剪贴板同步',
                                   startAction: const OsmiumPrefIcon(
                                     Icons.content_paste_rounded,
