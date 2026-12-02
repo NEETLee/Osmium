@@ -1,5 +1,9 @@
 package com.osmium.osmium_mobile
 
+import android.os.Build
+import android.os.CombinedVibration
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -12,6 +16,7 @@ class InputCaptureBridge : EventChannel.StreamHandler {
     private var pendingSurfaceHandleId: Long? = null
     private var lastMouseButtons: Int = 0
     private var gamepadButtonsMask: Int = 0
+    private var gamepadDeviceId: Int = -1
     private var lastLx: Int = 0
     private var lastLy: Int = 0
     private var lastRx: Int = 0
@@ -29,6 +34,7 @@ class InputCaptureBridge : EventChannel.StreamHandler {
     }
 
     override fun onCancel(arguments: Any?) {
+        setGamepadRumble(0, 0)
         eventSink = null
     }
 
@@ -159,7 +165,7 @@ class InputCaptureBridge : EventChannel.StreamHandler {
         } else {
             gamepadButtonsMask and bit.inv()
         }
-        emitGamepadState()
+        emitGamepadState(event.deviceId)
         return true
     }
 
@@ -188,11 +194,15 @@ class InputCaptureBridge : EventChannel.StreamHandler {
         if (hatX < -0.5f) gamepadButtonsMask = gamepadButtonsMask or 0x0004
         if (hatX > 0.5f) gamepadButtonsMask = gamepadButtonsMask or 0x0008
 
-        emitGamepadState()
+        emitGamepadState(event.deviceId)
         return true
     }
 
-    private fun emitGamepadState() {
+    private fun emitGamepadState(deviceId: Int) {
+        if (deviceId != gamepadDeviceId) {
+            setGamepadRumble(0, 0)
+            gamepadDeviceId = deviceId
+        }
         eventSink?.success(
             mapOf(
                 "kind" to "gamepad",
@@ -207,5 +217,35 @@ class InputCaptureBridge : EventChannel.StreamHandler {
                 "rightThumbY" to lastRy
             )
         )
+    }
+
+    @Suppress("DEPRECATION")
+    fun setGamepadRumble(left: Int, right: Int) {
+        val device = InputDevice.getDevice(gamepadDeviceId) ?: return
+        val strength = maxOf(left, right)
+        // Host refreshes sustained effects, and a lost stop packet expires locally.
+        fun effect(vibrator: Vibrator, level: Int) = VibrationEffect.createOneShot(
+            600,
+            if (vibrator.hasAmplitudeControl()) level else VibrationEffect.DEFAULT_AMPLITUDE,
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val manager = device.vibratorManager
+            val ids = manager.vibratorIds
+            if (ids.isEmpty()) return
+            if (strength == 0) {
+                manager.cancel()
+            } else if (ids.size == 1) {
+                manager.vibrate(CombinedVibration.createParallel(effect(manager.getVibrator(ids[0]), strength)))
+            } else {
+                val vibration = CombinedVibration.startParallel()
+                if (left > 0) vibration.addVibrator(ids[0], effect(manager.getVibrator(ids[0]), left))
+                if (right > 0) vibration.addVibrator(ids[1], effect(manager.getVibrator(ids[1]), right))
+                manager.vibrate(vibration.combine())
+            }
+        } else {
+            val vibrator = device.vibrator
+            if (!vibrator.hasVibrator()) return
+            if (strength == 0) vibrator.cancel() else vibrator.vibrate(effect(vibrator, strength))
+        }
     }
 }

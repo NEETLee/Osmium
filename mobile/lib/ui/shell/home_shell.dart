@@ -78,8 +78,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      unawaited(_checkForUpdate());
       await app.initialize();
+      if (!mounted) return;
+      unawaited(_checkForUpdate());
       unawaited(_fetchStartupAnnouncements(app.signaling.serverUrl));
       final initialLink = await bridge.getInitialDeepLink();
       if (initialLink != null && mounted) {
@@ -133,9 +134,6 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   Future<void> _handleExternalDeepLink(String rawLink) async {
     if (_handlingDeepLink || !mounted) return;
-    final parsed = QrParsedRequest.tryParseExternalDeepLink(rawLink);
-    if (parsed == null) return;
-
     _handlingDeepLink = true;
     try {
       final app = ref.read(appControllerProvider);
@@ -143,6 +141,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
         await app.initialize();
       }
       if (!mounted) return;
+      final parsed = QrParsedRequest.tryParseExternalDeepLink(
+        rawLink,
+        expectedBaseUrl: app.accountService.apiBaseUrl,
+      );
+      if (parsed == null) return;
 
       if (!app.isLoggedIn) {
         final loggedIn = await Navigator.of(context).push<bool>(
@@ -202,7 +205,10 @@ class _HomeShellState extends ConsumerState<HomeShell>
       final settings = ref.read(settingsRepositoryProvider);
       final installed = await bridge.getAppVersionCode();
       if (!mounted || installed == null) return;
-      final update = await AndroidUpdateService.check(installed);
+      final update = await AndroidUpdateService.check(
+        installed,
+        baseUrl: ref.read(accountServiceProvider).apiBaseUrl,
+      );
       final lastAnnounced = await settings.loadLastAnnouncedUpdate();
       if (mounted) {
         _pendingUpdate = update?.versionCode == lastAnnounced ? null : update;

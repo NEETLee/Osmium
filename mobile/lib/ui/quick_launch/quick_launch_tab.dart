@@ -170,19 +170,21 @@ class _QuickLaunchTabState extends ConsumerState<QuickLaunchTab> {
                 color: colors.primary,
                 contentPadding: EdgeInsets.only(top: headerHeight + 14),
                 refreshTexts: const ['下拉刷新', '松开刷新', '刷新中…', '已刷新'],
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
-                    child: CustomScrollView(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final hPad = responsiveHorizontalPadding(
+                      constraints.maxWidth,
+                    );
+                    return CustomScrollView(
                       physics: const AlwaysScrollableScrollPhysics(
                         parent: BouncingScrollPhysics(),
                       ),
                       slivers: [
                         SliverPadding(
                           padding: EdgeInsets.fromLTRB(
-                            16,
+                            hPad,
                             headerHeight + 10,
-                            16,
+                            hPad,
                             widget.bottomInset + 24,
                           ),
                           sliver: !app.isLoggedIn
@@ -283,8 +285,8 @@ class _QuickLaunchTabState extends ConsumerState<QuickLaunchTab> {
                                 ),
                         ),
                       ],
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
             ),

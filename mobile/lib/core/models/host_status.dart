@@ -192,6 +192,7 @@ class SessionStatsSnapshot {
     this.codecId = 0,
     this.colorFlags = 0,
     this.transportRoute = 0,
+    this.relayLocation = '',
     this.receivedFrames = 0,
     this.droppedFrames = 0,
     this.firstFrameRendered = false,
@@ -208,16 +209,36 @@ class SessionStatsSnapshot {
   final int codecId;
   final int colorFlags;
   final int transportRoute;
+  final String relayLocation;
   final int receivedFrames;
   final int droppedFrames;
   final bool firstFrameRendered;
   final bool sessionActive;
 
+  SessionStatsSnapshot withRelayLocation(String location) =>
+      SessionStatsSnapshot(
+        fps: fps,
+        rttMs: rttMs,
+        bitrateKbps: bitrateKbps,
+        packetLossPercent: packetLossPercent,
+        decodeTimeMs: decodeTimeMs,
+        videoWidth: videoWidth,
+        videoHeight: videoHeight,
+        codecId: codecId,
+        colorFlags: colorFlags,
+        transportRoute: transportRoute,
+        relayLocation: location,
+        receivedFrames: receivedFrames,
+        droppedFrames: droppedFrames,
+        firstFrameRendered: firstFrameRendered,
+        sessionActive: sessionActive,
+      );
+
   String get routeLabel => switch (transportRoute) {
     1 => 'LAN',
     2 => 'IPv6',
     3 => 'P2P',
-    4 => 'Relay',
+    4 => relayLocation.isNotEmpty ? 'Relay · $relayLocation' : 'Relay',
     _ => '--',
   };
 

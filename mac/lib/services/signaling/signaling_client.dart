@@ -103,6 +103,38 @@ class BridgeReadyEvent {
 
 typedef RelayQueueStatus = ({String sessionId, String channel, int position, int total});
 
+class RelayNodeInfo {
+  const RelayNodeInfo({
+    this.label = '',
+    this.location = '',
+    this.isp = '',
+  });
+
+  final String label;
+  final String location;
+  final String isp;
+
+  static RelayNodeInfo? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    String read(String key) =>
+        (raw[key] is String ? raw[key] as String : '').trim();
+    final parts = <String>[];
+    for (final key in const ['region', 'city']) {
+      final v = read(key);
+      if (v.isNotEmpty &&
+          !parts.any((p) => p.toLowerCase() == v.toLowerCase())) {
+        parts.add(v);
+      }
+    }
+    final location = parts.isNotEmpty ? parts.join(' · ') : read('country');
+    return RelayNodeInfo(
+      label: read('label'),
+      location: location,
+      isp: read('isp'),
+    );
+  }
+}
+
 class RelayFallbackEvent {
   const RelayFallbackEvent({
     this.routeId = '',
@@ -113,6 +145,7 @@ class RelayFallbackEvent {
     required this.relayPath,
     this.audioRelayToken = '',
     this.audioRelayPath = '/relay-audio',
+    this.node,
   });
 
   final String routeId;
@@ -123,6 +156,7 @@ class RelayFallbackEvent {
   final String relayPath;
   final String audioRelayToken;
   final String audioRelayPath;
+  final RelayNodeInfo? node;
 }
 
 class ConnectRejectEvent {
@@ -376,6 +410,67 @@ class SignalingClient {
     return trimmed;
   }
 
+  /// Normalizes a user-entered custom server override; returns empty string
+  /// when blank or identical to the official default signaling origin.
+  static String normalizeServerOverride(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return '';
+    final normalized = normalizeServerUrl(trimmed);
+    if (normalized.toLowerCase() ==
+        OsmiumConstants.defaultSignalingUrl.toLowerCase()) {
+      return '';
+    }
+    return normalized;
+  }
+
+  static bool isValidServerOverride(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return true;
+    final normalized = normalizeServerUrl(trimmed);
+    final uri = Uri.tryParse(normalized);
+    return uri != null &&
+        (uri.scheme == 'ws' || uri.scheme == 'wss') &&
+        uri.host.isNotEmpty &&
+        !uri.hasFragment;
+  }
+
+  static String apiBaseUrlFromSignaling(String? raw) {
+    final normalized = normalizeServerUrl(raw);
+    final lower = normalized.toLowerCase();
+    if (lower.startsWith('wss://')) {
+      return 'https://${normalized.substring(6)}';
+    }
+    if (lower.startsWith('ws://')) {
+      return 'http://${normalized.substring(5)}';
+    }
+    return OsmiumConstants.defaultApiBaseUrl;
+  }
+
+  void updateServerUrl(String? raw) {
+    final next = normalizeServerUrl(raw);
+    if (next == _serverUrl) return;
+    _serverUrl = next;
+    final host = Uri.tryParse(next)?.host ?? '';
+    if (host.isNotEmpty) {
+      advertisedStunHost = host;
+    }
+    if (!_running) return;
+    _socketEpoch += 1;
+    _connecting = false;
+    _registered = false;
+    _accountAuthenticated = false;
+    _awaitingPong = false;
+    _reconnectAttempt = 0;
+    _failures = 0;
+    _heartbeatTimer?.cancel();
+    _reconnectTimer?.cancel();
+    _registerTimer?.cancel();
+    _probeTimer?.cancel();
+    _detachAndCloseSocket(_ws);
+    _setState(SignalingConnectionState.disconnected);
+    _connect();
+  }
+
   void start({
     String serverUrl = OsmiumConstants.defaultSignalingUrl,
     required String deviceId,
@@ -384,6 +479,10 @@ class SignalingClient {
     String? ltoken,
   }) {
     _serverUrl = normalizeServerUrl(serverUrl);
+    final host = Uri.tryParse(_serverUrl)?.host ?? '';
+    if (host.isNotEmpty) {
+      advertisedStunHost = host;
+    }
     _deviceId = DeviceIdentity.normalizeDeviceId(deviceId);
     _deviceSecret = deviceSecret.trim();
     _deviceName = deviceName;
@@ -999,6 +1098,7 @@ class SignalingClient {
               : '/relay-audio',
           routeId: (root['routeId'] ?? '').toString(),
           unavailable: root['unavailable'] == true,
+          node: RelayNodeInfo.fromJson(root['node']),
         );
         if (allocation.routeId.isNotEmpty || allocation.unavailable) {
           _relayQueues.remove(_routeKey(allocation));

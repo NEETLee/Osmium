@@ -182,6 +182,7 @@ class SessionSignals {
       a.codecId == b.codecId &&
       a.colorFlags == b.colorFlags &&
       a.transportRoute == b.transportRoute &&
+      a.relayLocation == b.relayLocation &&
       a.receivedFrames == b.receivedFrames &&
       a.droppedFrames == b.droppedFrames &&
       a.firstFrameRendered == b.firstFrameRendered &&

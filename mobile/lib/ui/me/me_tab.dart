@@ -13,6 +13,7 @@ import '../../core/models/device_identity.dart';
 import '../../core/models/osmium_settings.dart';
 import '../../core/theme/osmium_motion.dart';
 import '../../core/theme/osmium_theme.dart';
+import '../../services/signaling/signaling_client.dart';
 import '../../services/update/android_update_service.dart';
 import '../../state/app_controller.dart';
 import '../auth/captcha_webview_page.dart';
@@ -35,6 +36,7 @@ class MeTab extends ConsumerStatefulWidget {
 
 class _MeTabState extends ConsumerState<MeTab> {
   final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _serverUrlCtrl = TextEditingController();
   final TextEditingController _nicknameCtrl = TextEditingController();
   final TextEditingController _emailPasswordCtrl = TextEditingController();
   final TextEditingController _currentEmailCtrl = TextEditingController();
@@ -72,6 +74,8 @@ class _MeTabState extends ConsumerState<MeTab> {
   String _oauthUnbindProvider = '';
 
   bool _nameVisible = false;
+  bool _serverUrlVisible = false;
+  String? _serverUrlError;
   bool _logoutVisible = false;
 
   bool _nicknameVisible = false;
@@ -124,6 +128,7 @@ class _MeTabState extends ConsumerState<MeTab> {
 
   bool _copied = false;
   bool _checkingUpdate = false;
+  String? _updateCheckResult;
   Timer? _copiedTimer;
   ValueNotifier<bool>? _dockHidden;
 
@@ -176,6 +181,7 @@ class _MeTabState extends ConsumerState<MeTab> {
     _createKeyCooldownTimer?.cancel();
     _recEmailCooldownTimer?.cancel();
     _nameCtrl.dispose();
+    _serverUrlCtrl.dispose();
     _nicknameCtrl.dispose();
     _emailPasswordCtrl.dispose();
     _currentEmailCtrl.dispose();
@@ -198,6 +204,7 @@ class _MeTabState extends ConsumerState<MeTab> {
   void _syncDock() {
     _dockHidden?.value =
         _nameVisible ||
+        _serverUrlVisible ||
         _logoutVisible ||
         _nicknameVisible ||
         _emailVisible ||
@@ -265,29 +272,37 @@ class _MeTabState extends ConsumerState<MeTab> {
     if (_checkingUpdate) return;
     setState(() => _checkingUpdate = true);
     final bridge = ref.read(platformBridgeProvider);
-    final messenger = ScaffoldMessenger.of(context);
-    void toast(String text) =>
-        messenger.showSnackBar(SnackBar(content: Text(text)));
     AndroidUpdate? update;
     try {
       final installed = await bridge.getAppVersionCode();
       if (installed == null) throw StateError('Missing installed version');
-      update = await AndroidUpdateService.check(installed);
+      update = await AndroidUpdateService.check(
+        installed,
+        baseUrl: ref.read(accountServiceProvider).apiBaseUrl,
+      );
     } catch (_) {
-      if (mounted) toast('无法检查更新');
+      if (mounted) {
+        setState(() {
+          _checkingUpdate = false;
+          _updateCheckResult = '检查失败，请重试';
+        });
+      }
       return;
-    } finally {
-      if (mounted) setState(() => _checkingUpdate = false);
     }
     if (!mounted) return;
-    if (update == null) {
-      toast('已是最新版本');
-      return;
-    }
+    setState(() {
+      _checkingUpdate = false;
+      _updateCheckResult = update == null
+          ? '已是最新版本'
+          : '发现新版本 ${update.version}';
+    });
+    if (update == null) return;
     final download = update.apkUri;
     if (await showAndroidUpdateDialog(context, update) && download != null) {
       final opened = await bridge.openExternalUrl(download.toString());
-      if (!opened && mounted) toast('无法打开下载链接');
+      if (!opened && mounted) {
+        setState(() => _updateCheckResult = '无法打开下载链接');
+      }
     }
   }
 
@@ -1346,6 +1361,51 @@ class _MeTabState extends ConsumerState<MeTab> {
     }
   }
 
+  void _openServerUrl(String currentOverride) {
+    OsmiumHaptics.selection();
+    _serverUrlCtrl.text = currentOverride;
+    setState(() {
+      _serverUrlError = null;
+      _serverUrlVisible = true;
+    });
+    _syncDock();
+  }
+
+  void _dismissServerUrl() {
+    if (!_serverUrlVisible) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _serverUrlVisible = false;
+      _serverUrlError = null;
+    });
+    _syncDock();
+  }
+
+  Future<void> _resetServerUrl() async {
+    OsmiumHaptics.confirm();
+    _dismissServerUrl();
+    final app = ref.read(appControllerProvider);
+    await app.updateSettings(
+      app.settings.copyWith(signalingServerOverride: ''),
+    );
+  }
+
+  Future<void> _saveServerUrl() async {
+    final raw = _serverUrlCtrl.text.trim();
+    if (!SignalingClient.isValidServerOverride(raw)) {
+      setState(() => _serverUrlError = '请输入有效的服务器地址或留空使用默认官方服');
+      return;
+    }
+    OsmiumHaptics.confirm();
+    _dismissServerUrl();
+    final app = ref.read(appControllerProvider);
+    await app.updateSettings(
+      app.settings.copyWith(
+        signalingServerOverride: SignalingClient.normalizeServerOverride(raw),
+      ),
+    );
+  }
+
   void _confirmLogout() {
     OsmiumHaptics.confirm();
     setState(() => _logoutVisible = true);
@@ -1417,19 +1477,21 @@ class _MeTabState extends ConsumerState<MeTab> {
                   color: colors.primary,
                   contentPadding: EdgeInsets.only(top: headerHeight + 14),
                   refreshTexts: const ['下拉刷新', '松开刷新', '刷新中…', '已刷新'],
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 720),
-                      child: ListView(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final hPad = responsiveHorizontalPadding(
+                        constraints.maxWidth,
+                      );
+                      return ListView(
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         physics: const AlwaysScrollableScrollPhysics(
                           parent: BouncingScrollPhysics(),
                         ),
                         padding: EdgeInsets.fromLTRB(
-                          16,
+                          hPad,
                           headerHeight + 8,
-                          16,
+                          hPad,
                           scrollBottom,
                         ),
                         children: [
@@ -1632,18 +1694,14 @@ class _MeTabState extends ConsumerState<MeTab> {
                                     final options = s.unlockBitrate
                                         ? _bitratesUnlocked
                                         : _bitratesStandard;
-                                    final exactIdx = options.indexOf(
-                                      s.desiredBitrateKbps,
+                                    final bitrate = s.desiredBitrateKbps.clamp(
+                                      2000,
+                                      s.maxBitrateKbps,
                                     );
-                                    final list = exactIdx >= 0 || s.autoBitrate
+                                    final list = s.autoBitrate ||
+                                            options.contains(bitrate)
                                         ? options
-                                        : [
-                                            ...options,
-                                            s.desiredBitrateKbps.clamp(
-                                              2000,
-                                              s.maxBitrateKbps,
-                                            ),
-                                          ]..sort();
+                                        : ([...options, bitrate]..sort());
                                     return MiuixOverlayDropdownPreference(
                                       title: '码率',
                                       startAction: const OsmiumPrefIcon(
@@ -1655,16 +1713,7 @@ class _MeTabState extends ConsumerState<MeTab> {
                                       ],
                                       selectedIndex: s.autoBitrate
                                           ? 0
-                                          : list
-                                                    .indexOf(
-                                                      s.desiredBitrateKbps
-                                                          .clamp(
-                                                            2000,
-                                                            s.maxBitrateKbps,
-                                                          ),
-                                                    )
-                                                    .clamp(0, list.length - 1) +
-                                                1,
+                                          : list.indexOf(bitrate) + 1,
                                       onSelectedIndexChange: (i) {
                                         _update(
                                           i == 0
@@ -1764,6 +1813,18 @@ class _MeTabState extends ConsumerState<MeTab> {
                                 ),
                                 const OsmiumCardDivider(),
                                 MiuixSwitchPreference(
+                                  title: '保守打洞模式',
+                                  summary: '路由器易断流或卡顿时开启，降低 P2P 探测并发',
+                                  startAction: const OsmiumPrefIcon(
+                                    Icons.shield_outlined,
+                                  ),
+                                  value: s.conservativeNatPunch,
+                                  onChanged: (v) => _update(
+                                    s.copyWith(conservativeNatPunch: v),
+                                  ),
+                                ),
+                                const OsmiumCardDivider(),
+                                MiuixSwitchPreference(
                                   title: '剪贴板同步',
                                   startAction: const OsmiumPrefIcon(
                                     Icons.content_paste_rounded,
@@ -1772,6 +1833,18 @@ class _MeTabState extends ConsumerState<MeTab> {
                                   onChanged: (v) => _update(
                                     s.copyWith(sharedClipboardEnabled: v),
                                   ),
+                                ),
+                                const OsmiumCardDivider(),
+                                MiuixArrowPreference(
+                                  title: '服务器地址',
+                                  summary: s.signalingServerOverride.isEmpty
+                                      ? '默认官方服'
+                                      : s.signalingServerOverride,
+                                  startAction: const OsmiumPrefIcon(
+                                    Icons.dns_rounded,
+                                  ),
+                                  onClick: () =>
+                                      _openServerUrl(s.signalingServerOverride),
                                 ),
                               ],
                             ),
@@ -1833,6 +1906,9 @@ class _MeTabState extends ConsumerState<MeTab> {
                           OsmiumSurfaceCard(
                             child: MiuixArrowPreference(
                               title: '检查更新',
+                              summary: _checkingUpdate
+                                  ? '正在检查…'
+                                  : _updateCheckResult,
                               startAction: const OsmiumPrefIcon(
                                 Icons.system_update_alt_rounded,
                               ),
@@ -1864,8 +1940,8 @@ class _MeTabState extends ConsumerState<MeTab> {
                             ),
                           ],
                         ],
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -1901,6 +1977,7 @@ class _MeTabState extends ConsumerState<MeTab> {
               ),
             ),
             _buildSelfNameDialog(context),
+            _buildServerUrlDialog(context, s.signalingServerOverride),
             _buildNicknameDialog(context),
             _buildChangeEmailDialog(context, app.account),
             _buildRecoveryEmailDialog(context, app.account),
@@ -1950,6 +2027,95 @@ class _MeTabState extends ConsumerState<MeTab> {
                   child: MiuixTextButton(
                     '保存',
                     onPressed: _saveSelfName,
+                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildServerUrlDialog(BuildContext context, String currentOverride) {
+    final theme = MiuixTheme.of(context);
+    final colors = theme.colors;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return MiuixOverlayDialog(
+      show: _serverUrlVisible,
+      title: '服务器地址',
+      onDismissRequest: _dismissServerUrl,
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            MiuixText(
+              '留空使用默认官方服 (${OsmiumConstants.defaultSignalingUrl})，支持 wss://、ws://、https://、http:// 或域名。',
+              style: theme.textStyles.body2,
+              color: colors.onSurfaceVariantSummary,
+            ),
+            const SizedBox(height: 12),
+            MiuixTextField(
+              cornerRadius: OsmiumFieldDefaults.cornerRadius,
+              insideMargin: OsmiumFieldDefaults.floatingMargin,
+              controller: _serverUrlCtrl,
+              label: '服务器地址',
+              singleLine: true,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              onChanged: (_) {
+                if (_serverUrlError != null) {
+                  setState(() => _serverUrlError = null);
+                }
+              },
+              onSubmitted: (_) => _saveServerUrl(),
+            ),
+            OsmiumAnimatedReveal(
+              visible: _serverUrlError != null,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: OsmiumColors.dangerBg(isDark),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: MiuixText(
+                    _serverUrlError ?? '',
+                    style: theme.textStyles.body2,
+                    color: OsmiumColors.dangerFg(isDark),
+                  ),
+                ),
+              ),
+            ),
+            if (currentOverride.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              MiuixTextButton(
+                '恢复默认官方服',
+                onPressed: _resetServerUrl,
+              ),
+            ],
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: MiuixTextButton(
+                    '取消',
+                    onPressed: _dismissServerUrl,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: MiuixTextButton(
+                    '保存',
+                    onPressed: _saveServerUrl,
                     colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                   ),
                 ),

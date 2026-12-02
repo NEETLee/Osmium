@@ -1835,6 +1835,14 @@ namespace
 
 
         const bool inputSyncPeer = (ctx->transport->GetPeerCaps() & proto::kPeerCapInputStateSync) != 0;
+        const bool rumblePeer = (ctx->transport->GetPeerCaps() & proto::kPeerCapGamepadRumble) != 0;
+        struct RumbleFeedback
+        {
+            uint64_t nextRefreshMs = 0;
+            uint32_t sequence = 0;
+            uint16_t motors = 0;
+        };
+        RumbleFeedback rumbleFeedback[UsbIpVirtualDevices::kMaxVirtualGamepads]{};
         constexpr uint64_t kInputSyncSilenceReleaseMs = 3000;
         uint64_t lastInputSyncMs = lastPeerRxMs;
         bool hasAppliedSync = false;
@@ -1864,6 +1872,24 @@ namespace
 
         while (!ctx->stopFlag.load())
         {
+            if (rumblePeer)
+            {
+                const uint64_t nowMs = NowMillis();
+                for (size_t slot = 0; slot < UsbIpVirtualDevices::kMaxVirtualGamepads; ++slot)
+                {
+                    auto& feedback = rumbleFeedback[slot];
+                    const uint16_t motors = ctx->virtualUsb.GetGamepadRumble(slot);
+                    if (motors == feedback.motors && (motors == 0 || nowMs < feedback.nextRefreshMs)) continue;
+                    proto::HostGamepadRumblePayload pkt{};
+                    pkt.sequence = ++feedback.sequence;
+                    pkt.controllerIndex = static_cast<uint8_t>(slot);
+                    pkt.leftMotor = static_cast<uint8_t>(motors);
+                    pkt.rightMotor = static_cast<uint8_t>(motors >> 8);
+                    ctx->transport->SendEncrypted(proto::AppPacketType::HostGamepadRumble, &pkt, sizeof(pkt));
+                    feedback.motors = motors;
+                    feedback.nextRefreshMs = nowMs + 200;
+                }
+            }
             if (inputSyncPeer)
             {
                 const uint64_t syncNowMs = NowMillis();
@@ -2088,22 +2114,22 @@ namespace
                     const auto* p = reinterpret_cast<const proto::ControlVirtualAudioPayload*>(plain.data());
                     bool spkOk = ctx->virtualUsb.SetVirtualSpeakerEnabled(p->virtualSpeakerEnabled != 0);
                     bool micOk = ctx->virtualUsb.SetVirtualMicEnabled(p->virtualMicEnabled != 0);
+                    const bool speakerFailed = p->virtualSpeakerEnabled && !spkOk;
+                    const bool micFailed = p->virtualMicEnabled && !micOk;
+                    const char* action = "AUDIO_UPDATED";
+                    if (speakerFailed && ctx->virtualUsb.LastSpeakerRouteFailed())
+                    {
+                        action = "VIRTUAL_SPEAKER_ROUTE_FAILED";
+                    }
+                    else if (speakerFailed || micFailed)
+                    {
+                        action = UsbIpVirtualDevices::IsDriverAvailable()
+                                     ? "VIRTUAL_AUDIO_ATTACH_FAILED"
+                                     : "AUDIO_DRIVER_UNAVAILABLE";
+                    }
                     {
                         std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                        if (p->virtualSpeakerEnabled && !spkOk)
-                        {
-                            ctx->lastActionMsg = ctx->virtualUsb.LastSpeakerRouteFailed()
-                                                     ? "VIRTUAL_SPEAKER_ROUTE_FAILED"
-                                                     : "AUDIO_DRIVER_UNAVAILABLE";
-                        }
-                        else if (p->virtualMicEnabled && !micOk)
-                        {
-                            ctx->lastActionMsg = "AUDIO_DRIVER_UNAVAILABLE";
-                        }
-                        else
-                        {
-                            ctx->lastActionMsg = "AUDIO_UPDATED";
-                        }
+                        ctx->lastActionMsg = action;
                         ++ctx->lastActionSeq;
                     }
                     NotifyHostStatusDirty(ctx);
@@ -5186,6 +5212,11 @@ OSMIUM_API void Osmium_ClientSendMouseMove(void* clientHandle, int32_t isAbsolut
         ctx->lastAbsMouseX.store(xOrDeltaX, std::memory_order_relaxed);
         ctx->lastAbsMouseY.store(yOrDeltaY, std::memory_order_relaxed);
         ctx->hasLastAbsMouse.store(true, std::memory_order_release);
+    }
+    else
+    {
+        ctx->hasLastAbsMouse.store(false, std::memory_order_release);
+        if (xOrDeltaX == 0 && yOrDeltaY == 0) return;
     }
     proto::InputMouseMovePayload pkt{};
     pkt.isAbsolute = isAbsolute ? 1 : 0;

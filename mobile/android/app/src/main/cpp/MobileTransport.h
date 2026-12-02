@@ -55,7 +55,8 @@ namespace osmium::mobile
         bool InitializeAndProbeStun(
             const char* stunHost,
             uint16_t stunPort,
-            std::string& outCandidatesJson);
+            std::string& outCandidatesJson,
+            bool probeStun = true);
 
         bool ConnectPeerP2P(
             const uint8_t sessionToken[16],
@@ -79,6 +80,14 @@ namespace osmium::mobile
         bool IsHostCancelled() const { return m_HostCancelled.load(); }
         void SetKcpEnabled(bool enabled);
         bool IsKcpActive() const { return m_KcpActive.load(std::memory_order_acquire); }
+        void SetPeerCaps(uint8_t caps);
+        uint8_t GetPeerCaps() const { return m_PeerCaps.load(std::memory_order_acquire); }
+        void ConfigureP2pUpgrade(
+            bool enabled,
+            const char* stunHost,
+            uint16_t stunPort,
+            int32_t initialDelayMs = 38000,
+            int32_t intervalMs = 45000);
 
         bool SendEncrypted(proto::AppPacketType type, const void* appPayload, size_t len);
         int ReceiveEncrypted(std::vector<uint8_t>& outPlain, int timeoutMs);
@@ -149,6 +158,23 @@ namespace osmium::mobile
         void StartKcp();
         void StopKcp();
         void KcpPumpLoop();
+        void MaybeStartUpgradeLoop();
+        void StopUpgradeLoop();
+        void ClientUpgradeLoop();
+        void HandleUpgradeControl(const uint8_t* data, size_t len);
+        bool SendUpgradeControl(
+            proto::P2pUpgradeOp op,
+            uint16_t roundId,
+            const uint8_t probeToken[16],
+            const std::string& candidatesJson);
+        bool VerifyProbeDirectEncrypted(MobileTransport& probe, proto::PeerRole role, int timeoutMs);
+        int DetachWinningDirectSocket(
+            sockaddr_storage& outPeer,
+            socklen_t& outPeerLen,
+            int32_t& outRoute,
+            uint16_t& outLocalPort,
+            portmap::PortMapResult& outPortMap);
+        bool PromoteFromProbeTransport(MobileTransport& probe);
 
         static std::string BuildCandidatesJson(const std::vector<CandidateEndpoint>& list);
         static std::vector<CandidateEndpoint> ParseCandidatesJson(const char* jsonStr);
@@ -198,6 +224,8 @@ namespace osmium::mobile
         std::mutex m_RecvCryptoMutex;
         Aes256GcmContext m_EncCtx;
         Aes256GcmContext m_DecCtx;
+        uint8_t m_MasterKey[32]{};
+        bool m_HasMasterKey = false;
         std::atomic<uint64_t> m_SendSequence{1};
 
         uint64_t m_FirstRecvSeq = 0;
@@ -230,5 +258,24 @@ namespace osmium::mobile
         std::unique_ptr<kcp::KcpSession> m_KcpAux;
         std::deque<std::vector<uint8_t>> m_KcpDeliveredQueue;
         std::thread m_KcpPumpThread;
+
+        std::mutex m_UpgradeMutex;
+        std::condition_variable m_UpgradeCv;
+        bool m_UpgradeEnabled = false;
+        bool m_UpgradeStop = false;
+        bool m_UpgradeDeclined = false;
+        bool m_HostUpgradeRunning = false;
+        std::string m_UpgradeStunHost;
+        uint16_t m_UpgradeStunPort = 0;
+        int32_t m_UpgradeInitialDelayMs = 38000;
+        int32_t m_UpgradeIntervalMs = 45000;
+        bool m_UpgradeAnswerReady = false;
+        uint16_t m_UpgradeAnswerRound = 0;
+        uint8_t m_UpgradeAnswerToken[16]{};
+        std::string m_UpgradeAnswerCandidates;
+        std::shared_ptr<MobileTransport> m_ActiveUpgradeProbe;
+        std::thread m_UpgradeThread;
+        std::thread m_HostUpgradeThread;
+        std::atomic<uint8_t> m_PeerCaps{0};
     };
 }

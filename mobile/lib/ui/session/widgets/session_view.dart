@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -65,6 +67,7 @@ class _SessionViewState extends State<SessionView>
 
   late final AnimationController _videoReveal;
   final ValueNotifier<double> _keyboardBar = ValueNotifier(0);
+  final GlobalKey _precisionDockBoundsKey = GlobalKey();
   bool _railFolded = _savedRailFolded;
 
   // The last host focus the IME came up for, and whether the IME is up only
@@ -283,8 +286,10 @@ class _SessionViewState extends State<SessionView>
                   videoReveal: _videoReveal,
                   controlMode: settings.controlMode,
                   sensitivity: settings.cursorSensitivity,
+                  cursorScale: settings.cursorScale,
                   magnifierEnabled: settings.precisionMagnifierEnabled,
                   showPrecisionDock: settings.precisionDockEnabled,
+                  precisionDockBoundsKey: _precisionDockBoundsKey,
                   pinchZoomEnabled: settings.pinchZoomEnabled,
                   enableHaptics: settings.enableHaptics,
                   onUserInteraction: () {},
@@ -297,14 +302,9 @@ class _SessionViewState extends State<SessionView>
           // Draggable OSD telemetry capsule, avoiding the docked rail
           _DraggableOsd(
             keyboardBar: _keyboardBar,
+            precisionDockBoundsKey: _precisionDockBoundsKey,
             rightInset: railRightInset,
-            // Clear the docked bottom rail (portrait) and precision mouse dock.
-            bottomInset:
-                railBottomInset +
-                (settings.controlMode == ControlMode.precisionMouse &&
-                        settings.precisionDockEnabled
-                    ? 52
-                    : 0),
+            bottomInset: railBottomInset,
             onTap: _cycleOsdLevel,
             child: RepaintBoundary(
               child: _OsdHost(
@@ -411,6 +411,7 @@ class _SessionViewState extends State<SessionView>
 class _DraggableOsd extends StatefulWidget {
   const _DraggableOsd({
     required this.keyboardBar,
+    required this.precisionDockBoundsKey,
     required this.rightInset,
     required this.bottomInset,
     required this.onTap,
@@ -419,6 +420,7 @@ class _DraggableOsd extends StatefulWidget {
 
   /// Visible height of the keyboard bar above the system IME.
   final ValueListenable<double> keyboardBar;
+  final GlobalKey precisionDockBoundsKey;
   final double rightInset;
   final double bottomInset;
   final VoidCallback onTap;
@@ -432,6 +434,13 @@ class _DraggableOsdState extends State<_DraggableOsd> {
   // Shared across sessions, like the orb's resting spot.
   static Alignment _alignment = Alignment.bottomRight;
   final GlobalKey _capsuleKey = GlobalKey();
+  final PanGestureRecognizer _overlapPan = PanGestureRecognizer();
+
+  @override
+  void dispose() {
+    _overlapPan.dispose();
+    super.dispose();
+  }
 
   void _drag(DragUpdateDetails d, BoxConstraints area, double covered) {
     final box = _capsuleKey.currentContext?.findRenderObject() as RenderBox?;
@@ -474,11 +483,18 @@ class _DraggableOsdState extends State<_DraggableOsd> {
             return LayoutBuilder(
               builder: (context, area) => CustomSingleChildLayout(
                 delegate: _OsdLayout(_alignment, covered),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onTap,
-                  onPanUpdate: (d) => _drag(d, area, covered),
-                  child: capsule,
+                child: _OsdDockOverlap(
+                  dockKey: widget.precisionDockBoundsKey,
+                  onPointerDown: (event) {
+                    _overlapPan.onUpdate = (d) => _drag(d, area, covered);
+                    _overlapPan.addPointer(event);
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onTap,
+                    onPanUpdate: (d) => _drag(d, area, covered),
+                    child: capsule,
+                  ),
                 ),
               ),
             );
@@ -487,6 +503,53 @@ class _DraggableOsdState extends State<_DraggableOsd> {
         ),
       ),
     );
+  }
+}
+
+class _OsdDockOverlap extends SingleChildRenderObjectWidget {
+  const _OsdDockOverlap({
+    required this.dockKey,
+    required this.onPointerDown,
+    required super.child,
+  });
+
+  final GlobalKey dockKey;
+  final PointerDownEventListener onPointerDown;
+
+  @override
+  _OsdDockHitBox createRenderObject(BuildContext context) =>
+      _OsdDockHitBox(dockKey, onPointerDown);
+
+  @override
+  void updateRenderObject(BuildContext context, _OsdDockHitBox renderObject) {
+    renderObject
+      ..dockKey = dockKey
+      ..onPointerDown = onPointerDown;
+  }
+}
+
+class _OsdDockHitBox extends RenderProxyBox {
+  _OsdDockHitBox(this.dockKey, this.onPointerDown);
+
+  GlobalKey dockKey;
+  PointerDownEventListener onPointerDown;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!size.contains(position)) return false;
+    final dock = dockKey.currentContext?.findRenderObject();
+    if (dock is RenderBox && dock.hasSize &&
+        dock.size.contains(dock.globalToLocal(localToGlobal(position)))) {
+      // Only an OSD drag competes with the mouse dock's tap in the overlap.
+      result.add(BoxHitTestEntry(this, position));
+      return false;
+    }
+    return super.hitTest(result, position: position);
+  }
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (event is PointerDownEvent) onPointerDown(event);
   }
 }
 

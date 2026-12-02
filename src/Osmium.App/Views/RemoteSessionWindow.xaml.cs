@@ -857,7 +857,8 @@ public sealed partial class RemoteSessionWindow : Window
 
             if (lastActionChanged)
             {
-                if (dto.LastAction is "AUDIO_UPDATED" or "AUDIO_DRIVER_UNAVAILABLE" or "VIRTUAL_SPEAKER_ROUTE_FAILED")
+                if (dto.LastAction is "AUDIO_UPDATED" or "AUDIO_DRIVER_UNAVAILABLE" or
+                    "VIRTUAL_SPEAKER_ROUTE_FAILED" or "VIRTUAL_AUDIO_ATTACH_FAILED")
                 {
                     _virtualSpeakerEnabled = dto.VirtualSpeakerActive;
                     _virtualMicEnabled = dto.VirtualMicActive;
@@ -880,6 +881,7 @@ public sealed partial class RemoteSessionWindow : Window
                     "TASKMGR_OPENED" => "Session_NoticeTaskMgrOpened",
                     "PRIVACY_SCREEN_UNAVAILABLE" => "Session_PrivacyScreenUnavailable",
                     "AUDIO_DRIVER_UNAVAILABLE" => "Session_NoticeAudioDriverUnavailable",
+                    "VIRTUAL_AUDIO_ATTACH_FAILED" => "Session_NoticeVirtualAudioAttachFailed",
                     "VIRTUAL_SPEAKER_ROUTE_FAILED" => "Session_NoticeVirtualSpeakerFailed",
                     "DRIVER_INSTALLED" => "Session_NoticeDriverInstalled",
                     "DRIVER_INSTALL_FAILED" => "Session_NoticeDriverInstallFailed",

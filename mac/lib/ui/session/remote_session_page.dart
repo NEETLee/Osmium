@@ -672,7 +672,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             [
               '${stats.fps} FPS  ·  ${stats.rttMs} ms',
               if (level.index >= OsdLevel.standard.index)
-                '${stats.codecLabel}${stats.isHdr ? ' HDR' : ''}  ·  ${(stats.bitrateKbps / 1000).toStringAsFixed(1)} Mbps',
+                '${stats.codecLabel}${stats.isHdr ? ' HDR' : ''}  ·  ${(stats.bitrateKbps / 1000).toStringAsFixed(1)} Mbps  ·  ${stats.routeLabel}',
               if (level == OsdLevel.detailed)
                 '丢包 ${stats.packetLossPercent.toStringAsFixed(1)}%  ·  解码 ${stats.decodeTimeMs.toStringAsFixed(1)} ms',
             ].join('  ·  '),

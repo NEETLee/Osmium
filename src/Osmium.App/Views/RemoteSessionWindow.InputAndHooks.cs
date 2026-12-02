@@ -87,7 +87,7 @@ public sealed partial class RemoteSessionWindow : Window
         UpdateCachedVideoSurfaceBounds();
         if (_clientHandle == IntPtr.Zero || _remoteSessionEnded) return;
 
-        if (_userPausedVirtualCapture && IsVirtualMouseEngagedNow)
+        if (_userPausedVirtualCapture && IsVirtualMouseEngagedNow && !_hostStatus.ScreenLocked)
         {
             _userPausedVirtualCapture = false;
             SyncKeyboardHookAndCursorCapture();
@@ -189,18 +189,6 @@ public sealed partial class RemoteSessionWindow : Window
                 _isWindowFocused = true;
             else if (_mouseMode != 0)
                 return;
-        }
-
-        var pts = e.GetIntermediatePoints(VideoInputSurface);
-        if (pts != null && pts.Count > 1)
-        {
-            for (int i = pts.Count - 1; i >= 0; i--)
-            {
-                var (nx, ny) = ComputeNormalizedVideoCoords(pts[i].Position);
-                SendAbsoluteMouseImmediate(nx, ny);
-            }
-
-            return;
         }
 
         var pt = e.GetCurrentPoint(VideoInputSurface);
@@ -931,7 +919,7 @@ public sealed partial class RemoteSessionWindow : Window
         lock (_mousePacerLock)
         {
             IntPtr handle = _clientHandle;
-            if (handle == IntPtr.Zero || _isClosed || _remoteSessionEnded) return;
+            if (handle == IntPtr.Zero || _isCursorCaptured || _isClosed || _remoteSessionEnded) return;
             if (!force && Math.Abs(nx - _lastSentNormX) < 1e-5f && Math.Abs(ny - _lastSentNormY) < 1e-5f)
                 return;
 

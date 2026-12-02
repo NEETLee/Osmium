@@ -189,6 +189,7 @@ void main() {
       gamepadMouse: true,
       udpVideoMtu: 1100,
       relayOnly: true,
+      signalingServerOverride: 'wss://test.example.com:8443',
       hiddenSidebarDeviceIds: ['123456789'],
       requireApprovalDialog: true,
       useFixedAccessCode: true,
@@ -198,6 +199,25 @@ void main() {
     );
     final restored = OsmiumSettings.fromJson(original.toJson());
     expect(restored.toJson(), original.toJson());
+    expect(
+      SignalingClient.normalizeServerOverride('https://osmium.fufu.skin/'),
+      isEmpty,
+    );
+    expect(
+      SignalingClient.normalizeServerOverride('http://192.168.1.10:8080/'),
+      'ws://192.168.1.10:8080',
+    );
+    expect(
+      SignalingClient.apiBaseUrlFromSignaling('ws://192.168.1.10:8080'),
+      'http://192.168.1.10:8080',
+    );
+    expect(
+      SignalingClient.apiBaseUrlFromSignaling('test.example.com'),
+      'https://test.example.com',
+    );
+    expect(SignalingClient.isValidServerOverride(''), isTrue);
+    expect(SignalingClient.isValidServerOverride('http://10.0.0.2:8080'), isTrue);
+    expect(SignalingClient.isValidServerOverride('http://'), isFalse);
   });
 
   testWidgets('desktop sidebar opens the connect and settings pages', (

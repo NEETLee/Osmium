@@ -58,6 +58,22 @@ class _Engine extends OsmiumEngine {
   @override
   void destroyKeyPair(Pointer<Void>? handle) {}
   @override
+  void destroyTransport(Pointer<Void>? transport) {}
+  @override
+  void setHostRole(Pointer<Void> transport) {}
+  @override
+  void setNatPunchConservative(bool enabled) {}
+  @override
+  void configureTransportCrypto({
+    required Pointer<Void> transport,
+    required Uint8List aesKey32,
+    required bool enabled,
+  }) {}
+  @override
+  Uint8List? deriveAudioKey(Uint8List aesKey32) => null;
+  @override
+  void cancelHostTransport(Pointer<Void>? transport) {}
+  @override
   DerivedSessionMaterial? deriveSessionMaterial({
     required Pointer<Void> keyHandle,
     required Uint8List peerPubSpkiDer,
@@ -196,6 +212,8 @@ void main() {
           engine,
           permissions,
           () => const OsmiumSettings(),
+          createTransport: (_, _) async => (10, '[]'),
+          createLocalTransport: () async => (10, '[]'),
         );
         addTearDown(signaling.dispose);
         addTearDown(host.dispose);
@@ -253,6 +271,8 @@ void main() {
             _Engine(),
             _Permissions(),
             () => settings,
+            createTransport: (_, _) async => (10, '[]'),
+            createLocalTransport: () async => (10, '[]'),
           )
           ..fixedAccessCode = fixed
           ..confirmIncoming = confirm;

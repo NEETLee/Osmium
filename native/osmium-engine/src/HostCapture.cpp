@@ -37,7 +37,7 @@ cbuffer CbTonemap : register(b0) {
     float sdrScale;
     uint srcMode;
     uint outPq;
-    float pad;
+    uint rotation;
 };
 Texture2D<float4> tex0 : register(t0);
 
@@ -89,7 +89,14 @@ float3 LinearToSrgb(float3 c) {
 }
 
 float4 main(float4 pos : SV_POSITION) : SV_TARGET {
-    float3 raw = tex0.Load(int3(int2(pos.xy), 0)).rgb;
+    int2 p = int2(pos.xy);
+    uint w, h;
+    tex0.GetDimensions(w, h);
+    int2 samplePos = p;
+    if (rotation == 2) samplePos = int2(p.y, int(h) - 1 - p.x);
+    if (rotation == 3) samplePos = int2(int(w) - 1 - p.x, int(h) - 1 - p.y);
+    if (rotation == 4) samplePos = int2(int(w) - 1 - p.y, p.x);
+    float3 raw = tex0.Load(int3(samplePos, 0)).rgb;
 
     if (outPq != 0) {
         if (srcMode == 1) {
@@ -132,10 +139,21 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             float sdrScale;
             uint32_t srcMode;
             uint32_t outPq;
-            float pad;
+            uint32_t rotation;
         };
 
+        static_assert(DXGI_MODE_ROTATION_ROTATE90 == 2 && DXGI_MODE_ROTATION_ROTATE180 == 3 &&
+                      DXGI_MODE_ROTATION_ROTATE270 == 4);
 
+        constexpr bool RotationSwapsAxes(DXGI_MODE_ROTATION rotation)
+        {
+            return rotation == DXGI_MODE_ROTATION_ROTATE90 || rotation == DXGI_MODE_ROTATION_ROTATE270;
+        }
+
+        // Composites any Win32 cursor (opaque, 32-bit alpha, monochrome mask, or XOR I-beam)
+        // directly on GPU with zero GPU->CPU readback using the exact dual-background identity:
+        //   out = B + dst * (W - B)
+        // where B is the cursor drawn on black (0) and W is the cursor drawn on white (1).
         const char* kCursorCompositePsSource = R"(
 cbuffer CbCursor : register(b0) {
     int2 cursorOrigin;
@@ -163,7 +181,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             int32_t pad1;
         };
 
-
+        // Process-wide compiled HLSL bytecode cache (plain byte vectors, zero static COM objects)
+        // so reconnects skip D3DCompile overhead completely.
         const std::vector<uint8_t>& GetFullscreenQuadVsBytecode()
         {
             static std::vector<uint8_t> bytecode;
@@ -411,6 +430,10 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
     {
         ReleaseD3DResources();
         ReleaseCursorScratch();
+        m_OnSecureDesktop = false;
+        m_LastSecureCheckMs = 0;
+        m_LastSecureFrameMs = 0;
+        m_SecureFrame.clear();
         m_LastFramePixels.clear();
         m_LastFrameIsHdr10Pq = false;
         m_HasLastFrame = false;
@@ -586,6 +609,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
         if (!DrawIconEx(m_CursorBlackDc, 0, 0, hCursor, 0, 0, nextStep, nullptr, DI_NORMAL))
         {
+            // Reached end of .ani frame sequence; loop back to frame 0.
             m_GdiAniStep = 0;
             return 0;
         }
@@ -605,6 +629,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             }
             if (identical)
             {
+                // Static .cur ignores istepIfAniCur; stop probing to avoid unnecessary GDI draws.
                 m_GdiAniProbedStatic = true;
                 m_GdiAniStep = 0;
                 m_GdiAniStep0Snapshot.clear();
@@ -925,13 +950,17 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             m_SrcCopyH = height;
         }
 
-        if (!m_TonemapRtTex || !m_TonemapRtv || m_TonemapFmt != dstFmt || m_TonemapW != width || m_TonemapH != height)
+        const bool swapAxes = RotationSwapsAxes(m_DuplicationRotation);
+        const UINT outWidth = swapAxes ? height : width;
+        const UINT outHeight = swapAxes ? width : height;
+        if (!m_TonemapRtTex || !m_TonemapRtv || m_TonemapFmt != dstFmt ||
+            m_TonemapW != outWidth || m_TonemapH != outHeight)
         {
             m_TonemapRtv.Reset();
             m_TonemapRtTex.Reset();
             D3D11_TEXTURE2D_DESC rtd{};
-            rtd.Width = width;
-            rtd.Height = height;
+            rtd.Width = outWidth;
+            rtd.Height = outHeight;
             rtd.MipLevels = 1;
             rtd.ArraySize = 1;
             rtd.Format = dstFmt;
@@ -944,17 +973,18 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 return false;
             }
             m_TonemapFmt = dstFmt;
-            m_TonemapW = width;
-            m_TonemapH = height;
+            m_TonemapW = outWidth;
+            m_TonemapH = outHeight;
         }
 
-        if (!m_StagingTex || m_StagingFmt != dstFmt || m_Width != static_cast<int>(width) || m_Height != static_cast<
-            int>(height))
+        D3D11_TEXTURE2D_DESC stagingDesc{};
+        if (m_StagingTex) m_StagingTex->GetDesc(&stagingDesc);
+        if (stagingDesc.Format != dstFmt || stagingDesc.Width != outWidth || stagingDesc.Height != outHeight)
         {
             m_StagingTex.Reset();
             D3D11_TEXTURE2D_DESC stDesc{};
-            stDesc.Width = width;
-            stDesc.Height = height;
+            stDesc.Width = outWidth;
+            stDesc.Height = outHeight;
             stDesc.MipLevels = 1;
             stDesc.ArraySize = 1;
             stDesc.Format = dstFmt;
@@ -967,10 +997,6 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 return false;
             }
             m_StagingFmt = dstFmt;
-            m_Width = static_cast<int>(width);
-            m_Height = static_cast<int>(height);
-            m_DesktopRect.right = m_DesktopRect.left + m_Width;
-            m_DesktopRect.bottom = m_DesktopRect.top + m_Height;
         }
 
         return true;
@@ -990,21 +1016,26 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_Context->CopyResource(m_SrcCopyTex.Get(), srcTex);
 
         uint32_t mode = 0;
-        if (srcDesc.Format == DXGI_FORMAT_R10G10B10A2_UNORM)
+        if (srcDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
+        {
+            mode = 2U;
+        }
+        else if (srcDesc.Format == DXGI_FORMAT_R10G10B10A2_UNORM)
         {
             mode = (m_OutputColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 || m_OutputIsHdr) ? 1U : 2U;
         }
 
         D3D11_MAPPED_SUBRESOURCE cbMap{};
-        if (SUCCEEDED(m_Context->Map(m_TonemapCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &cbMap)))
+        if (FAILED(m_Context->Map(m_TonemapCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &cbMap)))
         {
-            auto* cb = static_cast<CbTonemapData*>(cbMap.pData);
-            cb->sdrScale = m_SdrWhiteScale;
-            cb->srcMode = mode;
-            cb->outPq = outputPqHdr ? 1U : 0U;
-            cb->pad = 0.0f;
-            m_Context->Unmap(m_TonemapCb.Get(), 0);
+            return false;
         }
+        auto* cb = static_cast<CbTonemapData*>(cbMap.pData);
+        cb->sdrScale = m_SdrWhiteScale;
+        cb->srcMode = mode;
+        cb->outPq = outputPqHdr ? 1U : 0U;
+        cb->rotation = static_cast<uint32_t>(m_DuplicationRotation);
+        m_Context->Unmap(m_TonemapCb.Get(), 0);
 
         m_Context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
         m_Context->OMSetDepthStencilState(nullptr, 0);
@@ -1014,8 +1045,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_Context->OMSetRenderTargets(1, &rtv, nullptr);
 
         D3D11_VIEWPORT vp{};
-        vp.Width = static_cast<float>(srcDesc.Width);
-        vp.Height = static_cast<float>(srcDesc.Height);
+        vp.Width = static_cast<float>(m_TonemapW);
+        vp.Height = static_cast<float>(m_TonemapH);
         vp.MinDepth = 0.0f;
         vp.MaxDepth = 1.0f;
         m_Context->RSSetViewports(1, &vp);
@@ -1155,6 +1186,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
 
         m_DesktopRect = targetDesc.DesktopCoordinates;
+        m_DuplicationRotation = targetDesc.Rotation;
         m_Width = std::max<int>(1, m_DesktopRect.right - m_DesktopRect.left);
         m_Height = std::max<int>(1, m_DesktopRect.bottom - m_DesktopRect.top);
 
@@ -1437,7 +1469,9 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         int curH = 0;
         bool cursorVisible = false;
 
-
+        // Prefer native DXGI hardware pointer shape: delivers exact DWM .ani animation frames,
+        // Windows Accessibility oversized pointers (up to 512x512), and avoids double-cursoring
+        // when DWM already composites software cursors into the desktop surface.
         if (m_DxgiPointerSeen && (!m_DxgiPointerVisible || m_DxgiPointerHasShape))
         {
             cursorVisible = m_DxgiPointerVisible && m_DxgiPointerHasShape;
@@ -1466,6 +1500,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
         else
         {
+            // Fallback before DXGI delivers its first mouse update (uses dynamic size + .ani stepping).
             CURSORINFO ci{};
             ci.cbSize = sizeof(ci);
             const bool gdiShowing = GetCursorInfo(&ci) && ((ci.flags & CURSOR_SHOWING) != 0) && (ci.hCursor != nullptr);
@@ -1751,6 +1786,10 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             const size_t rows = static_cast<size_t>(nv12.outputHeight) * 3 / 2;
             if (nv12.readback2)
             {
+                // [PATCH] 双缓冲读回。VideoProcessorBlt 之后立刻 Map 当前这块，会同步等
+                // GPU 把 blit 写完（实测 3~4ms，偶发 30ms 级尖峰）。改成两块 staging
+                // 轮转：这一帧的结果写进 writeTex，同时读上一帧已经写完的 readTex，
+                // Map 永远不会等待。代价是画面延迟一帧，远控场景可以接受。
                 ID3D11Texture2D* writeTex =
                     (nv12.readbackIndex == 0) ? nv12.readback.Get() : nv12.readback2.Get();
                 ID3D11Texture2D* readTex =
@@ -1758,6 +1797,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 bool ok = true;
                 if (!nv12.readbackPending)
                 {
+                    // 第一帧没有可读的旧数据，阻塞读一次把流水线建立起来
                     m_Context->CopyResource(writeTex, nv12.output.Get());
                     ok = ReadStagingPixels(writeTex, nv12.outputWidth, rows);
                     nv12.readbackPending = true;
@@ -1810,17 +1850,17 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
     bool HostCapture::CaptureNextFrame(CapturedFrame& outFrame, int initialWaitMs, bool preferPqHdr,
                                        const std::atomic<bool>* privacyScreenActive)
     {
+        // [PATCH] 诊断：每 2 秒汇总一次 duplication 的真实行为
         {
             const uint64_t diagNow = NowMillis();
             if (m_DiagLastLogMs == 0) m_DiagLastLogMs = diagNow;
             if (diagNow - m_DiagLastLogMs >= 2000)
             {
                 const double secs = static_cast<double>(diagNow - m_DiagLastLogMs) / 1000.0;
-                OSM_LOG_INFO(
-                    "[diag] capture calls=%.1f/s timeout=%.1f/s pointerOnly=%.1f/s newFrames=%.1f/s waitMs=%d dupl=%d held=%d",
-                    m_DiagCalls / secs, m_DiagTimeouts / secs, m_DiagPointerOnly / secs,
-                    m_DiagNewFrames / secs, m_DiagLastWaitMs, m_Duplication ? 1 : 0,
-                    m_DuplicationFrameHeld ? 1 : 0);
+                OSM_LOG_INFO("[diag] capture calls=%.1f/s timeout=%.1f/s pointerOnly=%.1f/s newFrames=%.1f/s waitMs=%d dupl=%d held=%d",
+                             m_DiagCalls / secs, m_DiagTimeouts / secs, m_DiagPointerOnly / secs,
+                             m_DiagNewFrames / secs, m_DiagLastWaitMs, m_Duplication ? 1 : 0,
+                             m_DuplicationFrameHeld ? 1 : 0);
                 m_DiagCalls = 0;
                 m_DiagTimeouts = 0;
                 m_DiagPointerOnly = 0;
@@ -1833,6 +1873,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         const auto privacyActive = [&] { return privacyScreenActive && privacyScreenActive->load(); };
         const auto captureGdi = [&](bool refreshBounds)
         {
+            // Only the duplication path is used while the excluded overlay is visible.
             if (privacyActive()) return false;
             if (refreshBounds) RefreshMonitorBoundsForGdi();
             return CaptureViaGdi(outFrame, captureCursor) && !privacyActive();
@@ -1845,6 +1886,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         {
             return true;
         }
+        if (m_OnSecureDesktop) return false;
         if (preferPqHdr || m_OutputIsHdr)
         {
             RefreshOutputHdrState();
@@ -1870,8 +1912,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
 
         const bool wantPq = preferPqHdr && m_OutputIsHdr;
-
-
+        // Enable zero-copy GPU NV12 conversion whenever client wants SDR — including when
+        // the host monitor is HDR (GPU tonemap -> m_TonemapRtTex BGRA -> GPU NV12 -> NVENC).
         const bool wantNv12 = !wantPq &&
             m_Nv12Width > 0 && m_Nv12Height > 0 && (m_Nv12Width % 2 == 0) && (m_Nv12Height % 2 == 0);
         const bool wantGpuFrame = wantNv12 && m_EncoderDevice && m_EncoderDevice == m_Device.Get();
@@ -1905,16 +1947,19 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             return true;
         };
 
-
+        // The host loop already paces frame sampling. Reuse the cached desktop if no update is ready.
         const int minWaitMs = !m_HasLastFrame && m_OutputIsHdr ? 40 : 0;
-
-
+        // [PATCH] 有缓存帧时也必须给 DXGI 一个非零等待窗口。
+        // 原来这里是 `hasUsableCache ? 0 : ...`，即第一帧之后永远 AcquireNextFrame(0) 纯轮询。
+        // 零超时与 DWM 的 Present 相位稍一错开就返回 WAIT_TIMEOUT，上层只会拿到缓存帧
         //（updated=false），于是 fresh fps 只有目标帧率的 1/3~1/6，画面卡成 PPT。
-
-
+        // 用调用方算好的 initialWaitMs（≈一个帧间隔）等待，有 Present 时立即返回，不拖慢
+        // 有帧的循环；只在桌面真的静止时才等满，而此时本来也没有新帧可发。
         int waitMs = std::max(initialWaitMs, minWaitMs);
-
-
+        // [PATCH] 自适应放大等待窗口。initialWaitMs 是"一个目标帧间隔"，当目标帧率高于
+        // 桌面实际的 Present 频率时（例如 240fps 目标 → 4~5ms），这个窗口短于 DWM 的
+        // Present 间隔，AcquireNextFrame 会持续空转超时。连续超时就把窗口翻倍，
+        // 拿到帧后立刻回落，静止时才会停在放大值（而此时本来也没有新帧可发）。
         if (m_TimeoutsSinceFrame > 0)
         {
             const int steps = std::min<int>(static_cast<int>(m_TimeoutsSinceFrame), 3);
@@ -1925,7 +1970,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
 
         DXGI_OUTDUPL_FRAME_INFO frameInfo{};
         ComPtr<IDXGIResource> desktopRes;
-
+        // Let DXGI coalesce desktop updates while encoding and pacing the last frame.
         if (m_DuplicationFrameHeld)
         {
             m_Duplication->ReleaseFrame();
@@ -1939,6 +1984,9 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             ++m_DiagTimeouts;
             if (hasUsableCache)
             {
+                // When DXGI Desktop Duplication is healthy and simply waiting because desktop
+                // pixels haven't changed, never inject GDI BitBlt CPU frames into a GPU NV12
+                // pipeline (which caused periodic chroma/filter shifts and 20-40ms hitches).
                 if (!wantPq && !m_LastFrameIsNv12 && nowMs - m_LastDxgiFrameOrGdiProbeMs >= 4000)
                 {
                     m_LastDxgiFrameOrGdiProbeMs = nowMs;
@@ -1993,12 +2041,17 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_InitialHdrTimeouts = 0;
         m_TimeoutsSinceFrame = 0;
 
-
+        // Capture native DWM pointer updates (handles .ani frames & Accessibility oversized pointers)
+        // while the DXGI duplication frame is held, even for pointer-only updates.
         UpdateDxgiPointer(frameInfo);
 
-
+        // A pointer-only update can reuse the desktop unless a previous readback failed.
         if (frameInfo.LastPresentTime.QuadPart == 0 && hasUsableCache && m_ConsecutiveDuplFailures == 0)
         {
+            // [PATCH] DWM 的 pointer-only 更新（桌面内容没变、只有光标位置/形状变了）。
+            // 原来无条件 copyCachedFrame(false) 当"没变化"丢掉；在 240Hz 高刷屏上拖动窗口
+            // 或移动鼠标时，绝大多数采样都会落进这个分支，于是 fresh fps 被压到个位数。
+            // 开着光标捕获时，光标位置变了就是用户可见的画面变化：刷进缓存并标记为 updated。
             if (captureCursor)
             {
                 ++m_DiagPointerOnly;
@@ -2033,11 +2086,14 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                              m_OutputIsHdr ? 1 : 0, m_SdrWhiteScale);
             }
 
-            if (acqDesc.Width > 0 && acqDesc.Height > 0 &&
-                (acqDesc.Width != static_cast<UINT>(m_Width) || acqDesc.Height != static_cast<UINT>(m_Height)))
+            const bool swapAxes = RotationSwapsAxes(m_DuplicationRotation);
+            const UINT desktopWidth = swapAxes ? acqDesc.Height : acqDesc.Width;
+            const UINT desktopHeight = swapAxes ? acqDesc.Width : acqDesc.Height;
+            if (desktopWidth > 0 && desktopHeight > 0 &&
+                (desktopWidth != static_cast<UINT>(m_Width) || desktopHeight != static_cast<UINT>(m_Height)))
             {
-                m_Width = static_cast<int>(acqDesc.Width);
-                m_Height = static_cast<int>(acqDesc.Height);
+                m_Width = static_cast<int>(desktopWidth);
+                m_Height = static_cast<int>(desktopHeight);
                 m_DesktopRect.right = m_DesktopRect.left + m_Width;
                 m_DesktopRect.bottom = m_DesktopRect.top + m_Height;
                 m_StagingTex.Reset();
@@ -2047,18 +2103,21 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             bool outputNv12 = false;
             bool copied = false;
             bool outputPq = false;
-            if (wantNv12 && acqDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM &&
+            const bool rotated = m_DuplicationRotation >= DXGI_MODE_ROTATION_ROTATE90;
+            const bool bgra = acqDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM;
+            if (wantNv12 && bgra && !rotated &&
                 CaptureNv12(acquiredTex.Get(), wantGpuFrame, captureCursor))
             {
                 outputNv12 = true;
                 mapSucceeded = true;
             }
-            else if (acqDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ||
+            else if ((bgra && rotated) || acqDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ||
                 acqDesc.Format == DXGI_FORMAT_R10G10B10A2_UNORM)
             {
-                outputPq = preferPqHdr && m_OutputIsHdr;
+                outputPq = !bgra && wantPq;
                 if (!outputPq && wantNv12)
                 {
+                    // Zero-copy GPU HDR->SDR tonemap directly into GPU NV12 texture!
                     if (ConvertAcquiredTexture(acquiredTex.Get(), acqDesc, false, false) && m_TonemapRtTex)
                     {
                         if (CaptureNv12(m_TonemapRtTex.Get(), wantGpuFrame, captureCursor))
@@ -2078,7 +2137,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                     copied = ConvertAcquiredTexture(acquiredTex.Get(), acqDesc, outputPq, true);
                 }
             }
-            else if (acqDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM)
+            else if (bgra)
             {
                 if (!m_StagingTex || m_StagingFmt != DXGI_FORMAT_B8G8R8A8_UNORM)
                 {
@@ -2142,7 +2201,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         return copyCachedFrame(true);
     }
 
-    bool HostCapture::CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor)
+    bool HostCapture::CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor, bool requireSecure)
     {
         outFrame.pixelRevision = 0;
         outFrame.width = m_Width;
@@ -2150,7 +2209,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         outFrame.stride = m_Width * 4;
         outFrame.isHdr10Pq = false;
         outFrame.isNv12 = false;
-        HostSystemAgent::SyncThreadDesktopToInput();
+        const bool synced = HostSystemAgent::SyncThreadDesktopToInput();
+        if (requireSecure && (!synced || !HostSystemAgent::IsInputDesktopSecure())) return false;
         HDC hScreen = GetDC(nullptr);
         if (!hScreen) return false;
 
@@ -2220,25 +2280,40 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
 
     bool HostCapture::CaptureSecureDesktop(CapturedFrame& outFrame, bool captureCursor)
     {
-        static const bool s_RunningAsSystem = DriverSetupHelper::IsRunningAsSystem();
-        if (s_RunningAsSystem) return false;
-
         const uint64_t nowMs = NowMillis();
         if (nowMs - m_LastSecureCheckMs >= 250)
         {
             m_LastSecureCheckMs = nowMs;
             const bool secure = HostSystemAgent::IsInputDesktopSecure() || HostSystemAgent::IsSessionLocked();
             if (secure && !m_OnSecureDesktop) RefreshMonitorBoundsForGdi();
-            if (!secure) m_SecureFrame.clear();
+            if (!secure && m_OnSecureDesktop)
+            {
+                m_SecureFrame.clear();
+                // Duplication belongs to the desktop that was active before the switch.
+                if (HostSystemAgent::SyncThreadDesktopToInput()) InitDuplication();
+                else ReleaseD3DResources();
+                m_LastDuplRetryMs = nowMs;
+                m_GdiFallbackUntilMs = 0;
+            }
             m_OnSecureDesktop = secure;
         }
         if (!m_OnSecureDesktop) return false;
 
-
+        // The secure desktop changes slowly; capture at ~15 fps to limit copies and pipe traffic.
         const bool fresh = m_SecureFrame.empty() || nowMs - m_LastSecureFrameMs >= 66;
         if (fresh)
         {
-            if (!m_SecureCapture.Capture(m_DesktopRect, captureCursor, m_SecureFrame))
+            static const bool s_RunningAsSystem = DriverSetupHelper::IsRunningAsSystem();
+            if (s_RunningAsSystem)
+            {
+                if (!CaptureViaGdi(outFrame, captureCursor, true) || !HostSystemAgent::IsInputDesktopSecure())
+                {
+                    m_SecureFrame.clear();
+                    return false;
+                }
+                m_SecureFrame.swap(outFrame.pixels);
+            }
+            else if (!m_SecureCapture.Capture(m_DesktopRect, captureCursor, m_SecureFrame))
             {
                 m_SecureFrame.clear();
                 return false;
@@ -2295,7 +2370,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             return 10000.0 * std::pow(num / den, 1.0 / m1);
         };
 
-
+        // Fast path when DXGI Desktop Duplication provides native pointer shape
+        // (supports .ani frames and Accessibility oversized cursors in HDR / BGRA modes too).
         if (m_DxgiPointerSeen && (!m_DxgiPointerVisible || m_DxgiPointerHasShape))
         {
             if (!m_DxgiPointerVisible || !m_DxgiPointerHasShape) return;
@@ -2323,7 +2399,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                     const size_t idx = static_cast<size_t>(y) * curW + x;
                     const uint32_t bp = m_DxgiPointerBlack[idx];
                     const uint32_t wp = m_DxgiPointerWhite[idx];
-                    if (bp == 0xFF000000U && wp == 0xFFFFFFFFU) continue;
+                    if (bp == 0xFF000000U && wp == 0xFFFFFFFFU) continue; // Fully transparent pixel
 
                     uint8_t* dst = frame.pixels.data() + (static_cast<size_t>(sy) * frame.stride) +
                         static_cast<size_t>(sx) * 4;

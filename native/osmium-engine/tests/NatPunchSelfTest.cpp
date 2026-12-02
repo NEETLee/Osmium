@@ -30,7 +30,8 @@ int main()
 
     CHECK(ClassifyNat({}).kind == NatKind::Unknown);
     CHECK(ClassifyNat({Obs(0, 1, ip, 5000)}).kind == NatKind::Unknown);
-    CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 1, ip, 6000)}).kind == NatKind::Unknown); 
+    CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 1, ip, 6000)}).kind == NatKind::Unknown);
+    CHECK(ClassifyNat({Obs(0, 1, ip, 5000), {1, 1, 19302, ip, 5000}}).kind == NatKind::Unknown);
 
     auto cone = ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5000), Obs(2, 3, ip, 5000)});
     CHECK(cone.kind == NatKind::Cone);

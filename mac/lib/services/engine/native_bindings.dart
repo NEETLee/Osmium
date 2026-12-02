@@ -153,6 +153,30 @@ class NativeBindings {
           )
         >('OsmiumMobile_CreateTransport');
 
+    createLocalTransport = _lib
+        .lookupFunction<
+          Int32 Function(Pointer<Pointer<Void>>, Pointer<Utf8>, Int32),
+          int Function(Pointer<Pointer<Void>>, Pointer<Utf8>, int)
+        >('OsmiumMobile_CreateLocalTransport');
+
+    setNatPunchConservative = _lib
+        .lookupFunction<
+          Void Function(Int32),
+          void Function(int)
+        >('OsmiumMobile_SetNatPunchConservative');
+
+    configureTransportP2pUpgrade = _lib
+        .lookupFunction<
+          Void Function(Pointer<Void>, Int32, Pointer<Utf8>, Uint16, Int32, Int32),
+          void Function(Pointer<Void>, int, Pointer<Utf8>, int, int, int)
+        >('OsmiumMobile_ConfigureTransportP2pUpgrade');
+
+    getTransportRoute = _lib
+        .lookupFunction<
+          Int32 Function(Pointer<Void>),
+          int Function(Pointer<Void>)
+        >('OsmiumMobile_GetTransportRoute');
+
     connectPeerP2P = _lib
         .lookupFunction<
           Int32 Function(
@@ -579,6 +603,12 @@ class NativeBindings {
   late final int Function(Pointer<Void>, Pointer<Uint8>) setTransportKey;
   late final int Function(Pointer<Void>, int) setTransportEncryption;
   late final int Function(Pointer<Void>, int) setTransportKcpEnabled;
+  late final int Function(Pointer<Pointer<Void>>, Pointer<Utf8>, int)
+  createLocalTransport;
+  late final void Function(int) setNatPunchConservative;
+  late final void Function(Pointer<Void>, int, Pointer<Utf8>, int, int, int)
+  configureTransportP2pUpgrade;
+  late final int Function(Pointer<Void>) getTransportRoute;
   late final int Function(
     Pointer<Void>,
     Pointer<Uint8>,

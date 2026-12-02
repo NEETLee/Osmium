@@ -94,7 +94,16 @@ public sealed partial class RemoteSessionWindow : Window
             }
 
             _hasPrevRawAbs = false;
-            _isCursorCaptured = true;
+            lock (_mousePacerLock)
+            {
+                _isCursorCaptured = true;
+                _hasPendingAbsMove = false;
+                if (_clientHandle != IntPtr.Zero)
+                {
+                    // A click before the first relative move must not replay an old absolute position.
+                    NativeMethods.Osmium_ClientSendMouseMove(_clientHandle, 0, 0, 0);
+                }
+            }
 
             SetBlankClassCursors(true);
             if (_blankCursor != IntPtr.Zero)
@@ -178,6 +187,11 @@ public sealed partial class RemoteSessionWindow : Window
     private void ApplyRemoteCursorShapeToSurface()
     {
         if (_isClosed || _isCursorCaptured) return;
+        if (ShouldHideLocalVideoCursor)
+        {
+            VideoInputSurface.CustomCursor = EnsureWinUiBlankCursor();
+            return;
+        }
         if (_remoteCursorShape == IdcArrow || _remoteCursorShape == 0)
         {
             VideoInputSurface.CustomCursor = null;

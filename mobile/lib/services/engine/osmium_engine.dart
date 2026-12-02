@@ -200,6 +200,63 @@ class OsmiumEngine {
     b.setTransportPunchHint(transport, punchDelayMs, samePublicNetwork ? 1 : 0);
   }
 
+  TransportCreationResult? createLocalTransport() {
+    final b = _bindings;
+    if (b == null) return null;
+    final outHandle = calloc<Pointer<Void>>();
+    final outJson = calloc<Uint8>(4096);
+    try {
+      final ok = b.createLocalTransport(outHandle, outJson.cast<Utf8>(), 4096);
+      if (ok == 0 || outHandle.value == nullptr) return null;
+      return TransportCreationResult(
+        handle: outHandle.value,
+        candidatesJson: outJson.cast<Utf8>().toDartString(),
+      );
+    } finally {
+      calloc.free(outHandle);
+      calloc.free(outJson);
+    }
+  }
+
+  void setNatPunchConservative(bool enabled) {
+    final b = _bindings;
+    if (b == null) return;
+    b.setNatPunchConservative(enabled ? 1 : 0);
+  }
+
+  void configureTransportP2pUpgrade({
+    required Pointer<Void> transport,
+    required bool enabled,
+    String? stunHost,
+    int stunPort = 0,
+    int initialDelayMs = 0,
+    int intervalMs = 0,
+  }) {
+    final b = _bindings;
+    if (b == null || transport == nullptr) return;
+    final hostPtr = (stunHost != null && stunHost.isNotEmpty)
+        ? stunHost.toNativeUtf8()
+        : nullptr;
+    try {
+      b.configureTransportP2pUpgrade(
+        transport,
+        enabled ? 1 : 0,
+        hostPtr,
+        stunPort,
+        initialDelayMs,
+        intervalMs,
+      );
+    } finally {
+      if (hostPtr != nullptr) calloc.free(hostPtr);
+    }
+  }
+
+  int getTransportRoute(Pointer<Void>? transport) {
+    final b = _bindings;
+    if (b == null || transport == null || transport == nullptr) return 0;
+    return b.getTransportRoute(transport);
+  }
+
   P2PConnectResult connectPeerP2P({
     required Pointer<Void> transport,
     required Uint8List sessionToken16,

@@ -54,6 +54,8 @@ class OsmiumSettings {
   const OsmiumSettings({
     this.controlMode = ControlMode.directTouch,
     this.cursorSensitivity = 1.15,
+    this.capturedMouseSensitivity = 1.0,
+    this.cursorScale = 1.0,
     this.precisionMagnifierEnabled = true,
     this.precisionDockEnabled = true,
     this.pinchZoomEnabled = true,
@@ -71,6 +73,8 @@ class OsmiumSettings {
     this.enableAudio = true,
     this.enableEncryption = true,
     this.relayOnly = false,
+    this.conservativeNatPunch = false,
+    this.signalingServerOverride = '',
     this.osdLevel = OsdLevel.compact,
     this.themePreference = ThemePreference.system,
     this.sharedClipboardEnabled = true,
@@ -80,6 +84,8 @@ class OsmiumSettings {
 
   final ControlMode controlMode;
   final double cursorSensitivity;
+  final double capturedMouseSensitivity;
+  final double cursorScale;
   final bool precisionMagnifierEnabled;
   final bool precisionDockEnabled;
   final bool pinchZoomEnabled;
@@ -95,6 +101,8 @@ class OsmiumSettings {
 
   static const int defaultMaxBitrateKbps = 150000;
   static const int unlockedMaxBitrateKbps = 500000;
+  static const double minCursorScale = 0.5;
+  static const double maxCursorScale = 1.5;
 
   int get maxBitrateKbps =>
       unlockBitrate ? unlockedMaxBitrateKbps : defaultMaxBitrateKbps;
@@ -156,7 +164,13 @@ class OsmiumSettings {
   final bool enableAudio;
   final bool enableEncryption;
   final bool relayOnly;
+  final bool conservativeNatPunch;
+  final String signalingServerOverride;
   final OsdLevel osdLevel;
+
+  String get signalingServerUrl => signalingServerOverride.trim().isEmpty
+      ? OsmiumConstants.defaultSignalingUrl
+      : signalingServerOverride.trim();
   final ThemePreference themePreference;
   final bool sharedClipboardEnabled;
   final bool fileTransferEnabled;
@@ -165,6 +179,8 @@ class OsmiumSettings {
   OsmiumSettings copyWith({
     ControlMode? controlMode,
     double? cursorSensitivity,
+    double? capturedMouseSensitivity,
+    double? cursorScale,
     bool? precisionMagnifierEnabled,
     bool? precisionDockEnabled,
     bool? pinchZoomEnabled,
@@ -182,6 +198,8 @@ class OsmiumSettings {
     bool? enableAudio,
     bool? enableEncryption,
     bool? relayOnly,
+    bool? conservativeNatPunch,
+    String? signalingServerOverride,
     OsdLevel? osdLevel,
     ThemePreference? themePreference,
     bool? sharedClipboardEnabled,
@@ -191,6 +209,9 @@ class OsmiumSettings {
     return OsmiumSettings(
       controlMode: controlMode ?? this.controlMode,
       cursorSensitivity: cursorSensitivity ?? this.cursorSensitivity,
+      capturedMouseSensitivity:
+          capturedMouseSensitivity ?? this.capturedMouseSensitivity,
+      cursorScale: cursorScale ?? this.cursorScale,
       precisionMagnifierEnabled:
           precisionMagnifierEnabled ?? this.precisionMagnifierEnabled,
       precisionDockEnabled: precisionDockEnabled ?? this.precisionDockEnabled,
@@ -209,6 +230,9 @@ class OsmiumSettings {
       enableAudio: enableAudio ?? this.enableAudio,
       enableEncryption: enableEncryption ?? this.enableEncryption,
       relayOnly: relayOnly ?? this.relayOnly,
+      conservativeNatPunch: conservativeNatPunch ?? this.conservativeNatPunch,
+      signalingServerOverride:
+          signalingServerOverride ?? this.signalingServerOverride,
       osdLevel: osdLevel ?? this.osdLevel,
       themePreference: themePreference ?? this.themePreference,
       sharedClipboardEnabled:
@@ -221,6 +245,8 @@ class OsmiumSettings {
   Map<String, dynamic> toJson() => {
     'controlMode': controlMode.index,
     'cursorSensitivity': cursorSensitivity,
+    'capturedMouseSensitivity': capturedMouseSensitivity,
+    'cursorScale': cursorScale,
     'precisionMagnifierEnabled': precisionMagnifierEnabled,
     'precisionDockEnabled': precisionDockEnabled,
     'pinchZoomEnabled': pinchZoomEnabled,
@@ -238,6 +264,8 @@ class OsmiumSettings {
     'enableAudio': enableAudio,
     'enableEncryption': enableEncryption,
     'relayOnly': relayOnly,
+    'conservativeNatPunch': conservativeNatPunch,
+    'signalingServerOverride': signalingServerOverride,
     'osdLevel': osdLevel.index,
     'themePreference': themePreference.index,
     'sharedClipboardEnabled': sharedClipboardEnabled,
@@ -260,6 +288,11 @@ class OsmiumSettings {
       ),
       cursorSensitivity:
           (json['cursorSensitivity'] as num?)?.toDouble() ?? 1.15,
+      capturedMouseSensitivity:
+          ((json['capturedMouseSensitivity'] as num?)?.toDouble() ?? 1.0)
+              .clamp(0.4, 2.5),
+      cursorScale: ((json['cursorScale'] as num?)?.toDouble() ?? 1.0)
+          .clamp(minCursorScale, maxCursorScale),
       precisionMagnifierEnabled: json['precisionMagnifierEnabled'] != false,
       precisionDockEnabled: json['precisionDockEnabled'] != false,
       pinchZoomEnabled: json['pinchZoomEnabled'] != false,
@@ -285,6 +318,9 @@ class OsmiumSettings {
       enableAudio: json['enableAudio'] != false,
       enableEncryption: json['enableEncryption'] != false,
       relayOnly: json['relayOnly'] == true,
+      conservativeNatPunch: json['conservativeNatPunch'] == true,
+      signalingServerOverride:
+          (json['signalingServerOverride'] ?? '').toString().trim(),
       osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
       themePreference: enumAt(
         ThemePreference.values,

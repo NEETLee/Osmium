@@ -25,8 +25,12 @@ class HostSessionController extends ChangeNotifier {
     this._platform,
     this._settings, {
     Future<void> Function(String)? persistCode,
+    Future<(int, String)?> Function(String? stun, int port)? createTransport,
+    Future<(int, String)?> Function()? createLocalTransport,
     // ignore: prefer_initializing_formals
-  }) : _persistCode = persistCode {
+  }) : _persistCode = persistCode,
+       _createTransportFn = createTransport ?? _createTransport,
+       _createLocalTransportFn = createLocalTransport ?? _createLocalTransport {
     _incoming = _signaling.incomingConnectStream.listen(_connect);
     _ended = _signaling.sessionEndedStream.listen((event) {
       if (_attempt?.request.sessionId == event.$1.toUpperCase()) {
@@ -39,6 +43,9 @@ class HostSessionController extends ChangeNotifier {
   final OsmiumEngine _engine;
   final PlatformBridge _platform;
   final OsmiumSettings Function() _settings;
+  final Future<(int, String)?> Function(String? stun, int port)
+  _createTransportFn;
+  final Future<(int, String)?> Function() _createLocalTransportFn;
   late final StreamSubscription<IncomingConnectEvent> _incoming;
   late final StreamSubscription<(String, String)> _ended;
   _HostAttempt? _attempt;
@@ -338,6 +345,7 @@ class HostSessionController extends ChangeNotifier {
       }
       authenticated = true;
 
+      _engine.setNatPunchConservative(settings.conservativeNatPunch);
       final (stunHost, stunPort) = _signaling.stunEndpoint(
         relayOnly: settings.relayOnly,
         portOverride: settings.stunPortOverride,
@@ -350,7 +358,31 @@ class HostSessionController extends ChangeNotifier {
           (!settings.relayOnly && settings.stunPortOverride <= 0 && request.stunPort > 0)
               ? request.stunPort
               : stunPort;
-      final created = await _createTransport(effectiveStunHost, effectiveStunPort);
+      Future<(int, String)?> claimHostTransport() async {
+        final probe = _createTransportFn(effectiveStunHost, effectiveStunPort);
+        try {
+          final res = settings.relayOnly
+              ? await probe
+              : await probe.timeout(const Duration(milliseconds: 3500));
+          if (res != null) return res;
+        } on TimeoutException {
+          unawaited(
+            probe.then((late) {
+              if (late != null) {
+                _engine.destroyTransport(Pointer<Void>.fromAddress(late.$1));
+              }
+            }),
+          );
+        }
+        if (!attempt.active) return null;
+        if (!settings.relayOnly) {
+          final local = await _createLocalTransportFn();
+          if (local != null) return local;
+        }
+        return _createTransportFn(null, 0);
+      }
+
+      final created = await claimHostTransport();
       if (created == null) throw StateError('Transport unavailable');
       final (address, candidates) = created;
       final transport = Pointer<Void>.fromAddress(address);
@@ -369,7 +401,7 @@ class HostSessionController extends ChangeNotifier {
         final audioKey = _engine.deriveAudioKey(material.aesKey32);
         if (audioKey != null) {
           try {
-            final audio = await _createTransport(effectiveStunHost, effectiveStunPort);
+            final audio = await _createTransportFn(effectiveStunHost, effectiveStunPort);
             if (audio != null) {
               final pointer = Pointer<Void>.fromAddress(audio.$1);
               attempt.audioTransport = pointer;
@@ -493,20 +525,29 @@ class HostSessionController extends ChangeNotifier {
           _signaling,
         );
         final initial = allocation;
-        if (initial != null && initial.routeId.isNotEmpty) {
-          return attempt.relay!.follow(_signaling, initial, token, attempt);
+        final connected = initial != null && initial.routeId.isNotEmpty
+            ? await attempt.relay!.follow(_signaling, initial, token, attempt)
+            : await attempt.relay!.open(
+                buildRelayUri(
+                  _signaling.serverUrl,
+                  path,
+                  sid,
+                  relayToken,
+                  role: 'host',
+                ),
+                token,
+                attempt,
+              );
+        if (connected && attempt.active) {
+          _engine.configureTransportP2pUpgrade(
+            transport: transport,
+            enabled: !settings.relayOnly,
+            stunHost: settings.relayOnly ? null : effectiveStunHost,
+            stunPort: settings.relayOnly ? 0 : effectiveStunPort,
+          );
+          attempt.relay!.watchForDirectPromotion(attempt);
         }
-        return attempt.relay!.open(
-          buildRelayUri(
-            _signaling.serverUrl,
-            path,
-            sid,
-            relayToken,
-            role: 'host',
-          ),
-          token,
-          attempt,
-        );
+        return connected;
       }
 
       if (!punched && !await switchToRelay()) {
@@ -864,6 +905,13 @@ Future<(int, String)?> _createTransport(String? stun, int port) =>
           : (created.handle.address, created.candidatesJson);
     });
 
+Future<(int, String)?> _createLocalTransport() => Isolate.run(() {
+  final created = OsmiumEngine().createLocalTransport();
+  return created == null
+      ? null
+      : (created.handle.address, created.candidatesJson);
+});
+
 Future<bool> _punch(int address, Uint8List token, String candidates) =>
     Isolate.run(
       () => OsmiumEngine()
@@ -907,9 +955,35 @@ class _HostRelay {
   final Pointer<Void> transport;
   WebSocket? _ws;
   Timer? _pump;
+  Timer? _silenceTimer;
+  Timer? _promotionTimer;
 
   CommunityRelayConnection? _community;
   bool _bound = false;
+
+  void watchForDirectPromotion(_HostAttempt attempt) {
+    _promotionTimer?.cancel();
+    _promotionTimer = Timer.periodic(const Duration(seconds: 2), (timer) {
+      if (_closed || !attempt.active) {
+        timer.cancel();
+        return;
+      }
+      final route = engine.getTransportRoute(transport);
+      if (route >= 1 && route <= 3) {
+        timer.cancel();
+        _silenceTimer?.cancel();
+        unawaited(
+          Future<void>.delayed(const Duration(seconds: 3), () {
+            if (_closed) return;
+            debugPrint(
+              '[OsmiumRelay] host native transport promoted to direct P2P (route=$route); releasing relay WebSocket',
+            );
+            close();
+          }),
+        );
+      }
+    });
+  }
 
   Future<bool> follow(
     SignalingClient signaling,
@@ -975,6 +1049,8 @@ class _HostRelay {
       final ready = Completer<bool>();
       var mediaAllowed = allocation == null;
       var flow = false, sent = 0, acked = 0, received = 0;
+      final rxClock = Stopwatch()..start();
+      var lastRxMs = rxClock.elapsedMilliseconds;
       void ended() {
         if (!ready.isCompleted) {
           ready.complete(false);
@@ -986,6 +1062,7 @@ class _HostRelay {
       inbound.listen(
         (dynamic raw) {
           if (closed() || !identical(_ws, ws)) return;
+          lastRxMs = rxClock.elapsedMilliseconds;
           if (raw is String) {
             try {
               final message = jsonDecode(raw) as Map<String, dynamic>;
@@ -1042,6 +1119,26 @@ class _HostRelay {
           );
         }
         if (identical(_ws, ws)) _closeSocket();
+      } else if (allocation != null && !closed() && identical(_ws, ws)) {
+        _silenceTimer?.cancel();
+        _silenceTimer = Timer.periodic(
+          const Duration(milliseconds: 500),
+          (timer) {
+            if (closed() || !identical(_ws, ws)) {
+              timer.cancel();
+              return;
+            }
+            if (mediaAllowed &&
+                rxClock.elapsedMilliseconds - lastRxMs >= 4000) {
+              timer.cancel();
+              debugPrint(
+                '[OsmiumRelay] host silent for >= 4s; requesting replacement route',
+              );
+              unawaited(ws.close());
+              ended();
+            }
+          },
+        );
       }
       return paired && !closed();
     } catch (e) {
@@ -1059,12 +1156,14 @@ class _HostRelay {
   bool _closed = false;
   void close() {
     _closed = true;
+    _promotionTimer?.cancel();
     _community?.close();
     _closeSocket();
   }
 
   void _closeSocket() {
     _pump?.cancel();
+    _silenceTimer?.cancel();
     unawaited(_ws?.close());
     _ws = null;
   }

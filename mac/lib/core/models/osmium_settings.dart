@@ -72,6 +72,8 @@ class OsmiumSettings {
     this.enableAudio = true,
     this.enableEncryption = true,
     this.relayOnly = false,
+    this.conservativeNatPunch = false,
+    this.signalingServerOverride = '',
     this.muteOnFocusLoss = false,
     this.muteHostSpeakers = false,
     this.stunPortOverride = 0,
@@ -185,7 +187,13 @@ class OsmiumSettings {
   final bool enableAudio;
   final bool enableEncryption;
   final bool relayOnly;
+  final bool conservativeNatPunch;
+  final String signalingServerOverride;
   final bool muteOnFocusLoss;
+
+  String get signalingServerUrl => signalingServerOverride.trim().isEmpty
+      ? OsmiumConstants.defaultSignalingUrl
+      : signalingServerOverride.trim();
   final bool muteHostSpeakers;
   final int stunPortOverride;
   final int udpVideoMtu;
@@ -277,6 +285,8 @@ class OsmiumSettings {
     bool? enableAudio,
     bool? enableEncryption,
     bool? relayOnly,
+    bool? conservativeNatPunch,
+    String? signalingServerOverride,
     bool? muteOnFocusLoss,
     bool? muteHostSpeakers,
     int? stunPortOverride,
@@ -340,6 +350,9 @@ class OsmiumSettings {
       enableAudio: enableAudio ?? this.enableAudio,
       enableEncryption: enableEncryption ?? this.enableEncryption,
       relayOnly: relayOnly ?? this.relayOnly,
+      conservativeNatPunch: conservativeNatPunch ?? this.conservativeNatPunch,
+      signalingServerOverride:
+          signalingServerOverride ?? this.signalingServerOverride,
       muteOnFocusLoss: muteOnFocusLoss ?? this.muteOnFocusLoss,
       muteHostSpeakers: muteHostSpeakers ?? this.muteHostSpeakers,
       stunPortOverride: stunPortOverride ?? this.stunPortOverride,
@@ -416,6 +429,8 @@ class OsmiumSettings {
     'enableAudio': enableAudio,
     'enableEncryption': enableEncryption,
     'relayOnly': relayOnly,
+    'conservativeNatPunch': conservativeNatPunch,
+    'signalingServerOverride': signalingServerOverride,
     'muteOnFocusLoss': muteOnFocusLoss,
     'muteHostSpeakers': muteHostSpeakers,
     'stunPortOverride': stunPortOverride,
@@ -495,6 +510,9 @@ class OsmiumSettings {
       enableAudio: json['enableAudio'] != false,
       enableEncryption: json['enableEncryption'] != false,
       relayOnly: json['relayOnly'] == true,
+      conservativeNatPunch: json['conservativeNatPunch'] == true,
+      signalingServerOverride:
+          (json['signalingServerOverride'] ?? '').toString().trim(),
       udpVideoMtu: (json['udpVideoMtu'] as num?)?.toInt() ?? 0,
       muteOnFocusLoss: json['muteOnFocusLoss'] == true,
       muteHostSpeakers: json['muteHostSpeakers'] == true,

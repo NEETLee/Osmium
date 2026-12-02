@@ -22,15 +22,29 @@ class AndroidUpdateService {
     ),
   );
 
-  static Future<AndroidUpdate?> check(int installedVersionCode) async {
+  static Future<AndroidUpdate?> check(
+    int installedVersionCode, {
+    String? baseUrl,
+  }) async {
+    var effectiveBase = (baseUrl ?? OsmiumConstants.defaultApiBaseUrl).trim();
+    while (effectiveBase.endsWith('/')) {
+      effectiveBase = effectiveBase.substring(0, effectiveBase.length - 1);
+    }
+    if (effectiveBase.isEmpty) {
+      effectiveBase = OsmiumConstants.defaultApiBaseUrl;
+    }
     final response = await _client.get<Map<String, dynamic>>(
-      '/api/update',
+      '$effectiveBase/api/update',
       queryParameters: {'platform': 'android', 'lang': 'zh-CN'},
     );
     final manifest = response.data;
     final release = manifest?['data'];
-    if (manifest?['ok'] != true || release is! Map<String, dynamic>) {
-      return null;
+    if (manifest?['ok'] != true) {
+      throw const FormatException('Invalid update response');
+    }
+    if (release == null) return null;
+    if (release is! Map<String, dynamic>) {
+      throw const FormatException('Invalid Android release data');
     }
 
     final version = release['version'];
@@ -39,10 +53,11 @@ class AndroidUpdateService {
         !RegExp(r'^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2,3}$')
             .hasMatch(version) ||
         versionCode is! int ||
-        versionCode <= installedVersionCode ||
+        versionCode < 1 ||
         versionCode > 2147483647) {
-      return null;
+      throw const FormatException('Invalid Android release version');
     }
+    if (versionCode <= installedVersionCode) return null;
 
     final downloads = release['downloads'];
     final link = downloads is Map<String, dynamic> ? downloads['apk'] : null;

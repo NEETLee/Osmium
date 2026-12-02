@@ -56,7 +56,7 @@ namespace osmium
         int GetWidth() const { return m_Width; }
         int GetHeight() const { return m_Height; }
         RECT GetDesktopRect() const { return m_DesktopRect; }
-        bool IsOutputHdr() const { return m_OutputIsHdr; }
+        bool IsOutputHdr() const { return m_OutputIsHdr && !m_OnSecureDesktop; }
         float GetSdrWhiteScale() const { return m_SdrWhiteScale; }
 
     private:
@@ -75,7 +75,7 @@ namespace osmium
         bool DrawGpuCursorOntoInput(bool freshFrame, bool& outChanged);
         bool RefreshCachedNv12Cursor(bool keepOnGpu, bool captureCursor);
         bool RefreshMonitorBoundsForGdi();
-        bool CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor);
+        bool CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor, bool requireSecure = false);
         bool CaptureSecureDesktop(CapturedFrame& outFrame, bool captureCursor);
         void OverlayCursor(CapturedFrame& frame);
         bool EnsureHdrTonemapPipeline(UINT width, UINT height, DXGI_FORMAT srcFmt, DXGI_FORMAT dstFmt);
@@ -92,6 +92,7 @@ namespace osmium
         int m_Width = 1920;
         int m_Height = 1080;
         RECT m_DesktopRect{0, 0, 1920, 1080};
+        DXGI_MODE_ROTATION m_DuplicationRotation = DXGI_MODE_ROTATION_IDENTITY;
         std::wstring m_DeviceName;
         bool m_OutputIsHdr = false;
         DXGI_COLOR_SPACE_TYPE m_OutputColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;

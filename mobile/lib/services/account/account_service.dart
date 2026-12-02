@@ -33,6 +33,22 @@ class AccountService {
 
   final SecureStorageService _secureStorage;
   late final Dio _dio;
+  String _apiBaseUrl = OsmiumConstants.defaultApiBaseUrl;
+
+  String get apiBaseUrl => _apiBaseUrl;
+
+  void setApiBaseUrl(String baseUrl) {
+    var trimmed = baseUrl.trim();
+    while (trimmed.endsWith('/')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    if (trimmed.isEmpty) {
+      trimmed = OsmiumConstants.defaultApiBaseUrl;
+    }
+    if (trimmed == _apiBaseUrl) return;
+    _apiBaseUrl = trimmed;
+    _dio.options.baseUrl = trimmed;
+  }
 
   AccountSessionData? _session;
   Future<AccountApiResult<AccountSessionData>>? _rotateInFlight;
@@ -53,7 +69,7 @@ class AccountService {
   }
 
   Uri resolveUri(String relativeOrAbsolute) {
-    final base = Uri.parse('${OsmiumConstants.defaultApiBaseUrl}/');
+    final base = Uri.parse('$_apiBaseUrl/');
     final parsed = Uri.tryParse(relativeOrAbsolute);
     if (parsed != null && parsed.hasScheme) {
       return parsed;
@@ -200,6 +216,12 @@ class AccountService {
         return '验证码错误次数过多，请重新获取';
       case OsmiumErrorCode.otpCooldown:
         return '验证码发送过于频繁，请稍后再试';
+      case OsmiumErrorCode.smtpNotConfigured:
+        return '服务器暂未配置验证码邮件服务';
+      case OsmiumErrorCode.smtpSendFailed:
+        return '验证码邮件发送失败，请稍后重试';
+      case OsmiumErrorCode.smtpTimeout:
+        return '等待邮件服务器响应超时，请稍后重试';
       case OsmiumErrorCode.rateLimited:
         return '请求过于频繁，请稍后再试';
       case OsmiumErrorCode.serviceQuotaExceeded:
@@ -941,9 +963,10 @@ class AccountService {
       );
     }
     final verifyUri = resolveUri(registration.verifyUrl);
-    final baseUri = Uri.parse(OsmiumConstants.defaultApiBaseUrl);
+    final baseUri = Uri.parse(_apiBaseUrl);
     if (verifyUri.scheme.toLowerCase() != baseUri.scheme.toLowerCase() ||
         verifyUri.host.toLowerCase() != baseUri.host.toLowerCase() ||
+        verifyUri.port != baseUri.port ||
         verifyUri.path != '/qr/login') {
       return const AccountApiResult(
         ok: false,
