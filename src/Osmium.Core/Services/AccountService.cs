@@ -58,12 +58,6 @@ public sealed partial class AccountService : IDisposable
         set;
     }
 
-    public Func<string, bool>? CanAdoptDeviceId
-    {
-        get;
-        set;
-    }
-
     public event Action? LoginSessionApplied;
     public event Action? SessionChanged;
     public event Action<IReadOnlyList<AccountDeviceDto>>? SameAccountDevicesChanged;
@@ -95,9 +89,11 @@ public sealed partial class AccountService : IDisposable
 
     public bool IsLoggedIn => !string.IsNullOrWhiteSpace(_stoken) && !IsStokenExpiredLocally();
     public bool HasLtoken => !string.IsNullOrWhiteSpace(_ltoken) && !IsLtokenExpiredLocally();
+
     public bool IsLtokenExpiringSoon => !HasLtoken ||
                                         (_ltokenExpiresAtUnix > 0 &&
                                          DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= _ltokenExpiresAtUnix - 180);
+
     public string BoundDeviceId => _boundDeviceId;
     public string CurrentUserId => _userId;
     public string CurrentEmail => _email;
@@ -553,7 +549,6 @@ public sealed partial class AccountService : IDisposable
 
     private async Task<AccountApiResult<AccountLtokenIssueData>> RotateLtokenInternalAsync(string? staleLtoken)
     {
-        string? deviceIdToAdopt = null;
         bool sessionUpdated = false;
         bool clearSessionOnForbidden = false;
         AccountApiResult<AccountLtokenIssueData> result;
@@ -619,6 +614,15 @@ public sealed partial class AccountService : IDisposable
 
             if (parsed.Ok && parsed.Data != null && !string.IsNullOrWhiteSpace(parsed.Data.Ltoken))
             {
+                string boundId = DeviceIdentity.NormalizeDeviceId(parsed.Data.DeviceId);
+                if (boundId.Length is >= 6 and <= 12 && boundId != "000000" &&
+                    !string.Equals(boundId, _settings.Identity.DeviceId, StringComparison.Ordinal))
+                {
+                    _log.Warn("Account session no longer matches this device. Sign in again to restore the session.");
+                    ClearSessionState(clearEmail: false);
+                    return UnauthorizedResult<AccountLtokenIssueData>();
+                }
+
                 long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 if (!string.IsNullOrWhiteSpace(parsed.Data.UserId)) _userId = parsed.Data.UserId;
                 _hasEmail = parsed.Data.HasEmail;
@@ -640,17 +644,9 @@ public sealed partial class AccountService : IDisposable
                             string.Equals(_accountStatus, "locked", StringComparison.OrdinalIgnoreCase);
                 _lockedAt = parsed.Data.LockedAt;
 
-                string normAssigned = !string.IsNullOrWhiteSpace(parsed.Data.DeviceId)
-                    ? DeviceIdentity.NormalizeDeviceId(parsed.Data.DeviceId)
-                    : string.Empty;
-                if (normAssigned.Length is >= 6 and <= 12)
+                if (boundId.Length is >= 6 and <= 12)
                 {
-                    _boundDeviceId = normAssigned;
-                    if (!string.Equals(normAssigned, _settings.Identity.DeviceId, StringComparison.Ordinal) &&
-                        (CanAdoptDeviceId == null || CanAdoptDeviceId(normAssigned)))
-                    {
-                        deviceIdToAdopt = normAssigned;
-                    }
+                    _boundDeviceId = boundId;
                 }
 
                 SavePersistedSession();
@@ -674,13 +670,6 @@ public sealed partial class AccountService : IDisposable
         }
         else if (sessionUpdated)
         {
-            if (!string.IsNullOrEmpty(deviceIdToAdopt))
-            {
-                _log.Info(
-                    $"Syncing local device ID {_settings.Identity.DeviceId} -> {deviceIdToAdopt} from account session");
-                _settings.AdoptAssignedDeviceId(deviceIdToAdopt);
-            }
-
             SessionChanged?.Invoke();
         }
 
@@ -774,6 +763,7 @@ public sealed partial class AccountService : IDisposable
         {
             payload["password"] = currentPassword;
         }
+
         if (!string.IsNullOrWhiteSpace(currentEmail))
         {
             payload["current_email"] = currentEmail.Trim();
@@ -933,7 +923,8 @@ public sealed partial class AccountService : IDisposable
         return result;
     }
 
-    public Task<AccountApiResult<AccountChallengeInfo>> SendUnlockCodeAsync(string confirmEmail, string channel = "primary")
+    public Task<AccountApiResult<AccountChallengeInfo>> SendUnlockCodeAsync(string confirmEmail,
+        string channel = "primary")
         => SendAuthenticatedJsonAsync<AccountChallengeInfo>(HttpMethod.Post, "/api/account/unlock/send-code", new
         {
             confirm_email = confirmEmail.Trim(),

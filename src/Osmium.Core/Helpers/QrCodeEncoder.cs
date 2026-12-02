@@ -2,16 +2,13 @@ using System.Text;
 
 namespace Osmium.Core.Helpers;
 
-/// <summary>
-///     Self-contained ISO/IEC 18004 QR Code encoder (Byte mode, Error Correction Level M, Versions 1-20).
-/// </summary>
 public static class QrCodeEncoder
 {
-    private const int EcFormatBitsM = 0; // Level M format indicator bits: 00
+    private const int EcFormatBitsM = 0;
 
     private static readonly int[] EcCodewordsPerBlockM =
     [
-        0, // 1-indexed
+        0,
         10, 16, 26, 18, 24, 16, 18, 22, 22, 26,
         30, 22, 22, 24, 24, 28, 28, 26, 26, 26
     ];
@@ -110,10 +107,10 @@ public static class QrCodeEncoder
         int dataCapBits = dataCapCodewords * 8;
         var bits = new List<bool>(dataCapBits);
 
-        // Mode indicator: Byte mode = 0100
+
         AppendBits(bits, 0b0100, 4);
 
-        // Character count indicator: 8 bits for v1..9, 16 bits for v10..20
+
         int ccBits = version <= 9 ? 8 : 16;
         AppendBits(bits, dataBytes.Length, ccBits);
 
@@ -122,15 +119,15 @@ public static class QrCodeEncoder
             AppendBits(bits, b, 8);
         }
 
-        // Terminator (up to 4 zero bits)
+
         int terminatorLen = Math.Min(4, dataCapBits - bits.Count);
         AppendBits(bits, 0, terminatorLen);
 
-        // Pad to byte boundary
+
         int remBits = (8 - (bits.Count % 8)) % 8;
         AppendBits(bits, 0, remBits);
 
-        // Pad codewords alternating 0xEC and 0x11
+
         int padIdx = 0;
         while (bits.Count < dataCapBits)
         {
@@ -260,19 +257,19 @@ public static class QrCodeEncoder
     {
         int size = modules.GetLength(0);
 
-        // Timing patterns
+
         for (int i = 0; i < size; i++)
         {
             SetFunctionModule(modules, isFunction, 6, i, (i & 1) == 0);
             SetFunctionModule(modules, isFunction, i, 6, (i & 1) == 0);
         }
 
-        // Three finder patterns + separators
+
         DrawFinderPattern(modules, isFunction, 3, 3);
         DrawFinderPattern(modules, isFunction, size - 4, 3);
         DrawFinderPattern(modules, isFunction, 3, size - 4);
 
-        // Alignment patterns
+
         int[] alignPos = GetAlignmentPatternPositions(version);
         int numAlign = alignPos.Length;
         for (int i = 0; i < numAlign; i++)
@@ -290,7 +287,7 @@ public static class QrCodeEncoder
             }
         }
 
-        // Reserve format info areas + dark module
+
         ReserveFormatBits(modules, isFunction);
         if (version >= 7)
         {
@@ -360,7 +357,7 @@ public static class QrCodeEncoder
         for (int i = 0; i < 8; i++) SetFunctionModule(modules, isFunction, size - 1 - i, 8, false);
         for (int i = 0; i < 7; i++) SetFunctionModule(modules, isFunction, 8, size - 7 + i, false);
 
-        // Always-dark module at (8, size - 8)
+
         SetFunctionModule(modules, isFunction, 8, size - 8, true);
     }
 
@@ -388,14 +385,14 @@ public static class QrCodeEncoder
 
         int bits = ((data << 10) | rem) ^ 0x5412;
 
-        // First copy around top-left finder
+
         for (int i = 0; i <= 5; i++) modules[i, 8] = ((bits >> i) & 1) != 0;
         modules[7, 8] = ((bits >> 6) & 1) != 0;
         modules[8, 8] = ((bits >> 7) & 1) != 0;
         modules[8, 7] = ((bits >> 8) & 1) != 0;
         for (int i = 9; i < 15; i++) modules[8, 14 - i] = ((bits >> i) & 1) != 0;
 
-        // Second copy along top-right and bottom-left finders
+
         for (int i = 0; i < 8; i++) modules[8, size - 1 - i] = ((bits >> i) & 1) != 0;
         for (int i = 8; i < 15; i++) modules[size - 15 + i, 8] = ((bits >> i) & 1) != 0;
         modules[size - 8, 8] = true;
@@ -485,7 +482,7 @@ public static class QrCodeEncoder
         int size = modules.GetLength(0);
         long penalty = 0;
 
-        // Rule 1 & Rule 3: horizontal runs and finder-like patterns
+
         for (int y = 0; y < size; y++)
         {
             bool runColor = false;
@@ -512,7 +509,7 @@ public static class QrCodeEncoder
             if (!runColor && FinderPenaltyMatch(runHistory)) penalty += 40;
         }
 
-        // Rule 1 & Rule 3: vertical runs and finder-like patterns
+
         for (int x = 0; x < size; x++)
         {
             bool runColor = false;
@@ -539,7 +536,7 @@ public static class QrCodeEncoder
             if (!runColor && FinderPenaltyMatch(runHistory)) penalty += 40;
         }
 
-        // Rule 2: 2x2 blocks of same color
+
         for (int y = 0; y < size - 1; y++)
         {
             for (int x = 0; x < size - 1; x++)
@@ -552,7 +549,7 @@ public static class QrCodeEncoder
             }
         }
 
-        // Rule 4: balance of dark modules
+
         int dark = 0;
         for (int y = 0; y < size; y++)
         {

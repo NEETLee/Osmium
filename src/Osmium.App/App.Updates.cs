@@ -27,12 +27,12 @@ public partial class App
         try
         {
             string language = Uri.EscapeDataString(LocalizationService.ActiveLanguage);
-            var endpoint = new Uri(Engine.AccountService.GetServiceBaseUri(), $"/api/update?platform=windows&lang={language}");
+            var endpoint = new Uri(Engine.AccountService.GetServiceBaseUri(),
+                $"/api/update?platform=windows&lang={language}");
             _pendingUpdate = await UpdateService.CheckAsync(endpoint, AppVersionInfo.Current, _updateLifetime.Token);
         }
         catch (OperationCanceledException)
         {
-            // A closed window or a timed-out request does not need an alert.
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException)
         {
@@ -82,7 +82,8 @@ public partial class App
         try
         {
             string language = Uri.EscapeDataString(LocalizationService.ActiveLanguage);
-            var endpoint = new Uri(Engine.AccountService.GetServiceBaseUri(), $"/api/update?platform=windows&lang={language}");
+            var endpoint = new Uri(Engine.AccountService.GetServiceBaseUri(),
+                $"/api/update?platform=windows&lang={language}");
             var release = await UpdateService.CheckAsync(endpoint, AppVersionInfo.Current, _updateLifetime.Token);
             _pendingUpdate = release;
             if (release == null) return ManualUpdateResult.UpToDate;
@@ -116,7 +117,8 @@ public partial class App
 
         try
         {
-            var window = new UpdateAnnouncementWindow(release, (MainWindowInstance?.Content as FrameworkElement)?.ActualTheme);
+            var window = new UpdateAnnouncementWindow(release,
+                (MainWindowInstance?.Content as FrameworkElement)?.ActualTheme);
             _updateWindow = window;
             window.Closed += (_, _) =>
             {

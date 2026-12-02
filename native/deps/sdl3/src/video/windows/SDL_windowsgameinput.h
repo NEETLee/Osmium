@@ -27,6 +27,7 @@ typedef struct WIN_GameInputData WIN_GameInputData;
 extern "C" {
 
 
+
 #endif
 
 extern bool WIN_InitGameInput(SDL_VideoDevice* _this);

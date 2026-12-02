@@ -27,6 +27,7 @@
 extern "C" {
 
 
+
 #endif
 
 extern bool SDL_XINPUT_Enabled(void);

@@ -11,10 +11,6 @@
 
 namespace osmium
 {
-    // Replays client touch frames as real Windows touch input: a synthetic
-    // PT_TOUCH pointer device (Win10 1809+), or InjectTouchInput before that.
-    // All injection happens on one plain thread, so it can follow the input
-    // desktop (UAC / lock screen) and run per-monitor DPI aware.
     class HostTouchInjector
     {
     public:
@@ -64,7 +60,7 @@ namespace osmium
         uint16_t m_LastSeq = 0;
         uint64_t m_LastClientFrameMs = 0;
 
-        // Touch thread only.
+
         RECT m_Rect{0, 0, 1920, 1080};
         std::vector<Contact> m_Contacts;
         uint64_t m_LastInjectMs = 0;

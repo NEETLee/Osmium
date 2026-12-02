@@ -12,9 +12,9 @@ namespace osmium
         constexpr size_t kMaxJitterSlots = 24;
         constexpr int kDefaultSampleRate = 48000;
         constexpr int kDefaultChannels = 2;
-        constexpr int kDefaultFrameSamples = 960; // 20ms @ 48kHz
-        constexpr int64_t kWasapiDacLatencyUs = 15000; // ~15ms shared-mode WASAPI render latency
-        constexpr int kFadeInSamples = 240; // 5ms @ 48kHz
+        constexpr int kDefaultFrameSamples = 960;
+        constexpr int64_t kWasapiDacLatencyUs = 15000;
+        constexpr int kFadeInSamples = 240;
 
         inline int32_t SeqDiff(uint32_t a, uint32_t b)
         {
@@ -189,7 +189,7 @@ namespace osmium
     {
         const uint64_t nowUs = NowMicros();
         std::lock_guard<std::mutex> sl(m_SyncMutex);
-        // Reset min-RTT filter every 15s to track slow route changes without losing stability.
+
         if (!m_HasClockOffset || nowUs - m_LastBestRttResetUs > 15000000ULL)
         {
             m_BestClockRttUs = rttUs;
@@ -215,7 +215,8 @@ namespace osmium
         }
     }
 
-    void ClientAudioPlayer::GetAudioTelemetry(uint16_t& outLossPermille, uint16_t& outJitterMs, uint16_t& outBufferMs) const
+    void ClientAudioPlayer::GetAudioTelemetry(uint16_t& outLossPermille, uint16_t& outJitterMs,
+                                              uint16_t& outBufferMs) const
     {
         outLossPermille = m_TelemetryLossPermille.load(std::memory_order_relaxed);
         outJitterMs = m_TelemetryJitterMs.load(std::memory_order_relaxed);
@@ -245,7 +246,7 @@ namespace osmium
         {
             std::lock_guard<std::mutex> ql(m_QueueMutex);
 
-            // RFC3550 inter-arrival jitter + peak late-arrival burst excursion estimator
+
             if (m_HasLastArrival && captureTimeUs > m_LastCaptureUs && (flags & proto::kAudioFlagStreamStart) == 0)
             {
                 const int64_t dArrival = static_cast<int64_t>(nowUs - m_LastArrivalUs);
@@ -287,7 +288,6 @@ namespace osmium
 
             if (isStreamStart)
             {
-                // Clean start of a new talkspurt after silence
                 if (!m_HasExpectedSeq || SeqDiff(sequence, m_ExpectedSeq) >= 0)
                 {
                     m_JitterMap.clear();
@@ -308,7 +308,6 @@ namespace osmium
             }
             else if (SeqDiff(sequence, m_ExpectedSeq) < -4)
             {
-                // Very old duplicate/reordered packet or stream restart after sequence jump
                 if (SeqDiff(sequence, m_ExpectedSeq) < -200)
                 {
                     m_JitterMap.clear();
@@ -323,7 +322,7 @@ namespace osmium
                 }
             }
 
-            // Piggybacked redundant previous frame: bit-exact recovery if (sequence - 1) was lost!
+
             if (redundantData && redundantLen > 0 && redundantLen <= 4096 && sequence > 1 && !isStreamStart)
             {
                 const uint32_t prevSeq = sequence - 1;
@@ -342,7 +341,7 @@ namespace osmium
                 }
             }
 
-            // Insert primary frame if still relevant
+
             if (SeqDiff(sequence, m_ExpectedSeq) >= 0 && m_JitterMap.find(sequence) == m_JitterMap.end())
             {
                 JitterSlot slot;
@@ -357,7 +356,7 @@ namespace osmium
                 m_JitterMap.emplace(sequence, std::move(slot));
             }
 
-            // Bound jitter buffer size without jumping violently
+
             while (m_JitterMap.size() > kMaxJitterSlots)
             {
                 auto it = m_JitterMap.begin();
@@ -422,7 +421,8 @@ namespace osmium
 
         const uint64_t nowUs = NowMicros();
         const int64_t queuedAudioUs =
-            (static_cast<int64_t>(queuedBytes) * 1000000LL) / (kDefaultSampleRate * kDefaultChannels * static_cast<int64_t>(sizeof(float)));
+            (static_cast<int64_t>(queuedBytes) * 1000000LL) / (kDefaultSampleRate * kDefaultChannels * static_cast<
+                int64_t>(sizeof(float)));
         const int64_t minSafeUs = std::clamp<int64_t>(
             m_AdaptiveMinQueuedUs.load(std::memory_order_relaxed), 36000LL, 110000LL);
         const int64_t targetQueuedUs = minSafeUs + 15000LL;
@@ -447,7 +447,6 @@ namespace osmium
         float desiredRatio = 1.0f;
         if (queuedAudioUs < minSafeUs)
         {
-            // Never speed up below safety floor — gently refill cushion instead of starving!
             m_HighErrorStreak = 0;
             const int64_t deficitUs = minSafeUs - queuedAudioUs;
             desiredRatio = std::clamp(1.0f - static_cast<float>(deficitUs) / 3000000.0f, 0.988f, 0.997f);
@@ -607,7 +606,6 @@ namespace osmium
         if (!m_AudioStream || !m_Opus || m_Muted.load(std::memory_order_acquire)) return;
         if (m_ConsecutivePlc >= 3)
         {
-            // Stop PLC after 60ms of continuous loss; fade-in cleanly on next real packet.
             m_NeedFadeIn = true;
             return;
         }
@@ -618,18 +616,18 @@ namespace osmium
             m_PcmBuf.resize(static_cast<size_t>(plcSamples) * m_Channels);
         }
 
-        // True Opus Packet Loss Concealment (data = nullptr, len = 0)
+
         int decoded = opus_decode_float(m_Opus, nullptr, 0, m_PcmBuf.data(), plcSamples, 0);
         if (decoded > 0)
         {
-            // Gentle attenuation on 2nd/3rd PLC frames to prevent ringing
             if (m_ConsecutivePlc >= 1)
             {
                 const float startGain = (m_ConsecutivePlc == 1) ? 0.85f : 0.45f;
                 const float endGain = (m_ConsecutivePlc == 1) ? 0.45f : 0.0f;
                 for (int i = 0; i < decoded; ++i)
                 {
-                    const float g = startGain + (endGain - startGain) * (static_cast<float>(i) / static_cast<float>(decoded));
+                    const float g = startGain + (endGain - startGain) * (static_cast<float>(i) / static_cast<float>(
+                        decoded));
                     for (int c = 0; c < m_Channels; ++c)
                     {
                         m_PcmBuf[i * m_Channels + c] *= g;
@@ -723,7 +721,7 @@ namespace osmium
                     static_cast<uint16_t>(std::clamp(sdlQueuedMs + static_cast<int>(m_JitterMap.size()) * 20, 0, 500)),
                     std::memory_order_relaxed);
 
-                // Update 1-second sliding audio loss window
+
                 if (nowMs - m_StatsWindowStartMs >= 1000ULL)
                 {
                     if (m_StatsExpected > 0)
@@ -754,7 +752,8 @@ namespace osmium
                 if (m_Priming)
                 {
                     if (static_cast<int>(m_JitterMap.size()) >= neededFrames ||
-                        (!m_JitterMap.empty() && (nowUs - m_FirstArrivalUs) >= static_cast<uint64_t>(targetPrimeMs) * 1000ULL))
+                        (!m_JitterMap.empty() && (nowUs - m_FirstArrivalUs) >= static_cast<uint64_t>(targetPrimeMs) *
+                            1000ULL))
                     {
                         m_Priming = false;
                         m_EmptyBridgePlc = 0;
@@ -821,7 +820,6 @@ namespace osmium
                 }
                 else
                 {
-                    // Jitter map empty: NEVER increment m_ExpectedSeq or discard late packets!
                     if (m_LastFramePopUs > 0 && (nowUs - m_LastFramePopUs) > 350000ULL)
                     {
                         m_HasExpectedSeq = false;
@@ -831,9 +829,9 @@ namespace osmium
                         m_NeedFadeIn = true;
                     }
                     else if (sdlQueuedMs < 12 &&
-                             m_EmptyBridgePlc < 2 &&
-                             m_LastFramePopUs > 0 &&
-                             (nowUs - m_LastFramePopUs) >= 34000ULL)
+                        m_EmptyBridgePlc < 2 &&
+                        m_LastFramePopUs > 0 &&
+                        (nowUs - m_LastFramePopUs) >= 34000ULL)
                     {
                         m_EmptyBridgePlc++;
                         m_LastFramePopUs = nowUs;

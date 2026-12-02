@@ -43,6 +43,7 @@
 #if defined(FIXED_POINT)
 void norm_scaleup(celt_norm *X, int N, int shift)
 
+
 {
     int i;
     celt_assert(shift >= 0);
@@ -51,6 +52,7 @@ void norm_scaleup(celt_norm *X, int N, int shift)
 }
 
 void norm_scaledown(celt_norm *X, int N, int shift)
+
 
 {
     int i;

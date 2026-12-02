@@ -69,6 +69,7 @@
 extern "C" {
 
 
+
 #endif
 
 static void SDL_InitDynamicAPI(void);
@@ -518,6 +519,7 @@ fflush(stderr);
 extern "C" {
 
 
+
 #endif
 extern SDL_NORETURN void SDL_ExitProcess(int exitcode);
 #ifdef __cplusplus
@@ -526,6 +528,7 @@ extern SDL_NORETURN void SDL_ExitProcess(int exitcode);
 
 static void SDL_InitDynamicAPILocked(void)
 {
+
 
 
 // this can't use SDL_getenv_unsafe_REAL, because it might allocate memory before the app can set their allocator.

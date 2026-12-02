@@ -96,8 +96,8 @@ namespace osmium
         int GetOutHeight() const { return m_OutHeight; }
         bool IsHardwareEncoder() const { return m_IsHardware; }
         bool SupportsRuntimeBitrate() const { return m_RuntimeBitrate; }
-        // NVENC resets with a forced IDR on every bitrate change and reopening does too, so those
-        // changes need hysteresis; QSV retunes in place.
+
+
         bool BitrateChangeForcesIdr() const { return m_IsNvenc || !m_RuntimeBitrate; }
         bool IsWanRoute() const { return m_IsWanRoute; }
         bool IsHdrActive() const { return m_HdrActive; }

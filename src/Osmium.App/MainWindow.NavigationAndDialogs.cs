@@ -41,8 +41,10 @@ public sealed partial class MainWindow : Window
                 {
                     ShowWindow(_hwnd, SwRestore);
                 }
+
                 BringWindowToForeground();
             }
+
             return;
         }
 

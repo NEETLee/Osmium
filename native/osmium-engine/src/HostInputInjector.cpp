@@ -378,8 +378,8 @@ namespace osmium
             held = m_HeldButtons[idx];
             m_HeldButtons[idx] = HeldInputRoute::None;
         }
-        // Nothing we pressed: a duplicate/late release (already reconciled) or a button the local
-        // host user is holding; injecting it would only produce a stray button-up.
+
+
         if (held == HeldInputRoute::None) return;
         RouteMouseButton(pkt, held);
     }
@@ -744,7 +744,7 @@ namespace osmium
         std::wstring wide(static_cast<size_t>(wlen), L'\0');
         MultiByteToWideChar(CP_UTF8, 0, utf8, utf8Len, wide.data(), wlen);
 
-        // The logon/lock-screen credential box drops VK_PACKET; type ASCII as real keys there.
+
         const bool secureDesktop = HostSystemAgent::IsInputDesktopSecure();
         const HKL layout = GetKeyboardLayout(0);
         std::vector<INPUT> inputs;
@@ -762,7 +762,7 @@ namespace osmium
         for (wchar_t ch : wide)
         {
             const SHORT mapped = (secureDesktop && ch >= 0x20 && ch < 0x7F) ? VkKeyScanExW(ch, layout) : -1;
-            // Only plain or Shift combinations; Ctrl/Alt variants would trigger shortcuts.
+
             if (mapped != -1 && (HIBYTE(mapped) & ~1) == 0)
             {
                 const WORD vk = LOBYTE(mapped);

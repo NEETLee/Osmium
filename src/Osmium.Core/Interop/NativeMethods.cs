@@ -437,6 +437,24 @@ public static class NativeMethods
         out IntPtr outTransport, System.Text.StringBuilder outLocalCandidatesJson, int jsonBufLen);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Osmium_SetNatPunchConservative(int enabled);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    public static extern void Osmium_ConfigureTransportP2pUpgrade(
+        IntPtr transport,
+        int enabled,
+        string? stunHost,
+        ushort stunPort,
+        int initialDelayMs,
+        int intervalMs);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int Osmium_GetTransportRoute(IntPtr transport);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Osmium_SetTransportPunchHint(IntPtr transport, int punchDelayMs, int samePublicNetwork);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Osmium_DestroyTransport(IntPtr transport);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]

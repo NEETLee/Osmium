@@ -366,10 +366,12 @@ static int CPU_haveAltiVec(void)
     if (setjmp(jmpbuf) == 0)
     {
         asm volatile (
+
         
         "mtspr 256, %0\n\t"
             "vand %%v0, %%v0, %%v0"
         ::
+
         
         "r"(-1));
         altivec = 1;
@@ -609,6 +611,7 @@ static int CPU_readCPUCFG(void)
 inline int
 CPU_haveAVX2(void)
 {
+
 
 
 #ifdef __AVX2__

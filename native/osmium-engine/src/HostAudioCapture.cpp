@@ -17,8 +17,6 @@ namespace osmium
 
     namespace
     {
-        // Smooth soft-knee limiter above 0.92f so transient Windows mixer overshoots
-        // never hard-clip into crackling artifacts.
         inline float SoftLimitSample(float x)
         {
             const float ax = std::fabs(x);
@@ -153,15 +151,12 @@ namespace osmium
 
     void HostAudioCapture::CaptureThreadProc()
     {
-        // Deliberately avoid registering with Windows MMCSS ("Pro Audio") here:
-        // keeping an MMCSS audio task active activates Windows NDIS NetworkThrottlingIndex
-        // (10 pkt/ms cap) even while the host is silent.
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
         int opusErr = OPUS_OK;
-        // OPUS_APPLICATION_AUDIO preserves full stereo music/game psychacoustic fidelity
-        // (instead of RESTRICTED_LOWDELAY which degraded timbre and broke FEC).
+
+
         m_Opus = opus_encoder_create(48000, 2, OPUS_APPLICATION_AUDIO, &opusErr);
         if (!m_Opus || opusErr != OPUS_OK)
         {
@@ -178,7 +173,7 @@ namespace osmium
         opus_encoder_ctl(m_Opus, OPUS_SET_VBR_CONSTRAINT(1));
         opus_encoder_ctl(m_Opus, OPUS_SET_INBAND_FEC(1));
         opus_encoder_ctl(m_Opus, OPUS_SET_PACKET_LOSS_PERC(appliedLossPerc));
-        // Disable DTX so soft music passages / reverb tails never produce artificial gaps.
+
         opus_encoder_ctl(m_Opus, OPUS_SET_DTX(0));
 
         ComPtr<IMMDeviceEnumerator> enumerator;
@@ -250,9 +245,7 @@ namespace osmium
             }
             lastEndpointCheckMs = NowMillis();
 
-            // Use a 100ms WASAPI loopback ring buffer (zero extra latency — WASAPI still
-            // delivers packets every ~10ms engine period — while eliminating Windows loopback
-            // DATA_DISCONTINUITY drops under scheduling jitter).
+
             if (FAILED(audioClient->Initialize(
                 AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 1000000, 0, mixFmt, nullptr)))
             {
@@ -281,7 +274,7 @@ namespace osmium
             {
                 return false;
             }
-            // Prevent 5.1/7.1 surround -> stereo downmix from exceeding +/-1.0f and clipping.
+
             av_opt_set_double(m_Swr, "rematrix_maxval", 1.0, 0);
             if (swr_init(m_Swr) < 0)
             {
@@ -308,7 +301,7 @@ namespace osmium
 
         constexpr int kFrameSamples = 960;
         constexpr size_t kFrameFloats = static_cast<size_t>(kFrameSamples) * 2;
-        constexpr uint32_t kSilenceTailFrames = 75; // 1500ms trailing silence avoids re-priming during speech pauses
+        constexpr uint32_t kSilenceTailFrames = 75;
         std::vector<int16_t> vspkPcm(kFrameSamples * 2);
         std::vector<float> encodeFloatFrame(kFrameFloats);
         size_t vspkHave = 0;
@@ -359,7 +352,7 @@ namespace osmium
             }
 
             const bool shouldEmit = (!frameSilent || consecutiveSilentFrames <= kSilenceTailFrames) &&
-                                    (streamActive || !frameSilent);
+                (streamActive || !frameSilent);
             if (!shouldEmit)
             {
                 streamActive = false;
@@ -511,8 +504,7 @@ namespace osmium
                 continue;
             }
 
-            // Detect Windows default playback device switches (e.g. headset/DAC/monitor switch):
-            // WASAPI loopback on the old endpoint stays valid with 0 packets instead of erroring.
+
             const uint64_t checkNowMs = NowMillis();
             if (checkNowMs - lastEndpointCheckMs >= 1000ULL)
             {
@@ -575,7 +567,8 @@ namespace osmium
                     {
                         if (streamActive || consecutiveSilentFrames < kSilenceTailFrames)
                         {
-                            size_t outCount = static_cast<size_t>((uint64_t(numFrames) * 48000ULL) / mixFmt->nSamplesPerSec);
+                            size_t outCount = static_cast<size_t>((uint64_t(numFrames) * 48000ULL) / mixFmt->
+                                nSamplesPerSec);
                             pcmFifo.insert(pcmFifo.end(), outCount * 2, 0.0f);
                         }
                     }
@@ -599,12 +592,12 @@ namespace osmium
 
                 captureClient->ReleaseBuffer(numFrames);
 
-                // Click-free crossfade backlog trim only if WASAPI delivered a severe late burst (> 120ms).
+
                 const size_t avail = pcmFifo.size() - fifoReadPos;
                 if (avail > kFrameFloats * 6)
                 {
                     const size_t targetPos = pcmFifo.size() - kFrameFloats * 2;
-                    constexpr size_t kCrossfadeSamples = 192; // 4ms @ 48kHz
+                    constexpr size_t kCrossfadeSamples = 192;
                     if (targetPos >= fifoReadPos + kCrossfadeSamples * 2 &&
                         targetPos + kCrossfadeSamples * 2 <= pcmFifo.size())
                     {
@@ -625,7 +618,8 @@ namespace osmium
                     const float* framePtr = pcmFifo.data() + fifoReadPos;
                     const uint64_t remainingSamples = static_cast<uint64_t>((pcmFifo.size() - fifoReadPos) / 2);
                     const uint64_t offsetUs = (remainingSamples * 1000000ULL) / 48000ULL;
-                    const uint64_t frameCaptureUs = (captureNowUs > offsetUs) ? (captureNowUs - offsetUs) : captureNowUs;
+                    const uint64_t frameCaptureUs =
+                        (captureNowUs > offsetUs) ? (captureNowUs - offsetUs) : captureNowUs;
 
                     bool frameSilent = true;
                     for (size_t i = 0; i < kFrameFloats; i += 2)

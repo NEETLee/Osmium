@@ -369,6 +369,7 @@ bool SDL_InitSubSystem(SDL_InitFlags flags)
         if (typeof(Module['SDL3']) == = 'undefined') {
             Module['SDL3'] = {};
                 
+        
         }
 
         var SDL3 = Module['SDL3'];

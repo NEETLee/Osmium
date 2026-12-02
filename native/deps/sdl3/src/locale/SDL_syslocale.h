@@ -26,6 +26,7 @@
 extern "C" {
 
 
+
 #endif
 
 extern bool SDL_SYS_GetPreferredLocales(char* buf, size_t buflen);

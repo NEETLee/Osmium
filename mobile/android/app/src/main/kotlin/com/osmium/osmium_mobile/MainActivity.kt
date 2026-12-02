@@ -71,6 +71,65 @@ class MainActivity : FlutterActivity() {
         return uri.toString()
     }
 
+    private fun resolveDeviceBrandModel(): String {
+        fun cleanField(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            return if (trimmed.isEmpty() || trimmed.equals("unknown", ignoreCase = true)) "" else trimmed
+        }
+
+        val rawBrand = cleanField(Build.BRAND).ifEmpty { cleanField(Build.MANUFACTURER) }
+        val rawModel = cleanField(Build.MODEL)
+
+        val formattedBrand = when (rawBrand.lowercase()) {
+            "" -> ""
+            "xiaomi" -> "Xiaomi"
+            "redmi" -> "Redmi"
+            "poco" -> "POCO"
+            "huawei" -> "HUAWEI"
+            "honor" -> "HONOR"
+            "oppo" -> "OPPO"
+            "oneplus" -> "OnePlus"
+            "realme" -> "realme"
+            "vivo" -> "vivo"
+            "iqoo" -> "iQOO"
+            "samsung" -> "Samsung"
+            "google" -> "Google"
+            "meizu" -> "Meizu"
+            "nubia" -> "nubia"
+            "zte" -> "ZTE"
+            "asus" -> "ASUS"
+            "sony" -> "Sony"
+            "motorola" -> "Motorola"
+            "lenovo" -> "Lenovo"
+            "nothing" -> "Nothing"
+            "blackshark" -> "BlackShark"
+            else -> if (rawBrand == rawBrand.lowercase()) {
+                rawBrand.replaceFirstChar { it.uppercaseChar() }
+            } else {
+                rawBrand
+            }
+        }
+
+        val modelHasBrandPrefix = rawBrand.isNotEmpty() &&
+            rawModel.startsWith(rawBrand, ignoreCase = true) &&
+            (rawModel.length == rawBrand.length ||
+                rawModel[rawBrand.length].isWhitespace() ||
+                rawModel[rawBrand.length] == '-' ||
+                rawModel[rawBrand.length] == '_')
+
+        val combined = when {
+            formattedBrand.isEmpty() && rawModel.isEmpty() -> "Android Phone"
+            formattedBrand.isEmpty() -> rawModel
+            rawModel.isEmpty() -> formattedBrand
+            modelHasBrandPrefix -> {
+                val suffix = rawModel.substring(rawBrand.length).trimStart(' ', '-', '_')
+                if (suffix.isEmpty()) formattedBrand else "$formattedBrand $suffix"
+            }
+            else -> "$formattedBrand $rawModel"
+        }
+        return combined.replace(Regex("\\s+"), " ").trim().take(48)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -107,6 +166,9 @@ class MainActivity : FlutterActivity() {
                     @Suppress("DEPRECATION")
                     val info = packageManager.getPackageInfo(packageName, 0)
                     result.success(PackageInfoCompat.getLongVersionCode(info))
+                }
+                "getDeviceBrandModel" -> {
+                    result.success(resolveDeviceBrandModel())
                 }
                 "getInitialDeepLink" -> {
                     val link = initialDeepLink

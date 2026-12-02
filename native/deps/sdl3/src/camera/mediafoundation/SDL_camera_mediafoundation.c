@@ -938,6 +938,7 @@ static bool MEDIAFOUNDATION_OpenDevice(SDL_Camera* device, const SDL_CameraSpec*
 
 #if 0  // this (untested thing) is what we would do to get started with a IMFMediaSource that _doesn't_ use IMFSourceReader...
 
+
     ret = IMFMediaSource_CreatePresentationDescriptor(source, &presentdesc);
     CHECK_HRESULT("IMFMediaSource_CreatePresentationDescriptor", ret);
 

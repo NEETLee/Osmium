@@ -141,7 +141,6 @@ public sealed class EngineService : IDisposable
         QuickLaunch = new QuickLaunchHostService(SettingsService, AccountService, Signaling, Coordinator, Logging);
 
         AccountService.DeviceRemoved += deviceId => DeviceWallpapers.RemoveWallpaper(deviceId);
-        AccountService.CanAdoptDeviceId = deviceId => !Signaling.IsDeviceIdRejectedForAuth(deviceId);
         AccountService.LoginSessionApplied += () => Signaling.ClearRejectedAuthDeviceId();
 
         Signaling.AccountDevicesSyncReceived += devices =>

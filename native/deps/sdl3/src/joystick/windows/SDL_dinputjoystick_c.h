@@ -25,6 +25,7 @@
 extern "C" {
 
 
+
 #endif
 
 extern bool SDL_DINPUT_JoystickInit(void);

@@ -3,7 +3,6 @@ using System.Net.Sockets;
 
 namespace Osmium.Core.Network;
 
-// A slow CDN address must not consume the entire connection timeout before other addresses are tried.
 internal static class StaggeredTcpConnect
 {
     private const int StaggerMs = 300;
@@ -51,7 +50,7 @@ internal static class StaggeredTcpConnect
                 ct.ThrowIfCancellationRequested();
 
                 int idx = attempts.FindIndex(a => ReferenceEquals(a.Task, done));
-                if (idx < 0) continue; // stagger elapsed: start the next address
+                if (idx < 0) continue;
 
                 var (doneSocket, doneTask) = attempts[idx];
                 attempts.RemoveAt(idx);

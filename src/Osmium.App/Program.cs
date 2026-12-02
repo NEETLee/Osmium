@@ -115,6 +115,10 @@ public static class Program
             }
 
             using var desktopUiMutex = ServiceAutoStartHelper.AcquireDesktopUiActiveMutex();
+            if (desktopUiMutex == null)
+            {
+                return;
+            }
             if (ServiceAutoStartHelper.IsServiceAutoStartEnabled())
             {
                 ServiceAutoStartHelper.SignalServiceHostYield(force: !LaunchedAtStartup);
@@ -449,7 +453,8 @@ public static class Program
         {
             try
             {
-                string fallback = Path.Combine(Path.GetTempPath(), startup ? "Osmium_startup_crash.log" : "Osmium_crash.log");
+                string fallback = Path.Combine(Path.GetTempPath(),
+                    startup ? "Osmium_startup_crash.log" : "Osmium_crash.log");
                 File.AppendAllText(fallback, $"[{DateTime.Now:O}] {stage}: {ex}\n");
                 return fallback;
             }

@@ -96,26 +96,109 @@ public sealed class RecentSessionRecord
     public string FormattedId => DeviceIdentity.FormatDeviceId(DeviceId);
 }
 
-/// <summary>Controller-side session choices remembered per host device.</summary>
 public sealed class RemoteSessionProfile
 {
-    public int TargetWidth { get; set; }
-    public int TargetHeight { get; set; }
-    public int ScalePercent { get; set; } = 100;
-    public int Fps { get; set; }
-    public bool AutoAdjustBitrate { get; set; }
-    public int BitrateKbps { get; set; }
-    public bool EnableHdr { get; set; }
-    public bool EnableYuv444 { get; set; }
-    public bool EnableVsync { get; set; }
-    public RemoteMouseMode MouseMode { get; set; }
-    public bool VirtualSpeaker { get; set; }
-    public bool VirtualMic { get; set; }
-    public string LocalMicDeviceId { get; set; } = string.Empty;
-    public bool SharedClipboard { get; set; }
-    public bool FileTransfer { get; set; }
-    public int DisplayIndex { get; set; } = -1;
-    public bool PrivacyScreen { get; set; }
+    public int TargetWidth
+    {
+        get;
+        set;
+    }
+
+    public int TargetHeight
+    {
+        get;
+        set;
+    }
+
+    public int ScalePercent
+    {
+        get;
+        set;
+    } = 100;
+
+    public int Fps
+    {
+        get;
+        set;
+    }
+
+    public bool AutoAdjustBitrate
+    {
+        get;
+        set;
+    }
+
+    public int BitrateKbps
+    {
+        get;
+        set;
+    }
+
+    public bool EnableHdr
+    {
+        get;
+        set;
+    }
+
+    public bool EnableYuv444
+    {
+        get;
+        set;
+    }
+
+    public bool EnableVsync
+    {
+        get;
+        set;
+    }
+
+    public RemoteMouseMode MouseMode
+    {
+        get;
+        set;
+    }
+
+    public bool VirtualSpeaker
+    {
+        get;
+        set;
+    }
+
+    public bool VirtualMic
+    {
+        get;
+        set;
+    }
+
+    public string LocalMicDeviceId
+    {
+        get;
+        set;
+    } = string.Empty;
+
+    public bool SharedClipboard
+    {
+        get;
+        set;
+    }
+
+    public bool FileTransfer
+    {
+        get;
+        set;
+    }
+
+    public int DisplayIndex
+    {
+        get;
+        set;
+    } = -1;
+
+    public bool PrivacyScreen
+    {
+        get;
+        set;
+    }
 }
 
 public sealed class OsmiumSettings
@@ -124,15 +207,28 @@ public sealed class OsmiumSettings
     public const int MinStreamFps = 10;
     public const int MaxStreamFps = 240;
 
-    /// <summary>Empty means the built-in production server. Lets internal testers point at another deployment.</summary>
-    public string SignalingServerOverride { get; set; } = string.Empty;
+    public string SignalingServerOverride
+    {
+        get;
+        set;
+    } = string.Empty;
 
     [JsonIgnore]
     public string SignalingServerUrl => string.IsNullOrWhiteSpace(SignalingServerOverride)
         ? FixedSignalingServerUrl
         : SignalingServerOverride.Trim();
 
-    public string? LastAnnouncedUpdateVersion { get; set; }
+    public string? LastAnnouncedUpdateVersion
+    {
+        get;
+        set;
+    }
+
+    public List<string> DismissedAnnouncementIds
+    {
+        get;
+        set;
+    } = [];
 
     public int StunPortOverride
     {
@@ -142,9 +238,23 @@ public sealed class OsmiumSettings
 
     [JsonIgnore] public bool AutoConnectSignaling => true;
 
-    public bool RelayOnly { get; set; }
+    public bool RelayOnly
+    {
+        get;
+        set;
+    }
 
-    public bool BypassLocalProxy { get; set; } = true;
+    public bool ConservativeNatPunch
+    {
+        get;
+        set;
+    }
+
+    public bool BypassLocalProxy
+    {
+        get;
+        set;
+    } = true;
 
     public bool EnableEncryption
     {

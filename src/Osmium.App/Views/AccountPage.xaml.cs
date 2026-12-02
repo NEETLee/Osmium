@@ -411,7 +411,8 @@ public sealed partial class AccountPage : Page
         BtnSaveUsername.IsEnabled = !hostControlled && !accountLocked && profileComplete && !_isBusy;
         BtnChangeEmail.IsEnabled = !hostControlled && !accountLocked && (!hasEmail || profileComplete) && !_isBusy;
         BtnManageRecoveryEmail.IsEnabled = !hostControlled && !accountLocked && profileComplete && !_isBusy;
-        BtnRemoveRecoveryEmail.IsEnabled = !hostControlled && !accountLocked && profileComplete && acc.HasRecoveryEmail && !_isBusy;
+        BtnRemoveRecoveryEmail.IsEnabled =
+            !hostControlled && !accountLocked && profileComplete && acc.HasRecoveryEmail && !_isBusy;
         BtnSetPassword.IsEnabled = !hostControlled && !accountLocked && hasEmail && !hasPassword && !_isBusy;
         BtnToggleLock.IsEnabled = !hostControlled && hasEmail && !_isBusy;
         BtnManageTwoFa.IsEnabled = !hostControlled && !accountLocked && hasPassword && !_isBusy;

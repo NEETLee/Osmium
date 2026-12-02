@@ -428,7 +428,7 @@ namespace osmium
             SendInput(1, &in, sizeof(INPUT));
         }
 
-        // GDI grab of the Winlogon desktop into dst (top-down BGRA, src-sized). Runs in the agent.
+
         bool CaptureSecureDesktopGdi(const RECT& src, bool drawCursor, uint8_t* dst, HDESK* desk)
         {
             HostSystemAgent::SyncThreadDesktopToInput(desk);
@@ -565,7 +565,7 @@ namespace osmium
     bool HostSystemAgent::IsInputDesktopSecure()
     {
         HDESK hDesk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-        // Outside SYSTEM the Winlogon desktop can't even be opened.
+
         if (!hDesk) return GetLastError() == ERROR_ACCESS_DENIED;
         wchar_t name[128]{};
         DWORD needed = 0;
@@ -909,7 +909,6 @@ namespace osmium
                 if (pSd) LocalFree(pSd);
                 if (hStop)
                 {
-                    // Ensure any leftover instance from a previous service run isn't kept signaled.
                     ResetEvent(hStop);
                 }
 
@@ -1247,8 +1246,6 @@ namespace osmium
 
         void ServeInputAgentClient(HANDLE pipe, HANDLE stopEvent, std::atomic<bool>* doneFlag)
         {
-            // Dedicated non-COM thread with no windows/hooks so SetThreadDesktop can freely switch
-            // between Default and Winlogon (UAC / Lock Screen) desktops.
             HostInputInjector injector(/*allowAgentForwarding=*/false);
             std::vector<uint8_t> msgBuf(sizeof(AgentInputMsgHeader) + 65536);
             std::vector<uint8_t> frameBuf;
@@ -1483,7 +1480,7 @@ namespace osmium
             Close();
             return false;
         }
-        if (!more) return false; // Winlogon isn't the input desktop.
+        if (!more) return false;
 
         const uint64_t expected = static_cast<uint64_t>(src.right - src.left) *
             static_cast<uint64_t>(src.bottom - src.top) * 4;

@@ -34,8 +34,7 @@ namespace osmium
         int16_t rightThumbY = 0;
     };
 
-    // Wire InputGamepadPayload follows SDL axis polarity (negative Y = up);
-    // Xbox 360 XUSB 20-byte interrupt-IN reports use XInput polarity (positive Y = up).
+
     inline void PackXusbInputReport(const VirtualGamepadReport& rpt, uint8_t out[20])
     {
         auto negateAxis = [](int16_t v) -> int16_t

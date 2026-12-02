@@ -39,6 +39,7 @@ static Uint32 Calculate(int v, int bits, int vmax, int shift)
 {
 
 
+
 #if defined(GENERATE_FLOOR)
 return (Uint32)SDL_floor(v*255.0f / vmax)<< shift;
 #elif defined(GENERATE_ROUND)

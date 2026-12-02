@@ -44,6 +44,7 @@
 extern "C" {
 
 
+
 #endif
 
 // This must be included here as the function definitions in SDL_pixels.c/_c.h are C, not C++

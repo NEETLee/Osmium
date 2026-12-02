@@ -532,6 +532,7 @@ typedef khronos_int32_t EGLint;
 extern "C" {
 
 
+
 #endif
 
 /*
@@ -904,6 +905,7 @@ EGLAPI EGLBoolean EGLAPIENTRY eglWaitSync(EGLDisplay dpy, EGLSync sync, EGLint f
 
 #ifdef __cplusplus
 extern "C" {
+
 
 
 #endif

@@ -4,16 +4,22 @@ using Osmium.Core.Network;
 
 var window = new RelaySendWindow();
 int initial = window.Available;
+Check(initial == 256 * 1024);
 window.Sent(initial);
 Check(window.Available == 0 && window.InFlight == initial);
 Check(!window.Acknowledge(initial + 1, 100));
 Check(window.Acknowledge(1024, 100));
 Check(!window.Acknowledge(1024, 150));
 Check(window.Available == 1024);
+// Slow delivery (128KB in 1000ms -> ~64KB half-second BDP) clamps down to 64KB minimum.
 Check(window.Acknowledge(initial / 2, 1100));
 Check(window.Available == 0);
 Check(window.Acknowledge(initial, 1200));
-Check(window.Available == 48 * 1024 && window.InFlight == 0);
+Check(window.Available == 64 * 1024 && window.InFlight == 0);
+// High-bandwidth BGP burst (1MB delivered in 250ms -> scales up to 1MB ceiling).
+window.Sent(1024 * 1024);
+Check(window.Acknowledge(initial + 1024 * 1024, 1450));
+Check(window.Available == 1024 * 1024 && window.InFlight == 0);
 
 using var listener = new TcpListener(IPAddress.Loopback, 0);
 listener.Start();

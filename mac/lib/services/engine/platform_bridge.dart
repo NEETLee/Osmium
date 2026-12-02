@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../../core/constants/osmium_constants.dart';
+
 class NativeSurfaceInfo {
   const NativeSurfaceInfo({
     required this.textureId,
@@ -135,6 +137,21 @@ class PlatformBridge {
 
   Future<void> showMainWindow() => _invoke<void>('showMainWindow');
 
+  Future<bool> showAnnouncementWindow({
+    required String title,
+    required String content,
+    required bool important,
+    required int closeDelaySec,
+  }) async {
+    return await _invoke<bool>('showAnnouncementWindow', {
+          'title': title,
+          'content': content,
+          'important': important,
+          'closeDelaySec': closeDelaySec,
+        }) ??
+        false;
+  }
+
   Future<void> hostSessionStarted({
     required String controllerName,
     required bool notify,
@@ -225,7 +242,14 @@ class PlatformBridge {
   Future<void> performPowerAction(String action) =>
       _invoke<void>('performPowerAction', {'action': action});
 
-  Future<String?> getAppVersion() => _invoke<String>('getAppVersion');
+  Future<String?> getAppVersion() async {
+    final raw = (await _invoke<String>('getAppVersion'))?.trim();
+    if (raw == null || raw.isEmpty) return OsmiumConstants.protocolVersion;
+    if (OsmiumConstants.protocolVersion.startsWith('$raw.')) {
+      return OsmiumConstants.protocolVersion;
+    }
+    return RegExp(r'^[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(raw) ? '$raw.0' : raw;
+  }
 
   Stream<NativeInputEvent> get events {
     _events ??= _eventChannel

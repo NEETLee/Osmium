@@ -143,6 +143,7 @@ public sealed partial class SettingsPage : Page
         {
             EncodeGpuCombo.IsEnabled = !locked;
         }
+
         DeviceAliasBox.IsEnabled = !locked;
         CodePolicyCombo.IsEnabled = !locked;
         UseFixedCodeSwitch.IsEnabled = !locked;
@@ -349,6 +350,10 @@ public sealed partial class SettingsPage : Page
         }
 
         DispatcherQueue.TryEnqueue(() => PopupCornerHelper.AttachToTree(targetPanel));
+        if (targetIndex == 0)
+        {
+            _ = RefreshLocalLogSizeAsync();
+        }
     }
 
     private static int GetTabIndex(string tag) => tag switch
@@ -511,6 +516,7 @@ public sealed partial class SettingsPage : Page
         LaunchOnStartupSwitch.IsOn = StartupHelper.IsAutoStartEnabled();
         ServiceAutoStartSwitch.IsOn = StartupHelper.IsServiceAutoStartEnabled();
         UpdateServiceAutoStartRowVisibility();
+        _ = RefreshLocalLogSizeAsync();
         RenderDeviceManagementPanel();
         AboutVersionText.Text = $"Version {AppVersionInfo.Current}";
         AboutBuildText.Text = AppVersionInfo.BuildIdentifier;
@@ -558,6 +564,12 @@ public sealed partial class SettingsPage : Page
         RowFileTransferClearCache.Title = LocalizationService.GetString("Set_FileTransferClearCache");
         RowFileTransferClearCache.Description = LocalizationService.GetString("Set_FileTransferClearCacheDesc");
         ClearTransferCacheBtn.Content = LocalizationService.GetString("Set_ClearCacheBtn");
+
+        SecLocalLogsTitle.Text = LocalizationService.GetString("Set_SecLocalLogs");
+        RowLocalLogs.Title = LocalizationService.GetString("Set_LocalLogsTitle");
+        RowLocalLogs.Description = LocalizationService.GetString("Set_LocalLogsDesc");
+        OpenLogDirBtn.Content = LocalizationService.GetString("Set_OpenLogDirBtn");
+        ClearLogsBtn.Content = LocalizationService.GetString("Set_ClearLogsBtn");
 
         LocalizationService.SetComboItems(FileTransferDirectionCombo,
             ("Set_FileDirBidirectional", "0"),

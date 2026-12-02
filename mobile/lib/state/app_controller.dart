@@ -57,6 +57,7 @@ class AppController extends ChangeNotifier {
     required this.settingsRepo,
     required this.accountService,
     required this.signaling,
+    this.platformBridge,
     DeviceWallpaperStore? wallpaperStore,
   }) : wallpaperStore = wallpaperStore ?? DeviceWallpaperStore(),
        _account = accountService.session,
@@ -66,6 +67,7 @@ class AppController extends ChangeNotifier {
   final SettingsRepository settingsRepo;
   final AccountService accountService;
   final SignalingClient signaling;
+  final PlatformBridge? platformBridge;
   final DeviceWallpaperStore wallpaperStore;
 
   bool _initialized = false;
@@ -150,7 +152,10 @@ class AppController extends ChangeNotifier {
   Future<void> initialize() async {
     if (_initialized) return;
 
-    _identity = await settingsRepo.loadOrCreateIdentity();
+    final hardwareName = await platformBridge?.getDeviceBrandModel();
+    _identity = await settingsRepo.loadOrCreateIdentity(
+      defaultDeviceName: hardwareName,
+    );
     _settings = await settingsRepo.loadSettings();
     _history = await settingsRepo.loadHistory();
     _sessionProfiles = await settingsRepo.loadSessionProfiles();
@@ -1071,6 +1076,7 @@ final appControllerProvider = ChangeNotifierProvider<AppController>((ref) {
     settingsRepo: ref.read(settingsRepositoryProvider),
     accountService: ref.read(accountServiceProvider),
     signaling: ref.read(signalingClientProvider),
+    platformBridge: ref.read(platformBridgeProvider),
     wallpaperStore: ref.read(deviceWallpaperStoreProvider),
   );
 });

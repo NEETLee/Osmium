@@ -1089,6 +1089,7 @@ SDL_COMPILE_TIME_ASSERT(longlong_size64, sizeof(long long) == 8);
 #define SDL_WPRINTF_VARARG_FUNC( fmtargnumber ) /* __attribute__ (( format( __wprintf__, fmtargnumber, fmtargnumber+1 ))) */
 
 
+
 /**
  * Macro that annotates a va_list function that operates like wprintf.
  *
@@ -1156,6 +1157,7 @@ SDL_COMPILE_TIME_ASSERT(longlong_size64, sizeof(long long) == 8);
 #define SDL_SCANF_VARARG_FUNCV( fmtargnumber ) __attribute__(( format( __scanf__, fmtargnumber, 0 )))
 #define SDL_WPRINTF_VARARG_FUNC( fmtargnumber ) /* __attribute__ (( format( __wprintf__, fmtargnumber, fmtargnumber+1 ))) */
 
+
 #define SDL_WPRINTF_VARARG_FUNCV( fmtargnumber ) /* __attribute__ (( format( __wprintf__, fmtargnumber, 0 ))) */
 #else
 #define SDL_PRINTF_VARARG_FUNC( fmtargnumber )
@@ -1217,6 +1219,7 @@ SDL_COMPILE_TIME_ASSERT(enum, sizeof(SDL_DUMMY_ENUM) == sizeof(int));
 /* Set up for C function definitions, even when using C++ */
 #ifdef __cplusplus
 extern "C" {
+
 
 
 #endif

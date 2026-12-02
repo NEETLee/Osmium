@@ -32,7 +32,16 @@ class SettingsRepository {
     await prefs.setInt(_kLastAnnouncedUpdate, versionCode);
   }
 
-  Future<DeviceIdentity> loadOrCreateIdentity() async {
+  static bool _isLegacyDefaultDeviceName(String raw) {
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ||
+        trimmed == 'Android Phone' ||
+        trimmed == 'Osmium Mobile';
+  }
+
+  Future<DeviceIdentity> loadOrCreateIdentity({
+    String? defaultDeviceName,
+  }) async {
     final prefs = await _ensurePrefs();
     var id = prefs.getString(_kDeviceId) ?? '';
     if (DeviceIdentity.normalizeDeviceId(id).length != 9) {
@@ -44,9 +53,12 @@ class SettingsRepository {
       secret = DeviceIdentity.generateDeviceSecret();
       await prefs.setString(_kDeviceSecret, secret);
     }
-    var name = prefs.getString(_kDeviceName) ?? '';
-    if (name.trim().isEmpty) {
-      name = Platform.isAndroid ? 'Android Phone' : 'Osmium Mobile';
+    final resolvedDefault = (defaultDeviceName ?? '').trim();
+    var name = (prefs.getString(_kDeviceName) ?? '').trim();
+    if (_isLegacyDefaultDeviceName(name)) {
+      name = resolvedDefault.isNotEmpty
+          ? resolvedDefault
+          : (Platform.isAndroid ? 'Android Phone' : 'Osmium Mobile');
       await prefs.setString(_kDeviceName, name);
     }
     return DeviceIdentity(deviceId: id, deviceName: name, deviceSecret: secret);

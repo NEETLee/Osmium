@@ -43,6 +43,7 @@
 extern "C" {
 
 
+
 #endif
 
 /**
@@ -84,6 +85,7 @@ typedef Uint32 SDL_TrayEntryFlags;
 #define SDL_TRAYENTRY_SUBMENU     0x00000004u /**< Prepare the entry to have a submenu. Required */
 #define SDL_TRAYENTRY_DISABLED    0x80000000u /**< Make the entry disabled. Optional. */
 #define SDL_TRAYENTRY_CHECKED     0x40000000u /**< Make the entry checked. This is valid only for checkboxes. Optional. */
+
 
 
 /**

@@ -99,11 +99,16 @@ public partial class App : Application
         Engine.Coordinator.SolveRemoteCaptchaAsync = SolveRemoteCaptchaOnUiAsync;
         Engine.Coordinator.RemoteSessionStateChanged += OnRemoteSessionStateChanged;
         _ = Engine.AccountService.InitializeOnStartupAsync();
-        MainWindowInstance.Activated += (_, _) => TryShowUpdateAnnouncement();
+        MainWindowInstance.Activated += (_, _) =>
+        {
+            TryShowUpdateAnnouncement();
+            TryShowNextServerAnnouncement();
+        };
         MainWindowInstance.Closed += (_, _) =>
         {
             Engine.Coordinator.RemoteSessionStateChanged -= OnRemoteSessionStateChanged;
             StopUpdateAnnouncements();
+            StopServerAnnouncements();
             try
             {
                 _activeRemoteWindow?.Close();
@@ -126,6 +131,7 @@ public partial class App : Application
         }
 
         _ = CheckForUpdateAsync();
+        InitializeServerAnnouncements();
     }
 
     public LanguageRestartAction RequestLanguageRestart(string targetLanguage)
@@ -154,6 +160,7 @@ public partial class App : Application
     {
         TryExecutePendingRestartIfIdle();
         OnUpdateSessionStateChanged();
+        MainWindowInstance?.DispatcherQueue.TryEnqueue(TryShowNextServerAnnouncement);
     }
 
     private void TryExecutePendingRestartIfIdle()

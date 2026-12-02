@@ -165,6 +165,7 @@ using namespace XInputOnGameInput;
 extern "C" {
 
 
+
 #endif
 
 // typedef's for XInput structs we use

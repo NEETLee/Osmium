@@ -7,7 +7,7 @@
 
 namespace osmium
 {
-    constexpr uint32_t kAgentInputMagic = 0x494D534Fu; // 'OSMI'
+    constexpr uint32_t kAgentInputMagic = 0x494D534Fu;
 
     enum class AgentInputOp : uint8_t
     {
@@ -33,7 +33,7 @@ namespace osmium
         uint8_t drawCursor;
     };
 
-    // Followed by width * height * 4 BGRA bytes; bytes == 0 means the secure desktop isn't active.
+
     struct AgentCaptureReply
     {
         uint32_t magic;
@@ -43,8 +43,7 @@ namespace osmium
     };
 #pragma pack(pop)
 
-    // Lock screen / UAC prompts live on the Winlogon desktop, which only SYSTEM can read; the
-    // user-mode host borrows the SYSTEM input agent's eyes while that desktop is active.
+
     class AgentSecureDesktopCapture
     {
     public:

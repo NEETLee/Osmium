@@ -22,9 +22,16 @@ class MacUpdate {
     }
     final version = data['version'] as String;
     List<int> parts(String value) {
-      final match = RegExp(r'^([0-9]+)\.([0-9]+)\.([0-9]+)$').firstMatch(value);
+      final match = RegExp(
+        r'^([0-9]+)\.([0-9]+)\.([0-9]+)(?:\.([0-9]+))?$',
+      ).firstMatch(value);
       if (match == null) throw const FormatException('Invalid update version');
-      return [for (var i = 1; i <= 3; i++) int.parse(match[i]!)];
+      return [
+        int.parse(match[1]!),
+        int.parse(match[2]!),
+        int.parse(match[3]!),
+        int.parse(match[4] ?? '0'),
+      ];
     }
 
     final latest = parts(version);

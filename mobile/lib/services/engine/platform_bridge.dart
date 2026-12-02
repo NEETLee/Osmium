@@ -113,6 +113,19 @@ class PlatformBridge {
     return _methodChannel.invokeMethod<int>('getAppVersionCode');
   }
 
+  Future<String?> getDeviceBrandModel() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final res = await _methodChannel.invokeMethod<String>(
+        'getDeviceBrandModel',
+      );
+      if (res == null || res.trim().isEmpty) return null;
+      return res.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Stream<NativeInputEvent> get events {
     if (!Platform.isAndroid) {
       return const Stream.empty();

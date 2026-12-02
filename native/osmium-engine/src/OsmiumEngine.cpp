@@ -218,7 +218,7 @@ namespace
             return true;
         }
 
-        // True while no action newer than seq has been accepted.
+
         bool IsNotNewerThan(uint16_t seq) const
         {
             return !m_HasSeq || static_cast<int16_t>(seq - m_MaxSeq) >= 0;
@@ -321,7 +321,7 @@ namespace
         std::atomic<uint32_t> clientFeedbackRttMs{0};
         std::atomic<uint32_t> clientFeedbackLossPermille{0};
         std::atomic<uint64_t> clientFeedbackSeq{0};
-        std::atomic<int32_t> congestionLevel{0}; // 0=clean, 1=mild, 2=severe
+        std::atomic<int32_t> congestionLevel{0};
         std::atomic<bool> stopFlag{false};
 
         struct CachedKeyFrame
@@ -548,7 +548,11 @@ namespace
         {
             return 0;
         }
-        struct StdCursorEntry { HCURSOR handle; uint16_t id; };
+        struct StdCursorEntry
+        {
+            HCURSOR handle;
+            uint16_t id;
+        };
         static const StdCursorEntry kStdCursors[] = {
             {LoadCursorW(nullptr, IDC_ARROW), 32512},
             {LoadCursorW(nullptr, IDC_IBEAM), 32513},
@@ -716,14 +720,12 @@ namespace
         };
 
         std::vector<Block> blocks;
-        std::vector<uint8_t> parity; // block-ordered parity shards, shardBytes each
+        std::vector<uint8_t> parity;
         size_t shardBytes = 0;
         size_t parityTotal = 0;
     };
 
-    // Parity share of data shards, sized from the client's measured raw packet loss (before FEC
-    // repair). Moonlight/Sunshine default to a fixed 20%; scaling with loss keeps clean links cheap
-    // and lossy WAN paths recoverable.
+
     int ComputeFecPercent(bool isLanRoute, uint32_t lossPermille)
     {
         const int loss = static_cast<int>(std::min<uint32_t>(lossPermille, 1000U));
@@ -806,8 +808,8 @@ namespace
         bool lastPrivacyActivity = false;
         bool allowGpuEncoderInput = true;
         std::string pipelineFailReason;
-        // bitrateOverrideKbps > 0 reopens the encoder at a congestion-control bitrate while keeping
-        // the session's configured ceiling and controller state.
+
+
         auto reconfigurePipeline = [&](bool forceInitCapture, int32_t bitrateOverrideKbps = 0) -> bool
         {
             pipelineFailReason.clear();
@@ -863,8 +865,8 @@ namespace
             int codecPref = ctx->clientProfile.codecPreference != 0
                                 ? ctx->clientProfile.codecPreference
                                 : ctx->config.codecPreference;
-            // HostCapture tonemaps HDR->SDR and composites the cursor on GPU directly into NV12
-            // with zero CPU readback, so zero-copy D3D11 encoding stays active whenever SDR is output.
+
+
             auto* captureDevice = !effectiveHdr ? ctx->capture.GetDevice() : nullptr;
             const bool isWanOrRelay =
                 (ctx->transport->GetTransportRoute() != static_cast<int32_t>(TransportRoute::LanIPv4));
@@ -1044,8 +1046,7 @@ namespace
 
             uint64_t nowMs = NowMillis();
 
-            // Service pending keyframe chunk NACKs cleanly before the next frame burst so missing
-            // WAN keyframe packets are repaired in 1 RTT without encoding a new giant IDR.
+
             {
                 std::deque<HostSessionContext::PendingKeyNackRequest> nacksToServe;
                 HostSessionContext::CachedKeyFrame keySnap;
@@ -1142,11 +1143,14 @@ namespace
 
             const int32_t route = ctx->transport->GetTransportRoute();
             const bool relayRoute = route == static_cast<int32_t>(TransportRoute::CloudRelay);
-            const int32_t floorKbps = relayRoute ? 500 : std::clamp(configuredBitrateKbps / 8, 1000,
-                route == static_cast<int32_t>(TransportRoute::LanIPv4) ? 6000 : 2500);
+            const int32_t floorKbps = relayRoute
+                                          ? 500
+                                          : std::clamp(configuredBitrateKbps / 8, 1000,
+                                                       route == static_cast<int32_t>(TransportRoute::LanIPv4)
+                                                           ? 6000
+                                                           : 2500);
 
-            // If repeated WAN VideoIdrRequests indicate previous recovery keyframes did not survive
-            // transit, immediately shrink effective bitrate & VBV so the next forced IDR is compact.
+
             if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel))
             {
                 const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * 65) / 100);
@@ -1162,13 +1166,7 @@ namespace
                 }
             }
 
-            // Closed-loop RTT + sliding-window packet-loss AIMD congestion controller.
-            // Requires sustained RTT inflation (3 consecutive fresh samples ~= 750ms) when
-            // loss is 0% so transient Wi-Fi beacons/scans never slash bitrate or trigger
-            // periodic bitrate-recovery pulses on clean LAN links.
-            // Note: FFmpeg nvenc.c reconfig_encoder() calls nvEncReconfigureEncoder(resetEncoder=1,
-            // forceIDR=1) whenever bit_rate/rc_max_rate/rc_buffer_size changes, so NVENC uses wider
-            // hysteresis and longer cooldowns to prevent periodic recovery IDR stutters.
+
             const uint64_t fbSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
             if (fbSeq != lastFeedbackSeq)
             {
@@ -1188,8 +1186,7 @@ namespace
                     }
                 }
 
-                // The absolute 240ms bound only applies to short paths; a 200-300ms cross-border
-                // baseline must be judged by its inflation, or it reads as permanently "severe".
+
                 const bool severeRttSample =
                     (rttMs >= 240U && baselineRttMs < 120U) ||
                     (baselineRttMs > 0 && rttMs >= baselineRttMs + 180U);
@@ -1204,9 +1201,8 @@ namespace
                 else highRttMildStreak = 0;
 
                 const bool bitrateChangeForcesIdr = ctx->encoder.BitrateChangeForcesIdr();
-                // With FEC on, random loss is repaired by parity, so loss alone only counts as
-                // congestion beyond what parity absorbs, or when the queue (RTT) is also growing.
-                // Cutting bitrate for non-congestive loss only blurs the picture without reducing it.
+
+
                 const bool fecOn = !relayRoute && ctx->clientSupportsFec.load(std::memory_order_relaxed);
                 const bool severeCongestion = fecOn
                                                   ? ((lossPermille >= 100U) ||
@@ -1236,8 +1232,9 @@ namespace
                         {
                             effectiveBitrateKbps = nextKbps;
                             ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
-                            OSM_LOG_WARN("Congestion control (severe: rtt=%ums base=%ums loss=%.1f%%): bitrate -> %d kbps",
-                                         rttMs, baselineRttMs, lossPermille / 10.0, effectiveBitrateKbps);
+                            OSM_LOG_WARN(
+                                "Congestion control (severe: rtt=%ums base=%ums loss=%.1f%%): bitrate -> %d kbps",
+                                rttMs, baselineRttMs, lossPermille / 10.0, effectiveBitrateKbps);
                         }
                     }
                     if ((rttMs >= 240U || (baselineRttMs > 0 && rttMs >= baselineRttMs + 180U)) &&
@@ -1263,8 +1260,9 @@ namespace
                         {
                             effectiveBitrateKbps = nextKbps;
                             ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
-                            OSM_LOG_INFO("Congestion control (mild: rtt=%ums base=%ums loss=%.1f%%): bitrate -> %d kbps",
-                                         rttMs, baselineRttMs, lossPermille / 10.0, effectiveBitrateKbps);
+                            OSM_LOG_INFO(
+                                "Congestion control (mild: rtt=%ums base=%ums loss=%.1f%%): bitrate -> %d kbps",
+                                rttMs, baselineRttMs, lossPermille / 10.0, effectiveBitrateKbps);
                         }
                     }
                 }
@@ -1298,12 +1296,11 @@ namespace
                 }
             }
 
-            // AMF ignores bit_rate changes after open. Reopen at the latest requested bitrate,
-            // spacing out changes that aren't urgent because every reopen costs a keyframe.
+
             const int32_t activeKbps = ctx->encoder.GetActiveBitrateKbps();
             if (!ctx->encoder.SupportsRuntimeBitrate() && effectiveBitrateKbps != activeKbps &&
                 (effectiveBitrateKbps * 10 <= activeKbps * 6 || lastBitrateReopenMs == 0 ||
-                 nowMs - lastBitrateReopenMs >= 2000ULL))
+                    nowMs - lastBitrateReopenMs >= 2000ULL))
             {
                 lastBitrateReopenMs = nowMs;
                 OSM_LOG_INFO("Reopening %s for bitrate %d -> %d kbps",
@@ -1329,8 +1326,7 @@ namespace
                     hdrRequested = ctx->videoSettings.hdr;
                 }
 
-                // Only poll Windows DisplayConfig HDR state when HDR is requested or active
-                // (HostCapture internally throttles QueryDisplayConfig to once per 2000ms).
+
                 if (hdrRequested || ctx->lastHostHdr)
                 {
                     ctx->capture.RefreshOutputHdrState();
@@ -1397,9 +1393,8 @@ namespace
 
             const uint64_t frameIntervalUs = 1000000ULL / static_cast<uint64_t>(activeFps);
             const bool wantPqCapture = ctx->encoder.IsPqHdrActive();
-            // [PATCH] +1ms 余量：60fps 时 frameInterval 取整是 16ms，而 DWM 的 Present
-            // 间隔是 16.67ms，等 16ms 会周期性错过一个 Present。多给 1ms 让等待窗口
-            // 完整覆盖一个 Present 周期；有帧时 AcquireNextFrame 会立即返回，不受影响。
+
+
             const int initialCaptureWaitMs = std::clamp<int>(static_cast<int>(frameIntervalUs / 1000ULL) + 1, 4, 16);
 
             const uint64_t captureStartUs = NowMicros();
@@ -1453,9 +1448,7 @@ namespace
                     continue;
                 }
 
-                // Pre-encode AP/socket queue drain skip during severe RTT spikes:
-                // skipping before EncodeFrame preserves the H.264/HEVC reference chain cleanly
-                // while giving the Wi-Fi AP / kernel queue 1-2 frame intervals to drain.
+
                 bool skipForQueueDrain = false;
                 if (drainSkipFrames > 0 && !ctx->idrRecoveryPending.load(std::memory_order_relaxed))
                 {
@@ -1503,8 +1496,7 @@ namespace
 
                             const int32_t congLevel = ctx->congestionLevel.load(std::memory_order_relaxed);
 
-                            // Reed-Solomon parity rides after the data chunks on direct UDP routes; the relay
-                            // path is already reliable per frame and carries 16 KB chunks.
+
                             const bool useFec = !isRelayRoute && ctx->clientSupportsFec.load(std::memory_order_relaxed);
                             if (useFec)
                             {
@@ -1520,16 +1512,10 @@ namespace
                             const size_t parityTotal = useFec ? fecPlan.parityTotal : 0;
                             const size_t totalPackets = totalChunks + parityTotal;
 
-                            // [PATCH] LAN 直连不做逐包节流。
-                            // 原来的条件对局域网也生效，于是每包插 100~110us 的等待：30Mbps 下
-                            // 一帧 ~173 包 = 17ms，被 maxSpanUs 封在 11ms，实测把 send 拖到 6.5ms，
-                            // 帧率死死卡在 45。这套 pacing 是给公网 ISP 尾队列和 Windows
-                            // NetworkThrottlingIndex 让路的，局域网既没有 ISP 队列、带宽也够，
-                            // 留着它纯粹是把等待烧进帧时间。
+
                             const bool paceUdpBurst = (!isRelayRoute && !isLanRoute && totalPackets >= 2);
-                            // On recovery keyframes up to 36 chunks (~41 KB), send a second decorrelated
-                            // paced pass on direct UDP so 2-5% random WAN loss rarely drops recovery IDRs.
-                            // FEC parity already covers that loss without doubling the burst.
+
+
                             const bool sendKeyRedundantPass = (!useFec && !isRelayRoute && ep.isKeyFrame &&
                                 totalChunks <= 36 && congLevel <= 1 &&
                                 ctx->idrRecoveryPending.exchange(false, std::memory_order_acq_rel));
@@ -1539,19 +1525,12 @@ namespace
                             }
                             const int passCount = sendKeyRedundantPass ? 2 : 1;
 
-                            // Smooth per-chunk rate-matched UDP pacing:
-                            // 1) Stays strictly below Windows NDIS NetworkThrottlingIndex (10 pkt/ms = 100us/pkt)
-                            //    which Windows activates whenever host audio (Audiosrv) starts playing.
-                            // 2) Bounds instantaneous WAN burst rate (~21-46 Mbps) so multi-chunk keyframes and
-                            //    scene cuts never overflow ~200-packet ISP/router UDP tail-drop queues.
+
                             const uint64_t paceRateKbps =
                                 static_cast<uint64_t>(std::max<int32_t>(8000, effectiveBitrateKbps * 3));
                             uint64_t perChunkUs = (static_cast<uint64_t>(maxChunkPayload) * 8000ULL) / paceRateKbps;
                             if (!isLanRoute && !isRelayRoute)
                             {
-                                // Pacing shares the capture/encode thread, so parity packets must not
-                                // stretch the per-frame send time; FEC absorbs the occasional tail drop
-                                // that the stricter 200us floor was guarding against.
                                 perChunkUs = std::max<uint64_t>(perChunkUs, useFec ? 120ULL : 200ULL);
                                 if (congLevel == 1) perChunkUs = std::max<uint64_t>(perChunkUs, 300ULL);
                                 else if (congLevel >= 2) perChunkUs = std::max<uint64_t>(perChunkUs, 450ULL);
@@ -1575,9 +1554,8 @@ namespace
                                                          (frameIntervalUs * 85ULL) / 100ULL, 14000ULL)
                                                      : std::min<uint64_t>(
                                                          (frameIntervalUs * 72ULL) / 100ULL, 11000ULL);
-                            // At high FPS (e.g. 144/180/240fps), frameIntervalUs is only 4-7ms; crushing a
-                            // large WAN keyframe or scene-cut frame into 4ms creates a 200-900Mbps microburst
-                            // that overflows cross-region WAN/router queues and causes permanent stalls.
+
+
                             if (!isLanRoute && !isRelayRoute && (ep.isKeyFrame || totalPackets >= 24))
                             {
                                 const uint64_t wanLargeCapUs = ep.isKeyFrame
@@ -1768,17 +1746,18 @@ namespace
             {
                 const double seconds = (nowMs - lastTimingMs) / 1000.0;
                 const uint32_t encoded = ctx->totalEncodedFrames.load();
-                OSM_LOG_INFO("Host video timing (%s, route=%d, eff=%dkbps, cong=%d): target=%d fps, fresh=%.1f fps, encoded=%.1f fps, "
-                             "idr=%u, nackRetx=%u, fec=%d/%u (on/parity), loss=%.1f%%, maxFrame=%zuB, maxKey=%zuB, capture=%.2f/%.2f ms, convert+encode=%.2f/%.2f ms, send=%.2f/%.2f ms (avg/max)",
-                             ctx->encoder.GetEncoderName().c_str(), ctx->transport->GetTransportRoute(),
-                             effectiveBitrateKbps, ctx->congestionLevel.load(std::memory_order_relaxed),
-                             activeFps, freshCaptureCount / seconds,
-                             (encoded - lastTimingEncodedFrames) / seconds, timingIdrCount, timingKeyNackRetx,
-                             ctx->clientSupportsFec.load(std::memory_order_relaxed) ? 1 : 0, timingFecParity,
-                             ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed) / 10.0,
-                             timingMaxFrameBytes, timingMaxKeyBytes, captureTiming.MeanMs(),
-                             captureTiming.MaxMs(), encodeTiming.MeanMs(), encodeTiming.MaxMs(),
-                             sendTiming.MeanMs(), sendTiming.MaxMs());
+                OSM_LOG_INFO(
+                    "Host video timing (%s, route=%d, eff=%dkbps, cong=%d): target=%d fps, fresh=%.1f fps, encoded=%.1f fps, "
+                    "idr=%u, nackRetx=%u, fec=%d/%u (on/parity), loss=%.1f%%, maxFrame=%zuB, maxKey=%zuB, capture=%.2f/%.2f ms, convert+encode=%.2f/%.2f ms, send=%.2f/%.2f ms (avg/max)",
+                    ctx->encoder.GetEncoderName().c_str(), ctx->transport->GetTransportRoute(),
+                    effectiveBitrateKbps, ctx->congestionLevel.load(std::memory_order_relaxed),
+                    activeFps, freshCaptureCount / seconds,
+                    (encoded - lastTimingEncodedFrames) / seconds, timingIdrCount, timingKeyNackRetx,
+                    ctx->clientSupportsFec.load(std::memory_order_relaxed) ? 1 : 0, timingFecParity,
+                    ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed) / 10.0,
+                    timingMaxFrameBytes, timingMaxKeyBytes, captureTiming.MeanMs(),
+                    captureTiming.MaxMs(), encodeTiming.MeanMs(), encodeTiming.MaxMs(),
+                    sendTiming.MeanMs(), sendTiming.MaxMs());
                 lastTimingMs = nowMs;
                 lastTimingEncodedFrames = encoded;
                 freshCaptureCount = 0;
@@ -1823,8 +1802,7 @@ namespace
                 }
             }
 
-            // Phase-locked frame pacing prevents downward FPS drift when individual frames
-            // slightly overrun the interval, locking cleanly onto 60/90/120/144 FPS targets.
+
             nextFrameDeadlineUs += frameIntervalUs;
             const uint64_t afterFrameUs = NowMicros();
             if (nextFrameDeadlineUs + frameIntervalUs < afterFrameUs ||
@@ -1848,13 +1826,14 @@ namespace
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         std::vector<uint8_t> plain;
         uint64_t lastPeerRxMs = NowMillis();
-        // Long enough for a client to ride out a Wi-Fi roam or network switch: the transport re-adopts
-        // its new address (path migration) as soon as its pings get through again.
-        const uint64_t clientKeepaliveTimeoutMs = ctx->transport->GetTransportRoute() ==
-            static_cast<int32_t>(osmium::TransportRoute::CloudRelay) ? 35000 : 15000;
 
-        // Held-input safety net for clients that send InputStateSync snapshots: release whatever the
-        // snapshot no longer holds, and everything if snapshots stop while something is held.
+
+        const uint64_t clientKeepaliveTimeoutMs = ctx->transport->GetTransportRoute() ==
+                                                  static_cast<int32_t>(osmium::TransportRoute::CloudRelay)
+                                                      ? 35000
+                                                      : 15000;
+
+
         const bool inputSyncPeer = (ctx->transport->GetPeerCaps() & proto::kPeerCapInputStateSync) != 0;
         constexpr uint64_t kInputSyncSilenceReleaseMs = 3000;
         uint64_t lastInputSyncMs = lastPeerRxMs;
@@ -1866,8 +1845,8 @@ namespace
             const auto* h = reinterpret_cast<const proto::AppPacketHeader*>(pkt.data());
             if ((h->flags & proto::kAppFlagHasActionSeq) == 0 || h->reserved == 0) return false;
             if (static_cast<int16_t>(h->reserved - appliedSync.lastActionSeq) > 0) return false;
-            // A press the applied snapshot already reported as released arrived late (e.g. KCP
-            // retransmit after the snapshot); replaying it as a plain press would re-stick it.
+
+
             if (type == proto::AppPacketType::InputMouseButton && pkt.size() >= sizeof(proto::InputMouseButtonPayload))
             {
                 const auto* b = reinterpret_cast<const proto::InputMouseButtonPayload*>(pkt.data());
@@ -1922,8 +1901,7 @@ namespace
                 continue;
             }
 
-            // Drain up to 32 immediately available input/control packets per burst
-            // without extra select()/NowMillis() overhead.
+
             bool closed = false;
             for (int burst = 0; burst < 32 && !ctx->stopFlag.load(); ++burst)
             {
@@ -1956,10 +1934,6 @@ namespace
 
                 if (type == proto::AppPacketType::VideoIdrRequest)
                 {
-                    // Cooldown prevents duplicate UDP IDR requests or rapid client retries from
-                    // triggering back-to-back giant keyframes that self-congest Wi-Fi/P2P/Relay.
-                    // Guard against BOTH lastKeyFrameEmitMs and lastIdrReqAcceptedMs so even an
-                    // encoder that temporarily misses AV_PKT_FLAG_KEY cannot cause an IDR storm.
                     const int32_t cong = ctx->congestionLevel.load(std::memory_order_relaxed);
                     const uint64_t peerRttMs = std::max<uint64_t>(
                         ctx->transport->GetLastRttMs(),
@@ -1994,7 +1968,7 @@ namespace
                     }
                 }
                 else if (type == proto::AppPacketType::VideoKeyChunkNack &&
-                         plain.size() >= proto::kVideoKeyChunkNackHeaderSize)
+                    plain.size() >= proto::kVideoKeyChunkNackHeaderSize)
                 {
                     const auto* nack = reinterpret_cast<const proto::VideoKeyChunkNackPayload*>(plain.data());
                     const uint16_t count = std::min<uint16_t>(nack->missingCount, proto::kMaxNackChunksPerPacket);
@@ -2033,7 +2007,8 @@ namespace
                     pong.hostTimeUs = NowMicros();
                     ctx->transport->SendEncrypted(proto::AppPacketType::Pong, &pong, sizeof(pong));
                 }
-                else if (type == proto::AppPacketType::AudioControl && plain.size() >= sizeof(proto::AudioControlPayload))
+                else if (type == proto::AppPacketType::AudioControl && plain.size() >= sizeof(
+                    proto::AudioControlPayload))
                 {
                     const auto* ctrl = reinterpret_cast<const proto::AudioControlPayload*>(plain.data());
                     ctx->audio.SetPaused(ctrl->muted != 0);
@@ -2225,8 +2200,6 @@ namespace
                     ctx->injector.InjectPacket(plain.data(), plain.size());
                     if (replayAsTap)
                     {
-                        // Keep the late press as a tap so the click/keystroke is not lost, but never
-                        // leave it held; its own release, when it arrives, finds nothing held.
                         std::vector<uint8_t> up(plain);
                         if (type == proto::AppPacketType::InputMouseButton)
                         {
@@ -2258,7 +2231,6 @@ namespace
             int r = audioTransport->ReceiveEncrypted(plain, 20);
             if (r < 0)
             {
-                // Independent audio channel closed/errored: NEVER tear down video session!
                 OSM_LOG_WARN("Host independent audio channel ended; video session remains unaffected");
                 break;
             }
@@ -2287,8 +2259,8 @@ namespace
                     const uint16_t jitterMs = pong.hdr.reserved;
                     const bool isRelayAudio =
                         (audioTransport->GetTransportRoute() == static_cast<int32_t>(TransportRoute::CloudRelay));
-                    // On direct UDP (LAN/Wi-Fi/P2P), keep bit-exact prev-frame redundancy always ON:
-                    // 2x 20ms Opus @ 192kbps fits in ~960 bytes (1 UDP packet) and eliminates single-packet drops!
+
+
                     const bool needRedundancy = !isRelayAudio || (lossPermille >= 3U) || (jitterMs >= 20U);
                     if (needRedundancy)
                     {
@@ -2373,7 +2345,7 @@ namespace
         uint16_t receivedCount = 0;
         uint32_t chunkStride = 0;
         uint32_t lastChunkSize = 0;
-        uint32_t frameBytes = 0; // known once an FEC parity shard arrives
+        uint32_t frameBytes = 0;
         uint64_t createdMs = 0;
         uint64_t lastChunkMs = 0;
         uint64_t lastNackMs = 0;
@@ -2400,9 +2372,7 @@ namespace
         uint64_t lastEvictKeyLogMs = 0;
     };
 
-    // Late chunks of frames that already completed (redundant keyframe pass, NACK retransmits,
-    // parity trailing a frame whose data all arrived) must not open a pending slot that can
-    // never finish.
+
     struct CompletedFrameRing
     {
         uint32_t ids[512] = {};
@@ -2426,8 +2396,6 @@ namespace
     {
         if (pending.find(frameId) == pending.end())
         {
-            // Keep enough in-flight reassembly slots for high-FPS streams (64 frames ~= 267ms at 240fps)
-            // and prefer evicting non-keyframes first so tiny P-frames cannot evict an in-flight IDR.
             constexpr size_t kMaxPendingReasmFrames = 64;
             while (pending.size() >= kMaxPendingReasmFrames)
             {
@@ -2486,7 +2454,6 @@ namespace
         }
         else if (pf.totalChunks != totalChunks)
         {
-            // receivedMask is sized from the first packet; a mismatching count would index past it.
             if (diag) diag->invalidChunk.fetch_add(1, std::memory_order_relaxed);
             return nullptr;
         }
@@ -2514,7 +2481,7 @@ namespace
         return true;
     }
 
-    // Rebuilds the missing data shards of one FEC block once data + parity received >= dataCount.
+
     void TryRecoverFecBlock(PendingFrameChunks& pf, PendingFrameChunks::FecBlock& blk, ReassemblyDiag* diag)
     {
         if (pf.chunkStride == 0 || pf.frameBytes == 0) return;
@@ -2529,7 +2496,7 @@ namespace
 
         const size_t stride = pf.chunkStride;
         const size_t fullBytes = static_cast<size_t>(pf.totalChunks) * stride;
-        if (pf.flatBuf.size() != fullBytes) return; // an oversized final chunk cannot be a shard
+        if (pf.flatBuf.size() != fullBytes) return;
 
         uint8_t* shards[fec::kMaxBlockShards];
         uint8_t present[fec::kMaxBlockShards];
@@ -2619,10 +2586,8 @@ namespace
             return false;
         }
         const bool isKey = hdr->isKeyFrame != 0;
-        // Only keyframes are sent twice (redundant IDR pass). Suppress an
-        // already-completed keyframe; keep inter frames that finish behind a
-        // higher id so the decode gate can put them back in order instead of
-        // turning packet reordering into a permanent gap.
+
+
         if ((isKey && hdr->frameId <= lastCompletedKeyFrameId) || (completed && completed->Contains(hdr->frameId)))
         {
             if (diag) diag->dupChunk.fetch_add(1, std::memory_order_relaxed);
@@ -2640,7 +2605,7 @@ namespace
             outFrame.captureTimeUs = hdr->captureTimeUs;
             outFrame.payload.assign(dataPtr, dataPtr + dataBytes);
             if (completed) completed->Add(hdr->frameId);
-            pending.erase(hdr->frameId); // parity may have opened a slot first
+            pending.erase(hdr->frameId);
 
             if (isKey)
             {
@@ -2750,7 +2715,7 @@ namespace
         }
         if (diag) diag->fecParityRecv.fetch_add(1, std::memory_order_relaxed);
 
-        // Most parity trails a frame whose data all arrived; that is expected, not a duplicate.
+
         const bool isKey = fh->isKeyFrame != 0;
         if ((isKey && fh->frameId <= lastCompletedKeyFrameId) || (completed && completed->Contains(fh->frameId)))
         {
@@ -2822,7 +2787,7 @@ namespace
         int copiesSent = 0;
     };
 
-    // Extra copies of a must-execute action on raw UDP (no KCP), relative to the first send.
+
     constexpr uint64_t kUdpActionRetxOffsetsUs[] = {4000ULL, 15000ULL, 45000ULL, 120000ULL};
 
     struct EmbeddedClientContext
@@ -2853,7 +2818,7 @@ namespace
         std::mutex retxMutex;
         std::deque<PendingUdpAction> udpRetxQueue;
 
-        // Keys/buttons this client has sent down; mirrored to the host in InputStateSync snapshots.
+
         std::mutex inputStateMutex;
         uint8_t heldMouseButtons = 0;
         uint8_t heldKeys[32] = {};
@@ -2991,8 +2956,8 @@ namespace
         {
             auto& pf = it->second;
             if (!pf.isKeyFrame || pf.totalChunks < 2 || pf.receivedCount >= pf.totalChunks) continue;
-            // The key stale timeout (rtt*4+350ms) is the real bound; 5 rounds still fit inside it
-            // and are needed to finish a keyframe on 20-35% loss paths.
+
+
             if (pf.nackAttempts >= 5) break;
             const uint64_t idleMs = (nowMs >= pf.lastChunkMs) ? (nowMs - pf.lastChunkMs) : 0ULL;
             const bool newerFrameArrived = (maxSeenFrameId > it->first);
@@ -3020,8 +2985,8 @@ namespace
                 pf.lastNackMs = nowMs;
                 pf.nackAttempts++;
                 if (nackSentCounter) nackSentCounter->fetch_add(1, std::memory_order_relaxed);
-                // Hold off competing VideoIdrRequest only on the first NACK round-trip so legacy hosts
-                // that ignore NACK packets still fall back to VideoIdrRequest promptly.
+
+
                 if (activeKeyNackUntilMs && pf.nackAttempts == 1)
                 {
                     activeKeyNackUntilMs->store(
@@ -3128,7 +3093,8 @@ namespace
                 {
                     ping.hdr.flags = proto::kPingFlagHasTelemetry | static_cast<uint8_t>(lossSteps << 1);
                     ping.hdr.reserved = freshRtt
-                                            ? static_cast<uint16_t>(std::min<uint32_t>(65535U, ctx->transport->GetLastRttMs()))
+                                            ? static_cast<uint16_t>(std::min<uint32_t>(
+                                                65535U, ctx->transport->GetLastRttMs()))
                                             : 0U;
                 }
                 ping.timestampUs = NowMicros();
@@ -3143,7 +3109,7 @@ namespace
                 break;
             }
             uint64_t nowMs = NowMillis();
-            // Input reliability runs here too: the render loop can stall in decode/present.
+
             FlushPendingUdpActions(ctx);
             MaybeSendInputStateSync(ctx, nowMs);
             if (!pending.empty() && (nowMs - lastKeyNackCheckMs) >= 15ULL)
@@ -3206,7 +3172,7 @@ namespace
             }
             if (r == 0 || plain.size() < sizeof(proto::AppPacketHeader)) continue;
 
-            // Drain up to 32 immediately available packets per burst with zero select()/clock syscalls.
+
             bool ended = false;
             for (int burst = 0; burst < 32 && !ctx->stopFlag.load(); ++burst)
             {
@@ -3446,7 +3412,6 @@ namespace
             int r = audioTransport->ReceiveEncrypted(plain, 15);
             if (r < 0)
             {
-                // Independent audio channel failure NEVER impacts the video session!
                 OSM_LOG_WARN("Client independent audio channel ended; video session remains unaffected");
                 break;
             }
@@ -3593,8 +3558,7 @@ namespace
         return hasMore;
     }
 
-    // Caller holds inputStateMutex. Two quick snapshots follow every release so a lost or
-    // KCP-delayed up is repaired within ~40-150 ms.
+
     void ScheduleInputSyncBurstLocked(EmbeddedClientContext* ctx)
     {
         ctx->inputSyncBurst = 2;
@@ -3614,8 +3578,7 @@ namespace
             if (ctx->inputSyncBurst > 0 && --ctx->inputSyncBurst > 0) intervalMs = 110ULL;
             ctx->nextInputSyncMs = nowMs + intervalMs;
 
-            // Every key/button action allocates its sequence under inputStateMutex, so the held
-            // state below reflects exactly the actions up to this sequence.
+
             sync.lastActionSeq = static_cast<uint16_t>((ctx->actionSeqCounter.load(std::memory_order_relaxed) - 1U) &
                 0xFFFFU);
             sync.mouseButtons = ctx->heldMouseButtons;
@@ -3740,15 +3703,13 @@ namespace
 
             FlushPendingUdpActions(ctx);
 
-            // Trigger backlog-catchup IDR only on genuine time-span latency buildup (>= 250ms) or
-            // near-full queue, with a long cooldown so high-FPS streams (e.g. 240fps where 12 frames
-            // is only 50ms) never self-trigger continuous IDR storms.
+
             const bool severeBacklog =
                 !gateWaiting &&
                 ((queueSpanMs >= 250ULL && queuedAfterPop >= 12) ||
                     queuedAfterPop >= (osmium::kVideoMaxQueuedFrames * 3) / 4);
-            // A NACK-repaired keyframe releases a burst of queued P-frames that catch-up decoding
-            // drains on its own; only request an IDR if the backlog persists past that.
+
+
             if (!severeBacklog) backlogSinceMs = 0;
             else if (backlogSinceMs == 0) backlogSinceMs = nowMs;
             const uint64_t backlogCooldownMs = std::max<uint64_t>(1500ULL, rttMs * 4ULL);
@@ -3766,8 +3727,8 @@ namespace
                 {
                     requestIdrBackoff(nowMs, rttMs);
                 }
-                // Reorder grace leaves frames queued but nothing decodable;
-                // yield instead of spinning the render thread.
+
+
                 if (queuedAfterPop > 0) Sleep(1);
             }
             else
@@ -4406,6 +4367,35 @@ OSMIUM_API int32_t Osmium_CreateLocalTransport(void** outTransport, char* outLoc
     return 1;
 }
 
+OSMIUM_API void Osmium_SetNatPunchConservative(int32_t enabled)
+{
+    osmium::natpunch::SetConservativePunchMode(enabled != 0);
+}
+
+OSMIUM_API void Osmium_ConfigureTransportP2pUpgrade(
+    void* transport, int32_t enabled, const char* stunHost, uint16_t stunPort,
+    int32_t initialDelayMs, int32_t intervalMs)
+{
+    if (!transport) return;
+    auto* t = static_cast<OsmiumTransport*>(transport);
+    const int32_t initMs = initialDelayMs > 0 ? initialDelayMs : 38000;
+    const int32_t ivMs = intervalMs > 0 ? intervalMs : 45000;
+    t->ConfigureP2pUpgrade(enabled != 0, stunHost, stunPort, initMs, ivMs);
+}
+
+OSMIUM_API int32_t Osmium_GetTransportRoute(void* transport)
+{
+    if (!transport) return 0;
+    return static_cast<OsmiumTransport*>(transport)->GetTransportRoute();
+}
+
+OSMIUM_API void Osmium_SetTransportPunchHint(
+    void* transport, int32_t punchDelayMs, int32_t samePublicNetwork)
+{
+    if (!transport) return;
+    static_cast<OsmiumTransport*>(transport)->SetPunchHint(punchDelayMs, samePublicNetwork != 0);
+}
+
 OSMIUM_API void Osmium_DestroyTransport(void* transport)
 {
     if (!transport) return;
@@ -4712,8 +4702,8 @@ OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
         ctx->stopFlag.store(true, std::memory_order_release);
         ctx->sysActionCv.notify_all();
         ctx->statusCv.notify_all();
-        // Signal non-blocking stops first so worker threads exit cleanly without racing
-        // concurrent join() calls (HostVideoLoop calls audio.Stop(), HostRecvLoop calls textFocus.Start/Stop).
+
+
         ctx->textFocus.RequestStop();
         ctx->audio.RequestStop();
 
@@ -4775,7 +4765,7 @@ OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
         safeJoin(ctx->statusThread);
         safeJoin(ctx->sysActionThread);
 
-        // Now that no worker thread can call Start()/Stop() on textFocus or audio, join them safely.
+
         ctx->textFocus.Stop();
         ctx->audio.Stop();
         delete ctx;
@@ -4869,8 +4859,7 @@ OSMIUM_API int32_t Osmium_StartClientEmbedded(
 
     ctx->decoder.SetOverlayVisible(config->showPerformanceOverlay != 0);
 
-    // Start network recv + render threads BEFORE audio device open and gamepad enumeration
-    // so the initial VideoIdrRequest flies immediately and Keyframe #1 arrives in parallel.
+
     ctx->callbackThread = std::thread(EmbeddedClientCallbackLoop, ctx);
     ctx->recvThread = std::thread(EmbeddedClientRecvLoop, ctx);
     ctx->renderThread = std::thread(EmbeddedClientRenderLoop, ctx);
@@ -4937,7 +4926,7 @@ OSMIUM_API int32_t Osmium_AttachClientAudioTransport(void* clientHandle, void* a
     at->SetKcpEnabled(false);
     ctx->audioTransport.store(at, std::memory_order_release);
 
-    // Sync initial mute state immediately on the dedicated audio transport
+
     proto::AudioControlPayload ctrl{};
     ctrl.muted = ctx->audioMuted.load(std::memory_order_acquire) ? 1 : 0;
     at->SendEncrypted(proto::AppPacketType::AudioControl, &ctrl, sizeof(ctrl));
@@ -5706,8 +5695,8 @@ OSMIUM_API int32_t Osmium_RunClientSession(
                 lastIdrReqMs = nowMs;
                 SendReliableIdrRequest(t);
             }
-            // Reorder grace leaves frames queued but nothing decodable; yield
-            // instead of spinning the render loop.
+
+
             if (queuedAfterPop > 0) Sleep(1);
         }
         else

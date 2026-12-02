@@ -4269,6 +4269,7 @@ static bool ShouldAttemptTextureFramebuffer(void)
 #endif
 #if defined(SDL_PLATFORM_WIN32) || defined(SDL_PLATFORM_WINGDK) // GDI BitBlt() is way faster than Direct3D dynamic textures right now. (!!! FIXME: is this still true?)
 
+
         if (_this->CreateWindowFramebuffer && (SDL_strcmp(_this->name, "windows") == 0))
         {
             attempt_texture_framebuffer = false;

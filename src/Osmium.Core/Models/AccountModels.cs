@@ -218,8 +218,19 @@ public sealed class AccountApiResult<T>
 
 public sealed class AccountRegistrationConfig
 {
-    [JsonPropertyName("enabled")] public bool Enabled { get; init; }
-    [JsonPropertyName("verify_email")] public bool VerifyEmail { get; init; } = true;
+    [JsonPropertyName("enabled")]
+    public bool Enabled
+    {
+        get;
+        init;
+    }
+
+    [JsonPropertyName("verify_email")]
+    public bool VerifyEmail
+    {
+        get;
+        init;
+    } = true;
 }
 
 public sealed class AccountChallengeInfo

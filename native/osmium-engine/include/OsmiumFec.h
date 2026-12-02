@@ -20,11 +20,11 @@
 
 namespace osmium::fec
 {
-    // Systematic Reed-Solomon erasure code over GF(2^8) with a Cauchy parity matrix (the same
-    // construction family Sunshine/Moonlight use via nanors). Any k of the k+m shards of a block
-    // rebuild its k data shards, so up to m losses per block are repaired on the receiver without
-    // waiting a retransmit round trip. Every square submatrix of a Cauchy matrix is invertible,
-    // which is what makes "any k of k+m" hold for every erasure pattern.
+    
+    
+    
+    
+    
     constexpr int kMaxBlockShards = 255;
 
     namespace detail
@@ -108,7 +108,7 @@ namespace osmium::fec
         }
 #endif
 
-        // dst ^= c * src
+        
         inline void MulAdd(uint8_t* dst, const uint8_t* src, uint8_t c, size_t len)
         {
             if (c == 0 || len == 0) return;
@@ -126,8 +126,8 @@ namespace osmium::fec
             for (; i < len; ++i) dst[i] ^= row[src[i]];
         }
 
-        // Parity rows use x_j = k + j and data columns y_i = i; the sets are disjoint whenever
-        // k + m <= 256, so x_j ^ y_i is never zero.
+        
+        
         inline uint8_t Coef(int k, int parityIndex, int dataIndex)
         {
             return T().inv[static_cast<uint8_t>((k + parityIndex) ^ dataIndex)];
@@ -139,7 +139,7 @@ namespace osmium::fec
         return k >= 1 && m >= 0 && k + m <= kMaxBlockShards;
     }
 
-    // data: k shards, parity: m output shards, all exactly len bytes.
+    
     inline bool Encode(const uint8_t* const* data, int k, uint8_t* const* parity, int m, size_t len)
     {
         if (!IsValidBlock(k, m)) return false;
@@ -154,9 +154,9 @@ namespace osmium::fec
         return true;
     }
 
-    // shards[0..k) are data, shards[k..k+m) parity; every pointer must reference len writable
-    // bytes. Missing data shards (present[i] == 0) are overwritten with the recovered bytes.
-    // Returns false when fewer than k shards of the block are present.
+    
+    
+    
     inline bool Reconstruct(uint8_t* const* shards, const uint8_t* present, int k, int m, size_t len)
     {
         if (!IsValidBlock(k, m)) return false;
@@ -189,7 +189,7 @@ namespace osmium::fec
             inv[x * n + x] = 1;
         }
 
-        // Gauss-Jordan inversion of the e x e Cauchy submatrix.
+        
         for (int col = 0; col < e; ++col)
         {
             int piv = col;
@@ -222,7 +222,7 @@ namespace osmium::fec
             }
         }
 
-        // Syndromes: each used parity shard minus the contribution of the data shards received.
+        
         std::vector<uint8_t> syn(n * len);
         for (int x = 0; x < e; ++x)
         {

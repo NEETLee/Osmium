@@ -71,6 +71,7 @@ static bool DUMMYAUDIO_OpenDevice(SDL_AudioDevice* device)
         if (a.timers[$0] != = undefined) {clearInterval(a.timers[$0]);  }
                            a.timers[$0] = setInterval(function() {dynCall('vi', $3, [$4]);  }, ($1 / $2) * 1000);
                            
+                       
                        }, device->recording ? 1 : 0, device->sample_frames, device->spec.freq,
                        device->recording ? SDL_RecordingAudioThreadIterate : SDL_PlaybackAudioThreadIterate, device);
 #endif
@@ -89,6 +90,7 @@ static void DUMMYAUDIO_CloseDevice(SDL_AudioDevice* device)
             if (a.timers[$0] != = undefined) {clearInterval(a.timers[$0]);  }
                                a.timers[$0] = undefined;
                                    
+                           
                            }, device->recording ? 1 : 0);
 #endif
         SDL_free(device->hidden->mixbuf);
@@ -130,6 +132,7 @@ static bool DUMMYAUDIO_Init(SDL_AudioDriverImpl* impl)
         Module['SDL3'].dummy_audio.timers[0] = undefined;
         Module['SDL3'].dummy_audio.timers[1] = undefined;
         
+    
     });
     impl->ProvidesOwnCallbackThread = true;
 #endif

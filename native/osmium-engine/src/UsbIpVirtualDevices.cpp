@@ -675,8 +675,7 @@ namespace osmium
         std::deque<VirtualMouseReport> m_Reports;
     };
 
-    // Standard Microsoft Xbox 360 Wired Controller (045e:028e, XUSB 0xFF/0x5D/0x01)
-    // matched natively by Windows' inbox xusb22.sys driver over Osmium's USB/IP bus.
+
     class UsbIpVirtualDevices::XusbGamepadDevice final : public VirtualDeviceBase
     {
     public:
@@ -690,7 +689,7 @@ namespace osmium
                 0x14, 0x01, 1, 2, 3, 1
             };
 
-            // 9 (config) + 9 (if0) + 17 (XUSB class desc) + 7 (EP1 IN) + 7 (EP1 OUT) = 49 bytes
+
             m_ConfigDesc = {
                 9, 0x02, 49, 0, 1, 1, 0, 0xA0, 0xFA,
                 9, 0x04, 0, 0, 2, 0xFF, 0x5D, 0x01, 0,
@@ -720,7 +719,7 @@ namespace osmium
         void EnqueueReport(const VirtualGamepadReport& rpt)
         {
             std::lock_guard<std::mutex> lock(m_QueueMutex);
-            // Coalesce backlog down to the latest state so sticks never lag behind.
+
             if (m_Reports.size() >= 8) m_Reports.pop_front();
             m_Reports.push_back(rpt);
             m_QueueCv.notify_all();
@@ -872,7 +871,6 @@ namespace osmium
                         }
                         else if (reqType == 0xC1 && req == 0x01)
                         {
-                            // XUSB input / output capabilities query from xusb22.sys
                             if (wValue == 0x0100)
                             {
                                 resp = {
@@ -907,7 +905,6 @@ namespace osmium
                     }
                     else if (hdr.ep == 1 && hdr.direction == kDirOut)
                     {
-                        // Acknowledge LED / rumble packets from xusb22.sys.
                         sendReply(hdr, 0, nullptr, static_cast<uint32_t>(outPayload.size()));
                     }
                     else

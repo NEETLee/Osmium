@@ -4,8 +4,8 @@ namespace Osmium.Core.Models;
 
 public static class AppVersionInfo
 {
-    public const string MinimumSupported = "1.1.1";
-    private static readonly Version MinimumSupportedVersion = new(1, 1, 1);
+    public const string MinimumSupported = "1.3.0.0";
+    private static readonly Version MinimumSupportedVersion = new(1, 3, 0, 0);
 
     public static string Current
     {
@@ -37,36 +37,42 @@ public static class AppVersionInfo
         }
     }
 
-    public static bool IsVersionSupported(string? raw)
+    public static Version? ParseFourPart(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return false;
+        if (string.IsNullOrWhiteSpace(raw)) return null;
         string trimmed = raw.Trim().TrimStart('v', 'V');
         string core = trimmed.Split('+', '-')[0].Trim();
-        if (!Version.TryParse(core, out var parsed)) return false;
-        var normalized = new Version(parsed.Major, Math.Max(0, parsed.Minor), Math.Max(0, parsed.Build));
-        return normalized >= MinimumSupportedVersion;
+        if (!Version.TryParse(core, out var parsed)) return null;
+        return new Version(
+            parsed.Major,
+            Math.Max(0, parsed.Minor),
+            Math.Max(0, parsed.Build),
+            Math.Max(0, parsed.Revision));
+    }
+
+    public static bool IsVersionSupported(string? raw)
+    {
+        var normalized = ParseFourPart(raw);
+        return normalized != null && normalized >= MinimumSupportedVersion;
     }
 
     private static string ResolveVersion()
     {
         var asm = Assembly.GetEntryAssembly() ?? typeof(AppVersionInfo).Assembly;
         string? infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrWhiteSpace(infoVer))
+        var parsedInfo = ParseFourPart(infoVer);
+        if (parsedInfo != null)
         {
-            string core = infoVer.Split('+', '-')[0].Trim();
-            if (Version.TryParse(core, out var parsed))
-            {
-                return $"{parsed.Major}.{Math.Max(0, parsed.Minor)}.{Math.Max(0, parsed.Build)}";
-            }
+            return $"{parsedInfo.Major}.{parsedInfo.Minor}.{parsedInfo.Build}.{parsedInfo.Revision}";
         }
 
         Version? v = asm.GetName().Version;
         if (v != null)
         {
-            return $"{v.Major}.{Math.Max(0, v.Minor)}.{Math.Max(0, v.Build)}";
+            return $"{v.Major}.{Math.Max(0, v.Minor)}.{Math.Max(0, v.Build)}.{Math.Max(0, v.Revision)}";
         }
 
-        return "1.1.2";
+        return "1.3.0.0";
     }
 
     private static string? ResolveAssemblyMetadata(string key)

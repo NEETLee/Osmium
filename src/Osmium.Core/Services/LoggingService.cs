@@ -7,7 +7,8 @@ public sealed class LoggingService : IDisposable
 {
     private readonly string _logDir;
     private readonly string _logFilePath;
-    private readonly StreamWriter? _writer;
+    private StreamWriter? _writer;
+    private bool _disposed;
     private readonly object _lock = new();
     private readonly ConcurrentQueue<string> _recentLines = new();
 
@@ -24,8 +25,17 @@ public sealed class LoggingService : IDisposable
         PruneOldLogs();
 
         _logFilePath = Path.Combine(_logDir, $"Osmium-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.log");
+        lock (_lock)
+        {
+            OpenWriterLocked();
+        }
+    }
+
+    private void OpenWriterLocked()
+    {
         try
         {
+            Directory.CreateDirectory(_logDir);
             var fs = new FileStream(_logFilePath, FileMode.Create, FileAccess.Write, FileShare.Read);
             _writer = new StreamWriter(fs, new UTF8Encoding(false)) { AutoFlush = true };
         }
@@ -42,6 +52,114 @@ public sealed class LoggingService : IDisposable
 
     public IReadOnlyList<string> GetRecentLines() => _recentLines.ToArray();
 
+    public (int FileCount, long TotalBytes) GetLogStorageStats()
+    {
+        lock (_lock)
+        {
+            if (!_disposed)
+            {
+                try
+                {
+                    _writer?.Flush();
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        int fileCount = 0;
+        long totalBytes = 0;
+        try
+        {
+            if (!Directory.Exists(_logDir)) return (0, 0);
+            foreach (var file in new DirectoryInfo(_logDir).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    totalBytes += file.Length;
+                    fileCount++;
+                }
+                catch
+                {
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return (fileCount, totalBytes);
+    }
+
+    public (int DeletedFiles, long FreedBytes) ClearLogs()
+    {
+        int deletedFiles = 0;
+        long freedBytes = 0;
+
+        lock (_lock)
+        {
+            if (_disposed) return (0, 0);
+
+            try
+            {
+                _writer?.Dispose();
+            }
+            catch
+            {
+            }
+
+            _writer = null;
+
+            try
+            {
+                if (Directory.Exists(_logDir))
+                {
+                    foreach (var file in new DirectoryInfo(_logDir).EnumerateFiles("*", SearchOption.AllDirectories))
+                    {
+                        try
+                        {
+                            long size = file.Length;
+                            file.Delete();
+                            deletedFiles++;
+                            freedBytes += size;
+                        }
+                        catch
+                        {
+                        }
+                    }
+
+                    foreach (var dir in new DirectoryInfo(_logDir)
+                                 .EnumerateDirectories("*", SearchOption.AllDirectories)
+                                 .OrderByDescending(d => d.FullName.Length))
+                    {
+                        try
+                        {
+                            if (!dir.EnumerateFileSystemInfos().Any())
+                            {
+                                dir.Delete();
+                            }
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            while (_recentLines.TryDequeue(out _))
+            {
+            }
+
+            OpenWriterLocked();
+        }
+
+        return (deletedFiles, freedBytes);
+    }
+
     private void Write(string level, string message)
     {
         string line = $"{DateTime.Now:HH:mm:ss.fff} [{level}] {message}";
@@ -53,7 +171,10 @@ public sealed class LoggingService : IDisposable
 
         lock (_lock)
         {
-            _writer?.WriteLine(line);
+            if (!_disposed)
+            {
+                _writer?.WriteLine(line);
+            }
         }
 
         LogLineAdded?.Invoke(line);
@@ -87,7 +208,9 @@ public sealed class LoggingService : IDisposable
     {
         lock (_lock)
         {
+            _disposed = true;
             _writer?.Dispose();
+            _writer = null;
         }
     }
 }

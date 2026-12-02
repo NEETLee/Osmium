@@ -1,4 +1,4 @@
-// Build: cl /nologo /O2 /std:c++20 /EHsc /I..\src /I..\include GamepadReportSelfTest.cpp
+
 #include "UsbIpVirtualDevices.h"
 
 #include <cstdio>
@@ -32,13 +32,13 @@ int main()
     for (int i = 2; i < 20; ++i) CHECK(out[i] == 0);
 
     VirtualGamepadReport rpt{};
-    rpt.buttonsMask = 0x1001; // A (0x1000) + DPAD_UP (0x0001)
+    rpt.buttonsMask = 0x1001; 
     rpt.leftTrigger = 200;
     rpt.rightTrigger = 255;
     rpt.leftThumbX = 12345;
-    rpt.leftThumbY = -32768; // SDL full up -> XInput full up (+32767, no signed overflow)
+    rpt.leftThumbY = -32768; 
     rpt.rightThumbX = -10000;
-    rpt.rightThumbY = 16000; // SDL down -> XInput down (-16000)
+    rpt.rightThumbY = 16000; 
 
     PackXusbInputReport(rpt, out);
     CHECK(out[0] == 0x00 && out[1] == 0x14);

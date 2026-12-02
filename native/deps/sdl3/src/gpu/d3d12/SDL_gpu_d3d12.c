@@ -10571,6 +10571,7 @@ void SDL_GDKSuspendGPU(SDL_GPUDevice* device)
 {
 
 
+
 #if defined(SDL_GPU_D3D12) && (defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
 D3D12Renderer* renderer = (D3D12Renderer*)device->driverData;
 HRESULT res;
@@ -10589,6 +10590,7 @@ SDL_UnlockMutex(renderer->submitLock);
 
 void SDL_GDKResumeGPU(SDL_GPUDevice* device)
 {
+
 
 
 #if defined(SDL_GPU_D3D12) && (defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))

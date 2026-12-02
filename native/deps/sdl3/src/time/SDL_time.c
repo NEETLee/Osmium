@@ -215,6 +215,7 @@ bool SDL_DateTimeToTime(const SDL_DateTime* dt, SDL_Time* ticks)
 #define DELTA_EPOCH_1601_100NS (11644473600ll * 10000000ll) // [100 ns] (100 ns units between 1601-01-01 and 1970-01-01, 11644473600 seconds)
 
 
+
 void SDL_TimeToWindows(SDL_Time ticks, Uint32* dwLowDateTime, Uint32* dwHighDateTime)
 {
     /* Convert nanoseconds to Win32 ticks.

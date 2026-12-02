@@ -664,6 +664,14 @@
   <data name="Set_ClearCacheBtn" xml:space="preserve"><value>立即清理</value></data>
   <data name="Set_FileTransferCacheClearedFmt" xml:space="preserve"><value>已清理文件传输临时缓存，释放{0} MB</value></data>
   <data name="Set_FileTransferCacheEmpty" xml:space="preserve"><value>当前没有需要清理的文件传输缓存</value></data>
+  <data name="Set_SecLocalLogs" xml:space="preserve"><value>本机日志</value></data>
+  <data name="Set_LocalLogsTitle" xml:space="preserve"><value>本机运行日志</value></data>
+  <data name="Set_LocalLogsDesc" xml:space="preserve"><value>记录客户端运行状态与崩溃诊断信息的本地日志文件</value></data>
+  <data name="Set_LocalLogsDescFmt" xml:space="preserve"><value>共 {0} 个日志文件，当前占用 {1}</value></data>
+  <data name="Set_OpenLogDirBtn" xml:space="preserve"><value>打开目录</value></data>
+  <data name="Set_ClearLogsBtn" xml:space="preserve"><value>清理日志</value></data>
+  <data name="Set_LocalLogsClearedFmt" xml:space="preserve"><value>已清理 {0} 个本机日志文件，释放 {1}</value></data>
+  <data name="Set_LocalLogsEmpty" xml:space="preserve"><value>当前没有可清理的本机日志</value></data>
   <data name="Host_RowAllowFileTransfer" xml:space="preserve"><value>允许主控端使用文件传输</value></data>
   <data name="Host_RowAllowFileTransferDesc" xml:space="preserve"><value>允许远控连接期间在主控端与本机之间通过复制粘贴传输文件</value></data>
   <data name="Host_SecAlerts" xml:space="preserve"><value>被控端连接提醒</value></data>

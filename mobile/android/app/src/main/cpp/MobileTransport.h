@@ -3,6 +3,7 @@
 #include "MobileCrypto.h"
 #include "OsmiumKcp.h"
 #include "OsmiumNatPunch.h"
+#include "OsmiumPortMapper.h"
 #include "OsmiumProtocol.h"
 
 #include <atomic>
@@ -100,6 +101,12 @@ namespace osmium::mobile
         }
 
         int32_t GetRoute() const { return m_Route.load(std::memory_order_relaxed); }
+        void SetPunchHint(int32_t punchDelayMs, bool samePublicNetwork)
+        {
+            m_PunchDelayMs.store(punchDelayMs > 0 ? (punchDelayMs > 300 ? 300 : punchDelayMs) : 0,
+                                 std::memory_order_release);
+            m_ServerSamePublicNet.store(samePublicNetwork, std::memory_order_release);
+        }
         void RecordRttMs(uint32_t rttMs)
         {
             m_RttMs.store(rttMs, std::memory_order_relaxed);
@@ -113,12 +120,19 @@ namespace osmium::mobile
         static uint64_t NowMicros();
 
     private:
+        struct BoundV6Socket
+        {
+            int sock = -1;
+            uint16_t port = 0;
+        };
+
         proto::PeerRole RemoteRole() const
         {
             return m_LocalRole == proto::PeerRole::Host ? proto::PeerRole::Client : proto::PeerRole::Host;
         }
         bool ResolveIPv4(const char* host, uint16_t port, sockaddr_in& outAddr);
         void CloseExtraSockets(int keep = -1);
+        void CloseExtraV6Sockets(int keep = -1);
         bool RawSendTo(int sock, const sockaddr_storage& target, socklen_t addrLen, const void* data, size_t len);
         // Path migration: after a silent spell the socket is disassociated so a Wi-Fi <-> cellular
         // switch picks a new source address, and the peer is re-adopted from its next packet.
@@ -154,6 +168,8 @@ namespace osmium::mobile
         std::vector<uint32_t> m_LocalLanIps;
         std::vector<uint32_t> m_LocalPublicIps;
         std::vector<int> m_ExtraSocks; // symmetric-NAT punch sockets, kept across attempts
+        std::vector<BoundV6Socket> m_ExtraV6Socks; // per-IPv6 explicit source-bound punch sockets
+        portmap::PortMapResult m_PortMap;          // active UPnP IGD / NAT-PMP UDP mapping
         std::unique_ptr<natpunch::PortSweep> m_PortSweep;
         uint32_t m_SweepHintIp = 0;
         uint16_t m_SweepHintPort1 = 0;
@@ -173,6 +189,8 @@ namespace osmium::mobile
         std::atomic<bool> m_RelayMode{false};
         std::atomic<bool> m_EncryptionEnabled{true};
         std::atomic<int32_t> m_Route{0};
+        std::atomic<int32_t> m_PunchDelayMs{0};
+        std::atomic<bool> m_ServerSamePublicNet{false};
         std::atomic<uint32_t> m_RttMs{0};
         std::atomic<uint64_t> m_RttSampleSeq{0};
 

@@ -48,11 +48,13 @@ namespace osmium
         void OnWindowResized(int width, int height, float dpiScale = 1.0f);
         void RepaintIfResized();
         void SetVsync(bool enableVsync) { m_Vsync.store(enableVsync); }
+
         void SetHdrRequested(bool hdr)
         {
             m_WantHdr.store(hdr);
             m_ForceHdrRefresh.store(true);
         }
+
         void SetOverlayVisible(bool visible) { m_ShowOverlay.store(visible); }
         void ToggleOverlay() { m_ShowOverlay.store(!m_ShowOverlay.load()); }
 
@@ -93,6 +95,7 @@ namespace osmium
             uint32_t lastResizeHr = 0;
             bool needsKeyframeNow = false;
         };
+
         DiagStats GetDiagStats() const;
 
     private:
@@ -188,12 +191,13 @@ namespace osmium
         int m_BgraTexW = 0;
         int m_BgraTexH = 0;
 
-        // Cached per-slice views for the active D3D11VA texture array to avoid per-frame COM/driver allocations.
+
         struct YuvSliceSrvs
         {
             Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> ySrv;
             Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> uvSrv;
         };
+
         ID3D11Texture2D* m_CachedYuvTex = nullptr;
         std::map<UINT, YuvSliceSrvs> m_CachedYuvSrvs;
         ID3D11Texture2D* m_CachedVpTex = nullptr;

@@ -10,6 +10,7 @@ import 'package:macos_ui/macos_ui.dart';
 
 import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
+import '../../services/network/mac_announcement_service.dart';
 import '../../services/network/mac_update_service.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../services/signaling/signaling_client.dart';
@@ -44,6 +45,10 @@ class _MacShellState extends ConsumerState<MacShell>
   ShellDestination _destination = ShellDestination.localDevice;
   bool _sessionOpen = false;
   StreamSubscription<void>? _unreachableSub;
+  StreamSubscription<List<ServerAnnouncement>>? _announcementsSub;
+  final List<ServerAnnouncement> _announcementQueue = [];
+  final Set<String> _queuedAnnouncementIds = {};
+  bool _showingAnnouncement = false;
   bool _unreachableShown = false;
   bool _checkingUpdate = false;
   late final _host = ref.read(appControllerProvider).host;
@@ -54,6 +59,9 @@ class _MacShellState extends ConsumerState<MacShell>
     WidgetsBinding.instance.addObserver(this);
     final app = ref.read(appControllerProvider);
     _unreachableSub = app.serverUnreachable.listen((_) => _showUnreachable());
+    _announcementsSub = app.signaling.announcementsStream.listen((list) {
+      unawaited(_enqueueAnnouncements(list));
+    });
     _host.confirmIncoming = _confirmIncoming;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -61,6 +69,7 @@ class _MacShellState extends ConsumerState<MacShell>
       if (!mounted) return;
       _applyGamepadConfig();
       unawaited(_checkForUpdate());
+      unawaited(_fetchStartupAnnouncements());
     });
   }
 
@@ -68,8 +77,60 @@ class _MacShellState extends ConsumerState<MacShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _unreachableSub?.cancel();
+    _announcementsSub?.cancel();
     if (_host.confirmIncoming == _confirmIncoming) _host.confirmIncoming = null;
     super.dispose();
+  }
+
+  Future<void> _fetchStartupAnnouncements() async {
+    try {
+      final app = ref.read(appControllerProvider);
+      final list = await MacAnnouncementService.fetchActive(
+        signalingUrl: app.signaling.serverUrl,
+        proxy: app.signaling.proxy,
+      );
+      if (mounted && list.isNotEmpty) {
+        await _enqueueAnnouncements(list);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _enqueueAnnouncements(List<ServerAnnouncement> items) async {
+    if (!mounted || items.isEmpty) return;
+    final dismissed = await MacAnnouncementService.loadDismissedIds();
+    if (!mounted) return;
+    for (final item in items) {
+      if (item.id.isEmpty || dismissed.contains(item.id)) continue;
+      if (_queuedAnnouncementIds.add(item.id)) {
+        _announcementQueue.add(item);
+      }
+    }
+    unawaited(_drainAnnouncementQueue());
+  }
+
+  Future<void> _drainAnnouncementQueue() async {
+    if (_showingAnnouncement || _sessionOpen || !mounted) return;
+    final platform = ref.read(platformBridgeProvider);
+    while (_announcementQueue.isNotEmpty && !_sessionOpen && mounted) {
+      final next = _announcementQueue.removeAt(0);
+      _queuedAnnouncementIds.remove(next.id);
+      final dismissed = await MacAnnouncementService.loadDismissedIds();
+      if (!mounted || dismissed.contains(next.id)) continue;
+      _showingAnnouncement = true;
+      try {
+        final confirmed = await platform.showAnnouncementWindow(
+          title: next.title,
+          content: next.content,
+          important: next.important,
+          closeDelaySec: next.closeDelaySec,
+        );
+        if (confirmed) {
+          await MacAnnouncementService.markDismissed(next.id);
+        }
+      } finally {
+        _showingAnnouncement = false;
+      }
+    }
   }
 
   @override
@@ -156,6 +217,7 @@ class _MacShellState extends ConsumerState<MacShell>
       if (mounted) {
         setState(() => _sessionOpen = false);
         unawaited(_checkForUpdate());
+        unawaited(_drainAnnouncementQueue());
       }
     }
   }

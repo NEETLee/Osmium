@@ -787,7 +787,9 @@ public sealed partial class AccountPage : Page
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
-            Title = LocalizationService.GetString(hasExisting ? "Acc_RecoveryEmailChangeTitle" : "Acc_RecoveryEmailAddTitle"),
+            Title = LocalizationService.GetString(hasExisting
+                ? "Acc_RecoveryEmailChangeTitle"
+                : "Acc_RecoveryEmailAddTitle"),
             Content = rootPanel,
             PrimaryButtonText = LocalizationService.GetString("Acc_WizardSendAndNextBtn"),
             CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
@@ -833,6 +835,7 @@ public sealed partial class AccountPage : Page
                 feedbackText.Text = LocalizationService.GetString("Acc_ErrPasswordLength");
                 return false;
             }
+
             if (string.IsNullOrWhiteSpace(curMail) || !curMail.Contains('@') ||
                 string.IsNullOrWhiteSpace(recMail) || !recMail.Contains('@'))
             {
@@ -851,9 +854,11 @@ public sealed partial class AccountPage : Page
                 feedbackText.Text = acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode);
                 return true;
             }
+
             if (!startRes.RequiresCaptcha || startRes.Challenge == null)
             {
-                feedbackText.Text = acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode, startRes.RetryAfter);
+                feedbackText.Text =
+                    acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode, startRes.RetryAfter);
                 return false;
             }
 
@@ -863,6 +868,7 @@ public sealed partial class AccountPage : Page
                 feedbackText.Text = LocalizationService.GetString("Conn_CaptchaCancelled");
                 return false;
             }
+
             if (pollRes.Ok)
             {
                 dlgCooldownUntil = DateTimeOffset.UtcNow.AddSeconds(60);
@@ -870,6 +876,7 @@ public sealed partial class AccountPage : Page
                 feedbackText.Text = LocalizationService.Format("Acc_OtpSentFmt", recMail);
                 return true;
             }
+
             feedbackText.Text = acc.FormatFriendlyError(pollRes.Code, pollRes.HttpStatusCode, pollRes.RetryAfter);
             return false;
         }
@@ -879,8 +886,15 @@ public sealed partial class AccountPage : Page
             if (dlgSending || dlgCooldownUntil > DateTimeOffset.UtcNow) return;
             dlgSending = true;
             resendBtn.IsEnabled = false;
-            try { await SendOtpAsync(); }
-            finally { dlgSending = false; UpdateCooldownUi(); }
+            try
+            {
+                await SendOtpAsync();
+            }
+            finally
+            {
+                dlgSending = false;
+                UpdateCooldownUi();
+            }
         };
 
         dlg.SecondaryButtonClick += (_, args) =>
@@ -909,7 +923,8 @@ public sealed partial class AccountPage : Page
                     {
                         dlgStep = 1;
                         stepIndicator.Text = LocalizationService.Format("Acc_StepProgressFmt", 2, 2);
-                        otpSummaryText.Text = LocalizationService.Format("Acc_OtpSentFmt", recoveryEmailBox.Text.Trim());
+                        otpSummaryText.Text =
+                            LocalizationService.Format("Acc_OtpSentFmt", recoveryEmailBox.Text.Trim());
                         step0Panel.Visibility = Visibility.Collapsed;
                         step1Panel.Visibility = Visibility.Visible;
                         dlg.SecondaryButtonText = LocalizationService.GetString("Acc_WizardBackBtn");
@@ -917,6 +932,7 @@ public sealed partial class AccountPage : Page
                         dlg.IsPrimaryButtonEnabled = true;
                         DispatcherQueue.TryEnqueue(() => otpBox.Focus(FocusState.Programmatic));
                     }
+
                     return;
                 }
 
@@ -946,8 +962,14 @@ public sealed partial class AccountPage : Page
             }
         };
 
-        try { await dlg.ShowAsync(); }
-        finally { dlgCooldownTimer.Stop(); }
+        try
+        {
+            await dlg.ShowAsync();
+        }
+        finally
+        {
+            dlgCooldownTimer.Stop();
+        }
     }
 
     private async void BtnRemoveRecoveryEmail_Click(object sender, RoutedEventArgs e)
@@ -1069,6 +1091,7 @@ public sealed partial class AccountPage : Page
                 feedbackText.Text = LocalizationService.GetString("Acc_ErrPasswordLength");
                 return false;
             }
+
             if (string.IsNullOrWhiteSpace(confirmMail) || !confirmMail.Contains('@'))
             {
                 feedbackText.Text = LocalizationService.GetString("Acc_ErrInvalidEmail");
@@ -1086,9 +1109,11 @@ public sealed partial class AccountPage : Page
                 feedbackText.Text = acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode);
                 return true;
             }
+
             if (!startRes.RequiresCaptcha || startRes.Challenge == null)
             {
-                feedbackText.Text = acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode, startRes.RetryAfter);
+                feedbackText.Text =
+                    acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode, startRes.RetryAfter);
                 return false;
             }
 
@@ -1098,6 +1123,7 @@ public sealed partial class AccountPage : Page
                 feedbackText.Text = LocalizationService.GetString("Conn_CaptchaCancelled");
                 return false;
             }
+
             if (pollRes.Ok)
             {
                 dlgCooldownUntil = DateTimeOffset.UtcNow.AddSeconds(60);
@@ -1105,6 +1131,7 @@ public sealed partial class AccountPage : Page
                 feedbackText.Text = LocalizationService.Format("Acc_OtpSentFmt", acc.CurrentEmail);
                 return true;
             }
+
             feedbackText.Text = acc.FormatFriendlyError(pollRes.Code, pollRes.HttpStatusCode, pollRes.RetryAfter);
             return false;
         }
@@ -1114,8 +1141,15 @@ public sealed partial class AccountPage : Page
             if (dlgSending || dlgCooldownUntil > DateTimeOffset.UtcNow) return;
             dlgSending = true;
             resendBtn.IsEnabled = false;
-            try { await SendOtpAsync(); }
-            finally { dlgSending = false; UpdateCooldownUi(); }
+            try
+            {
+                await SendOtpAsync();
+            }
+            finally
+            {
+                dlgSending = false;
+                UpdateCooldownUi();
+            }
         };
 
         dlg.PrimaryButtonClick += async (_, args) =>
@@ -1136,6 +1170,7 @@ public sealed partial class AccountPage : Page
                         dlg.IsPrimaryButtonEnabled = true;
                         DispatcherQueue.TryEnqueue(() => otpBox.Focus(FocusState.Programmatic));
                     }
+
                     return;
                 }
 
@@ -1165,8 +1200,14 @@ public sealed partial class AccountPage : Page
             }
         };
 
-        try { await dlg.ShowAsync(); }
-        finally { dlgCooldownTimer.Stop(); }
+        try
+        {
+            await dlg.ShowAsync();
+        }
+        finally
+        {
+            dlgCooldownTimer.Stop();
+        }
     }
 
     private async void BtnToggleLock_Click(object sender, RoutedEventArgs e)
@@ -1174,7 +1215,8 @@ public sealed partial class AccountPage : Page
         if (_isBusy || App.Engine.Coordinator.IsHostStreaming || XamlRoot == null) return;
         var acc = App.Engine.AccountService;
         bool lockTarget = !acc.IsLocked;
-        bool allowRecoveryChannel = !lockTarget && acc.HasRecoveryEmail && !string.IsNullOrWhiteSpace(acc.CurrentRecoveryEmail);
+        bool allowRecoveryChannel =
+            !lockTarget && acc.HasRecoveryEmail && !string.IsNullOrWhiteSpace(acc.CurrentRecoveryEmail);
 
         int dlgStep = 0;
         bool lockSending = false;
@@ -1197,7 +1239,8 @@ public sealed partial class AccountPage : Page
         if (allowRecoveryChannel)
         {
             channelCombo.Items.Add(LocalizationService.Format("Acc_RecoveryChannelPrimaryFmt", acc.CurrentEmail));
-            channelCombo.Items.Add(LocalizationService.Format("Acc_RecoveryChannelRecoveryFmt", acc.CurrentRecoveryEmail));
+            channelCombo.Items.Add(LocalizationService.Format("Acc_RecoveryChannelRecoveryFmt",
+                acc.CurrentRecoveryEmail));
             channelCombo.SelectedIndex = 0;
         }
 
@@ -1320,6 +1363,7 @@ public sealed partial class AccountPage : Page
                 feedback.Text = acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode);
                 return true;
             }
+
             if (!startRes.RequiresCaptcha || startRes.Challenge == null)
             {
                 feedback.Text = acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode, startRes.RetryAfter);
@@ -1332,6 +1376,7 @@ public sealed partial class AccountPage : Page
                 feedback.Text = LocalizationService.GetString("Conn_CaptchaCancelled");
                 return false;
             }
+
             if (pollRes.Ok)
             {
                 lockCooldownUntil = DateTimeOffset.UtcNow.AddSeconds(60);
@@ -1339,6 +1384,7 @@ public sealed partial class AccountPage : Page
                 feedback.Text = LocalizationService.Format("Acc_OtpSentFmt", SelectedMaskedEmail());
                 return true;
             }
+
             if (pollRes.Code == OsmiumErrorCode.OtpCooldown)
             {
                 var cd = pollRes.RetryAfter.HasValue && pollRes.RetryAfter.Value.TotalSeconds > 0
@@ -1347,6 +1393,7 @@ public sealed partial class AccountPage : Page
                 lockCooldownUntil = DateTimeOffset.UtcNow.Add(cd);
                 UpdateLockCooldownUi();
             }
+
             feedback.Text = acc.FormatFriendlyError(pollRes.Code, pollRes.HttpStatusCode, pollRes.RetryAfter);
             return false;
         }
@@ -1356,8 +1403,15 @@ public sealed partial class AccountPage : Page
             if (lockSending || lockCooldownUntil > DateTimeOffset.UtcNow) return;
             lockSending = true;
             resendBtn.IsEnabled = false;
-            try { await SendLockOtpAsync(); }
-            finally { lockSending = false; UpdateLockCooldownUi(); }
+            try
+            {
+                await SendLockOtpAsync();
+            }
+            finally
+            {
+                lockSending = false;
+                UpdateLockCooldownUi();
+            }
         };
 
         dlg.SecondaryButtonClick += (_, args) =>
@@ -1393,6 +1447,7 @@ public sealed partial class AccountPage : Page
                         dlg.IsPrimaryButtonEnabled = true;
                         DispatcherQueue.TryEnqueue(() => codeBox.Focus(FocusState.Programmatic));
                     }
+
                     return;
                 }
 

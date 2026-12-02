@@ -28,6 +28,7 @@ public static partial class ServiceAutoStartHelper
     private const uint EventModifyState = 0x0002;
     private const uint Synchronize = 0x00100000;
     private const uint WaitObject0 = 0x00000000;
+    private const int ErrorAlreadyExists = 183;
 
     [GeneratedRegex(@"^S-1-5-[0-9\-]{5,120}$", RegexOptions.Compiled)]
     private static partial Regex ValidSidRegex();
@@ -377,11 +378,17 @@ public static partial class ServiceAutoStartHelper
                 InheritHandle = false
             };
             IntPtr hMutex = CreateMutexW(ref sa, true, DesktopUiActiveMutexName);
-            return hMutex != IntPtr.Zero ? new NativeHandleGuard(hMutex) : null;
-        }
-        catch
-        {
-            return null;
+            int error = Marshal.GetLastWin32Error();
+            if (hMutex == IntPtr.Zero)
+            {
+                throw new System.ComponentModel.Win32Exception(error);
+            }
+            if (error == ErrorAlreadyExists)
+            {
+                CloseHandle(hMutex);
+                return null;
+            }
+            return new NativeHandleGuard(hMutex);
         }
         finally
         {

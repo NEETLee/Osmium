@@ -204,6 +204,16 @@ class OsmiumEngine {
     }
   }
 
+  void setTransportPunchHint({
+    required Pointer<Void> transport,
+    required int punchDelayMs,
+    required bool samePublicNetwork,
+  }) {
+    final b = _bindings;
+    if (b == null || transport == nullptr) return;
+    b.setTransportPunchHint(transport, punchDelayMs, samePublicNetwork ? 1 : 0);
+  }
+
   P2PConnectResult connectPeerP2P({
     required Pointer<Void> transport,
     required Uint8List sessionToken16,

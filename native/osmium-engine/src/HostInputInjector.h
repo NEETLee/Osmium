@@ -12,9 +12,7 @@ namespace osmium
 {
     class UsbIpVirtualDevices;
 
-    // Which backend injected a held key/button. A release must leave through the same backend:
-    // a SendInput LEFTDOWN followed by a virtual-HID "up" (Smart mouse mode flipping mid-drag)
-    // never releases anything on the host.
+
     enum class HeldInputRoute : uint8_t
     {
         None = 0,
@@ -40,8 +38,7 @@ namespace osmium
         void InjectPacket(const uint8_t* data, size_t len);
         void ReleaseAllInputs();
 
-        // Releases every key/button this injector pressed that the client snapshot no longer holds.
-        // heldButtons bit (n-1) = InputMouseButtonPayload::button n; heldKeys = 256-bit VK bitmap.
+
         void ReconcileHeldInput(uint8_t heldButtons, const uint8_t* heldKeys32);
         void ReleaseHeldInput();
         bool HasHeldInput() const;

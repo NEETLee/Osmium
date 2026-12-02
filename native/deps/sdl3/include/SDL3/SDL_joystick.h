@@ -75,6 +75,7 @@
 extern "C" {
 
 
+
 #endif
 
 #ifdef SDL_THREAD_SAFETY_ANALYSIS

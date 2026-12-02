@@ -106,6 +106,7 @@
 extern "C" {
 
 
+
 #endif
 #ifndef DEFINED_HID_TYPES
 #define DEFINED_HID_TYPES

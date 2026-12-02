@@ -63,6 +63,7 @@ static SDL_JoystickDriver* SDL_joystick_drivers[] = {
 #endif
 #if defined(SDL_JOYSTICK_DINPUT) || defined(SDL_JOYSTICK_XINPUT) // Before WGI driver, as WGI wants to check if this driver is handling things
 
+
     &SDL_WINDOWS_JoystickDriver,
 #endif
 #ifdef SDL_JOYSTICK_WGI
@@ -90,6 +91,7 @@ static SDL_JoystickDriver* SDL_joystick_drivers[] = {
     &SDL_HAIKU_JoystickDriver,
 #endif
 #ifdef SDL_JOYSTICK_USBHID /* !!! FIXME: "USBHID" is a generic name, and doubly-confusing with HIDAPI next to it. This is the *BSD interface, rename this. */
+
 
     &SDL_BSD_JoystickDriver,
 #endif

@@ -19,8 +19,6 @@ namespace osmium
 
     namespace
     {
-        // Standard Direct3D 11 / DXVA video decoder profile GUIDs (defined explicitly to stay
-        // independent of Windows SDK header version variations).
         constexpr GUID kH264VldNoFgtGuid = {
             0x1b81be68, 0xa0c7, 0x11d3, {0xb9, 0x84, 0x00, 0xc0, 0x4f, 0x2e, 0x73, 0xc5}
         };
@@ -88,6 +86,7 @@ namespace osmium
                     UINT RuntimePowerManagement : 1;
                     UINT Reserved : 18;
                 };
+
                 UINT Value;
             };
         };
@@ -99,17 +98,17 @@ namespace osmium
             using FnQuery = LONG(WINAPI*)(const D3dkmtQueryAdapterInfo*);
 
             static const HMODULE gdi32 = GetModuleHandleW(L"gdi32.dll")
-                ? GetModuleHandleW(L"gdi32.dll")
-                : LoadLibraryW(L"gdi32.dll");
+                                             ? GetModuleHandleW(L"gdi32.dll")
+                                             : LoadLibraryW(L"gdi32.dll");
             static const auto pOpen = gdi32
-                ? reinterpret_cast<FnOpen>(GetProcAddress(gdi32, "D3DKMTOpenAdapterFromLuid"))
-                : nullptr;
+                                          ? reinterpret_cast<FnOpen>(GetProcAddress(gdi32, "D3DKMTOpenAdapterFromLuid"))
+                                          : nullptr;
             static const auto pClose = gdi32
-                ? reinterpret_cast<FnClose>(GetProcAddress(gdi32, "D3DKMTCloseAdapter"))
-                : nullptr;
+                                           ? reinterpret_cast<FnClose>(GetProcAddress(gdi32, "D3DKMTCloseAdapter"))
+                                           : nullptr;
             static const auto pQuery = gdi32
-                ? reinterpret_cast<FnQuery>(GetProcAddress(gdi32, "D3DKMTQueryAdapterInfo"))
-                : nullptr;
+                                           ? reinterpret_cast<FnQuery>(GetProcAddress(gdi32, "D3DKMTQueryAdapterInfo"))
+                                           : nullptr;
 
             if (!pOpen || !pClose || !pQuery) return false;
 
@@ -133,8 +132,7 @@ namespace osmium
 
             if (status != 0) return false;
 
-            // Filter out Indirect Display Drivers (virtual monitors like Parsec VDD / ToDesk / Oray /
-            // DisplayLink), software adapters (WARP), display-only devices, and compute-only devices.
+
             if (adapterType.SoftwareDevice != 0) return true;
             if (adapterType.IndirectDisplayDevice != 0) return true;
             if (adapterType.RenderSupported == 0) return true;
@@ -146,7 +144,7 @@ namespace osmium
         {
             if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0) return true;
             if ((desc.Flags & DXGI_ADAPTER_FLAG_REMOTE) != 0) return true;
-            // Microsoft Basic Render Driver / WARP
+
             if (desc.VendorId == 0x1414) return true;
             if (desc.VendorId == 0 || desc.DeviceId == 0) return true;
             if (IsNonRenderOrVirtualAdapter(desc.AdapterLuid)) return true;
@@ -334,7 +332,7 @@ namespace osmium
         std::string s = TrimAscii(rawId);
         if (s.size() < 24 || s.size() > 48) return false;
 
-        // Expected format: pci:<4hex>:<4hex>:<8hex>:<2hex>:<ordinal>
+
         std::vector<std::string> parts;
         size_t pos = 0;
         while (pos <= s.size())
@@ -364,7 +362,7 @@ namespace osmium
             return false;
         }
 
-        // Reject Microsoft WARP / Basic Render Driver or zero PCI IDs as non-compliant.
+
         if (parsed.vendorId == 0 || parsed.deviceId == 0 || parsed.vendorId == 0x1414)
         {
             return false;
@@ -440,7 +438,7 @@ namespace osmium
             std::string name = WideToUtf8Trimmed(desc.Description);
             if (name.empty()) continue;
 
-            // Validate D3D11 >= 11.0 hardware compliance on this adapter.
+
             ComPtr<ID3D11Device> probeDev;
             ComPtr<ID3D11DeviceContext> probeCtx;
             D3D_FEATURE_LEVEL outLevel{};

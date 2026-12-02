@@ -897,7 +897,6 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void RestoreSavedSessionState()
     {
-        // Wait for capture to run: the privacy screen needs an active duplication session.
         if (_sessionRestoreDone || !_firstVideoFrameSeen || _clientHandle == IntPtr.Zero) return;
         _sessionRestoreDone = true;
 

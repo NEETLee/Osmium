@@ -72,6 +72,7 @@
 extern "C" {
 
 
+
 #endif
 
 #ifdef SDL_WIKI_DOCUMENTATION_SECTION
@@ -151,6 +152,7 @@ extern void __cdecl __debugbreak(void);
 #elif (defined(__GNUC__) || defined(__clang__)) && defined(__riscv)
 #define SDL_TriggerBreakpoint() __asm__ __volatile__ ( "ebreak\n\t" )
 #elif ( defined(SDL_PLATFORM_APPLE) && (defined(__arm64__) || defined(__aarch64__)) )  /* this might work on other ARM targets, but this is a known quantity... */
+
 
 #define SDL_TriggerBreakpoint() __asm__ __volatile__ ( "brk #22\n\t" )
 #elif defined(SDL_PLATFORM_APPLE) && defined(__arm__)

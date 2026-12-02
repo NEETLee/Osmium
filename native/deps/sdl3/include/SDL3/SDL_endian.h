@@ -218,6 +218,7 @@ _m_prefetch(void* __P)
 extern "C" {
 
 
+
 #endif
 
 /* various modern compilers may have builtin swap */

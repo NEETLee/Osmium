@@ -69,6 +69,7 @@ public static class RelayDiagnostics
             sb.Append(": ");
             sb.Append(SanitizeErrorText(ex.Message));
         }
+
         return sb.ToString();
     }
 
@@ -86,6 +87,7 @@ public static class RelayDiagnostics
                 return Uri.UnescapeDataString(part[(eq + 1)..]);
             }
         }
+
         return string.Empty;
     }
 
@@ -104,6 +106,7 @@ public static class RelayDiagnostics
                 }
             }
         }
+
         return string.Empty;
     }
 }

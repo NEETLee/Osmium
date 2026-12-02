@@ -3,6 +3,7 @@
 #include "OsmiumCommon.h"
 #include "OsmiumKcp.h"
 #include "OsmiumNatPunch.h"
+#include "OsmiumPortMapper.h"
 #include "OsmiumProtocol.h"
 
 #include <bcrypt.h>
@@ -74,9 +75,17 @@ namespace osmium
         bool IsEncryptionEnabled() const { return m_EncryptionEnabled.load(std::memory_order_acquire); }
         void SetKcpEnabled(bool enabled);
         bool IsKcpActive() const { return m_KcpActive.load(std::memory_order_acquire); }
-        // proto::kPeerCap* bits exchanged in the auth handshake.
-        void SetPeerCaps(uint8_t caps) { m_PeerCaps.store(caps, std::memory_order_release); }
+
+        void SetPeerCaps(uint8_t caps);
         uint8_t GetPeerCaps() const { return m_PeerCaps.load(std::memory_order_acquire); }
+
+
+        void ConfigureP2pUpgrade(
+            bool enabled,
+            const char* stunHost,
+            uint16_t stunPort,
+            int32_t initialDelayMs = 38000,
+            int32_t intervalMs = 45000);
 
         bool SendEncrypted(
             proto::AppPacketType pktType,
@@ -88,12 +97,21 @@ namespace osmium
             int timeoutMs);
 
         void Close();
+
         bool IsConnected() const
         {
             return m_Connected.load(std::memory_order_acquire) && !m_Closed.load(std::memory_order_acquire);
         }
 
         int32_t GetTransportRoute() const { return m_Route.load(); }
+
+        void SetPunchHint(int32_t punchDelayMs, bool samePublicNetwork)
+        {
+            m_PunchDelayMs.store(punchDelayMs > 0 ? (punchDelayMs > 300 ? 300 : punchDelayMs) : 0,
+                                 std::memory_order_release);
+            m_ServerSamePublicNet.store(samePublicNetwork, std::memory_order_release);
+        }
+
         std::string GetActiveEndpointString() const;
         std::string GetLocalEndpointString() const;
         std::string GetRemoteEndpointString() const;
@@ -104,6 +122,7 @@ namespace osmium
             m_LastRttMs.store(rttMs, std::memory_order_relaxed);
             m_RttSampleSeq.fetch_add(1, std::memory_order_release);
         }
+
         uint32_t GetLastRttMs() const { return m_LastRttMs.load(std::memory_order_relaxed); }
         uint32_t GetPathMigrationCount() const { return m_PathMigrations.load(std::memory_order_relaxed); }
         uint64_t GetRttSampleSeq() const { return m_RttSampleSeq.load(std::memory_order_acquire); }
@@ -125,17 +144,41 @@ namespace osmium
             uint64_t kcpRxSegs = 0;
             uint64_t maxRecvSeq = 0;
         };
+
         DiagStats GetDiagStats() const;
 
     private:
+        struct BoundV6Socket
+        {
+            SOCKET sock = INVALID_SOCKET;
+            uint16_t port = 0;
+        };
+
         void ProbeStun(const char* host, uint16_t port, std::vector<CandidateEndpoint>& candidates);
         void CloseExtraSockets(SOCKET keep = INVALID_SOCKET);
+        void CloseExtraV6Sockets(SOCKET keep = INVALID_SOCKET);
+        void MaybeStartUpgradeLoop();
+        void StopUpgradeLoop();
+        void ClientUpgradeLoop();
+        void HandleUpgradeControl(const uint8_t* data, size_t len);
+        bool SendUpgradeControl(
+            proto::P2pUpgradeOp op,
+            uint16_t roundId,
+            const uint8_t probeToken[16],
+            const std::string& candidatesJson);
+        bool VerifyProbeDirectEncrypted(OsmiumTransport& probe, proto::PeerRole role, int timeoutMs);
+        bool PromoteFromProbeTransport(OsmiumTransport& probe);
+        SOCKET DetachWinningDirectSocket(
+            sockaddr_storage& outPeer,
+            int& outPeerLen,
+            int32_t& outRoute,
+            uint16_t& outLocalPort,
+            portmap::PortMapResult& outPortMap);
         std::vector<CandidateEndpoint> ParseCandidatesJson(const char* jsonStr);
         std::string BuildCandidatesJson(const std::vector<CandidateEndpoint>& list);
         bool RawSendTo(SOCKET sock, const sockaddr_storage& target, int addrLen, const void* data, size_t len);
-        // Path migration (QUIC-style): after a silent spell the direct socket is disassociated, so a
-        // peer whose NAT mapping or network changed is re-adopted from the address its next
-        // authenticated (AEAD-verified, replay-checked) packet arrives from.
+
+
         void OpenPathForMigrationIfSilent(SOCKET sock, uint64_t nowMs);
         void AdoptPeerAddress(SOCKET sock, const sockaddr_storage& from, int fromLen, bool allowChange);
         bool EncryptFrameWithEncKey(const uint8_t* plain, size_t plainLen, uint8_t* outWire, size_t& outWireLen);
@@ -162,9 +205,11 @@ namespace osmium
         bool m_HasStunKeepaliveAddr = false;
         int32_t m_PunchAttemptCount = 0;
         natpunch::NatInfo m_LocalNat;
-        std::vector<uint32_t> m_LocalLanIps;    // host byte order physical LAN IPv4s
-        std::vector<uint32_t> m_LocalPublicIps; // host byte order observed public IPv4s
-        std::vector<SOCKET> m_ExtraSocks;       // symmetric-NAT punch sockets, kept across attempts
+        std::vector<uint32_t> m_LocalLanIps;
+        std::vector<uint32_t> m_LocalPublicIps;
+        std::vector<SOCKET> m_ExtraSocks;
+        std::vector<BoundV6Socket> m_ExtraV6Socks;
+        portmap::PortMapResult m_PortMap;
         std::unique_ptr<natpunch::PortSweep> m_PortSweep;
         uint32_t m_SweepHintIp = 0;
         uint16_t m_SweepHintPort1 = 0;
@@ -175,10 +220,12 @@ namespace osmium
 
         sockaddr_storage m_PeerDirectAddr{};
         int m_PeerDirectAddrLen = 0;
-        mutable std::mutex m_PeerAddrMutex; // guards m_PeerDirectAddr against migration while unconnected
+        mutable std::mutex m_PeerAddrMutex;
         std::atomic<uint64_t> m_LastAuthRxMs{0};
         std::atomic<uint32_t> m_PathMigrations{0};
         std::atomic<int32_t> m_Route{0};
+        std::atomic<int32_t> m_PunchDelayMs{0};
+        std::atomic<bool> m_ServerSamePublicNet{false};
         std::atomic<bool> m_Connected{false};
         std::atomic<bool> m_UdpConnected{false};
         std::atomic<bool> m_Closed{false};
@@ -229,6 +276,7 @@ namespace osmium
         std::atomic<uint64_t> m_MaxRecvSeqAtomic{0};
 
         std::atomic<bool> m_RelayMode{false};
+        std::atomic<uint32_t> m_RelayPendingCount{0};
         std::mutex m_RelaySendMutex;
         RelaySendFunc m_RelaySendFn;
         std::mutex m_RelayRecvMutex;
@@ -236,6 +284,24 @@ namespace osmium
         std::deque<std::vector<uint8_t>> m_RelayRecvQueue;
         std::vector<std::vector<uint8_t>> m_RelayFreePool;
         std::string m_RelayEndpointStr;
+
+        std::mutex m_UpgradeMutex;
+        std::condition_variable m_UpgradeCv;
+        bool m_UpgradeEnabled = false;
+        bool m_UpgradeStop = false;
+        bool m_UpgradeDeclined = false;
+        bool m_HostUpgradeRunning = false;
+        std::string m_UpgradeStunHost;
+        uint16_t m_UpgradeStunPort = 0;
+        int32_t m_UpgradeInitialDelayMs = 38000;
+        int32_t m_UpgradeIntervalMs = 45000;
+        bool m_UpgradeAnswerReady = false;
+        uint16_t m_UpgradeAnswerRound = 0;
+        uint8_t m_UpgradeAnswerToken[16]{};
+        std::string m_UpgradeAnswerCandidates;
+        std::shared_ptr<OsmiumTransport> m_ActiveUpgradeProbe;
+        std::thread m_UpgradeThread;
+        std::thread m_HostUpgradeThread;
 
         std::atomic<bool> m_KcpEnabled{false};
         std::atomic<bool> m_KcpActive{false};

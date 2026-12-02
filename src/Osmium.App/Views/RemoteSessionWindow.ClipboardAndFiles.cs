@@ -402,8 +402,9 @@ public sealed partial class RemoteSessionWindow : Window
                     }
 
                     _lastSentFileDropSig = sig;
-                    long maxBytes = (long)Math.Clamp(App.Engine.SettingsService.Settings.FileTransferMaxSizeMb, 1, 4096) *
-                                    1024 * 1024;
+                    long maxBytes =
+                        (long)Math.Clamp(App.Engine.SettingsService.Settings.FileTransferMaxSizeMb, 1, 4096) *
+                        1024 * 1024;
                     _ = ch.StartSendFilesAsync(paths, maxBytes);
                     return;
                 }

@@ -31,7 +31,9 @@
 
 #define GYRO_SCALE   (1024.0f / 32768.0f * SDL_PI_F / 180.0f) // Calculate scaling factor based on gyroscope data range and radians
 
+
 #define ACCEL_SCALE  (8.0f / 32768.0f * SDL_STANDARD_GRAVITY) // Calculate acceleration scaling factor based on gyroscope data range and standard gravity
+
 
 #define FILTER_SIZE 11  // Must be an odd number
 #define MAX_RETRY_COUNT 10 // zuiki device initialization retry count

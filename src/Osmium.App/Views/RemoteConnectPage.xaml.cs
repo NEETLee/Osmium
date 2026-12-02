@@ -78,7 +78,8 @@ public sealed partial class RemoteConnectPage : Page
         DispatcherQueue.TryEnqueue(UpdateConnectButtonState);
     }
 
-    private bool CanInitiateRemote => App.Engine.AccountService.IsLoggedIn || App.Engine.Signaling.GuestControllerEnabled;
+    private bool CanInitiateRemote =>
+        App.Engine.AccountService.IsLoggedIn || App.Engine.Signaling.GuestControllerEnabled;
 
     private void OnAccountSessionChanged()
     {

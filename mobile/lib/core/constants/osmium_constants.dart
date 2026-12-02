@@ -5,21 +5,23 @@ class OsmiumConstants {
 
   static const String defaultSignalingUrl = 'wss://osmium.fufu.skin';
   static const String defaultApiBaseUrl = 'https://osmium.fufu.skin';
-  static const String protocolVersion = '1.1.2';
-  static const String minimumSupportedVersion = '1.1.1';
-  static const String userAgent = 'Osmium-Mobile/1.1.2';
+  static const String protocolVersion = '1.3.0.0';
+  static const String minimumSupportedVersion = '1.3.0.0';
+  static const String userAgent = 'Osmium-Mobile/1.3.0.0';
 
   static bool isVersionSupported(String? raw) {
     if (raw == null) return false;
     final clean = raw.trim().replaceFirst(RegExp(r'^[vV]'), '');
-    final m = RegExp(r'^(\d+)\.(\d+)(?:\.(\d+))?').firstMatch(clean);
+    final m = RegExp(r'^(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?').firstMatch(clean);
     if (m == null) return false;
     final maj = int.parse(m.group(1)!);
     final min = int.parse(m.group(2)!);
     final pat = int.parse(m.group(3) ?? '0');
+    final bld = int.parse(m.group(4) ?? '0');
     if (maj != 1) return maj > 1;
-    if (min != 1) return min > 1;
-    return pat >= 1;
+    if (min != 3) return min > 3;
+    if (pat != 0) return pat > 0;
+    return bld >= 0;
   }
 
   /// Frame-rate choices supported by the Windows host.

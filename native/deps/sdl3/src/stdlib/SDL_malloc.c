@@ -840,6 +840,7 @@ struct mallinfo
 extern "C" {
 
 
+
 #if 0 /* SDL */
 #ifndef FORCEINLINE
 #define FORCEINLINE inline
@@ -1557,6 +1558,7 @@ extern void* sbrk(ptrdiff_t);
 extern "C" {
 
 
+
 #endif /* __cplusplus */
 LONG __cdecl _InterlockedCompareExchange(LONG volatile* Dest, LONG Exchange, LONG Comp);
 LONG __cdecl _InterlockedExchange(LONG volatile* Target, LONG Value);
@@ -1584,6 +1586,7 @@ LONG __cdecl _InterlockedExchange(LONG volatile* Target, LONG Value);
 #ifndef BitScanForward /* Try to avoid pulling in WinNT.h */
 #ifdef __cplusplus
 extern "C" {
+
 
 
 #endif /* __cplusplus */
@@ -3187,6 +3190,7 @@ static void post_fork_child(void) { INITIAL_LOCK(&(gm)->mutex); }
 /* Initialize mparams */
 static int init_mparams(void)
 {
+
 
 
 #ifdef NEED_GLOBAL_LOCK_INIT
@@ -4804,6 +4808,7 @@ static void* tmalloc_small(mstate m, size_t nb)
 
 void* dlmalloc(size_t bytes)
 {
+
 
 
 /*

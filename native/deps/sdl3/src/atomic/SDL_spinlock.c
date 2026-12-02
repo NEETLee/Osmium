@@ -72,6 +72,7 @@ bool SDL_TryLockSpinlock(SDL_SpinLock* lock)
             "ldrex %0, [%2]\nteq   %0, #0\nstrexeq %0, %1, [%2]"
             : "=&r"(result)
             : "r"(1),
+
         
         "r"(lock)
         : "cc", "memory");

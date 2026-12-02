@@ -107,7 +107,6 @@ namespace osmium
             }
             if (targetType == AV_HWDEVICE_TYPE_AMF)
             {
-                // FFmpeg AMF encoder can also derive internally from an AV_HWDEVICE_TYPE_D3D11VA device.
                 return d3dRef;
             }
             av_buffer_unref(&d3dRef);
@@ -150,9 +149,7 @@ namespace osmium
             return lut;
         }
 
-        // Scans an Annex-B bitstream and extracts H.264 (SPS/PPS) or HEVC (VPS/SPS/PPS)
-        // parameter-set NAL units so every IDR keyframe sent to Android/PC decoders is
-        // guaranteed to carry inline codec configuration headers.
+
         bool ExtractAnnexBParamSets(
             proto::VideoCodecId codecId,
             const uint8_t* data,
@@ -250,17 +247,13 @@ namespace osmium
         const int safeFps = std::max(1, fps);
         if (isWanRoute)
         {
-            // Keep WAN/Relay VBV tight enough (~65ms or 3 frames, capped at 1.1 Mbits = 137.5 KB)
-            // so NVENC/AMF keyframes never bloat to 350-450 KB and hit ~200-packet WAN router
-            // tail-drop queues, while still giving 50-110 KB crisp keyframes at normal bitrates.
             const int64_t minFramesVbv = (bps * 3LL) / safeFps;
             const int64_t windowVbv = (bps * 65LL) / 1000LL;
             return static_cast<int>(std::clamp<int64_t>(
                 std::max<int64_t>(minFramesVbv, windowVbv), 240000LL, 1100000LL));
         }
 
-        // LAN links tolerate larger bursts, but capping at 4 Mbits (500 KB) still prevents
-        // 2 MB NVENC VBR keyframe spikes from flooding Wi-Fi AP queues.
+
         const int64_t minFramesVbv = (bps * 4LL) / safeFps;
         const int64_t windowVbv = bps / 10LL;
         return static_cast<int>(std::clamp<int64_t>(
@@ -355,10 +348,8 @@ namespace osmium
         const int64_t bps = static_cast<int64_t>(clamped) * 1000LL;
         m_CodecCtx->bit_rate = bps;
         m_CodecCtx->rc_max_rate = m_IsWanRoute ? ((bps * 23LL) / 20LL) : ((bps * 6LL) / 5LL);
-        // Update rc_buffer_size alongside bit_rate/rc_max_rate: FFmpeg nvenc.c already calls
-        // nvEncReconfigureEncoder(resetEncoder=1, forceIDR=1) whenever bit_rate or rc_max_rate
-        // changes, so keeping an old huge VBV only prevented congestion cuts from shrinking IDRs.
-        // Call-rate throttling/hysteresis in HostVideoLoop prevents frequent NVENC resets.
+
+
         m_CodecCtx->rc_buffer_size = ComputeVbvBufferBits(clamped, m_ActiveFps, m_IsWanRoute);
         m_CodecCtx->rc_initial_buffer_occupancy = (m_CodecCtx->rc_buffer_size * 3) / 4;
         m_ActiveBitrateKbps = clamped;
@@ -613,7 +604,7 @@ namespace osmium
             }
         }
 
-        // Phase 1: Hardware encoders on compliant GPUs (user-selected GPU first, then automatic fallback).
+
         if (encoderPreference != 2)
         {
             const auto compliantGpus = EnumerateCompliantGpus();
@@ -690,7 +681,7 @@ namespace osmium
                     }
                     if (gpuCandidates.empty()) continue;
 
-                    // Promote last-known working encoder for this exact GPU & profile for fast reconnects.
+
                     if (pass == 0 && !cachedEntry.ffmpegName.empty() &&
                         (cachedEntry.gpuId.empty() || cachedEntry.gpuId == gpu.id))
                     {
@@ -777,7 +768,7 @@ namespace osmium
                 }
             }
 
-            // Phase 2: MediaFoundation hardware fallback if vendor-specific GPU encoders all failed.
+
             for (int pass = 0; pass < 2; ++pass)
             {
                 for (const auto& cand : mfHwPasses[pass])
@@ -796,7 +787,7 @@ namespace osmium
             }
         }
 
-        // Phase 3: Software encoders (when encoderPreference is Auto or Force Software).
+
         if (encoderPreference != 1)
         {
             for (int pass = 0; pass < 2; ++pass)
@@ -819,7 +810,9 @@ namespace osmium
 
         const char* requestedCodecLabel = (codecPreference == 1)
                                               ? "H.264"
-                                              : (codecPreference == 2 ? "HEVC" : (codecPreference == 3 ? "AV1" : "AUTO"));
+                                              : (codecPreference == 2
+                                                     ? "HEVC"
+                                                     : (codecPreference == 3 ? "AV1" : "AUTO"));
         if (ordered.empty())
         {
             m_LastErrorCode = std::string("HOST_ENCODER_UNSUPPORTED:") + requestedCodecLabel;
@@ -836,9 +829,10 @@ namespace osmium
         {
             m_LastErrorCode = std::string("HOST_ENCODER_INIT_FAILED:") + requestedCodecLabel;
         }
-        OSM_LOG_ERROR("No suitable video encoder could be initialized (code=%s, codecPref=%d, encPref=%d, %dx%d, hdr=%d, yuv444=%d)",
-                      m_LastErrorCode.c_str(), codecPreference, encoderPreference,
-                      m_OutWidth, m_OutHeight, enableHdr ? 1 : 0, enableYuv444 ? 1 : 0);
+        OSM_LOG_ERROR(
+            "No suitable video encoder could be initialized (code=%s, codecPref=%d, encPref=%d, %dx%d, hdr=%d, yuv444=%d)",
+            m_LastErrorCode.c_str(), codecPreference, encoderPreference,
+            m_OutWidth, m_OutHeight, enableHdr ? 1 : 0, enableYuv444 ? 1 : 0);
         return false;
     }
 
@@ -857,13 +851,13 @@ namespace osmium
         ctx->time_base = AVRational{1, std::max(1, fps)};
         ctx->framerate = AVRational{std::max(1, fps), 1};
         ctx->bit_rate = static_cast<int64_t>(std::max(500, bitrateKbps)) * 1000LL;
-        // Route-aware VBV buffer: keeps LAN IDRs crisp (up to 500 KB VBV) while bounding
-        // WAN/Relay IDRs (<= 137.5 KB VBV) so keyframes never overflow ~200-packet WAN queues.
+
+
         ctx->rc_max_rate = m_IsWanRoute ? ((ctx->bit_rate * 23LL) / 20LL) : ((ctx->bit_rate * 6LL) / 5LL);
         ctx->rc_buffer_size = ComputeVbvBufferBits(bitrateKbps, fps, m_IsWanRoute);
         ctx->rc_initial_buffer_occupancy = (ctx->rc_buffer_size * 3) / 4;
-        // Long periodic GOP (10s instead of 2s) eliminates frequent unsolicited keyframe
-        // spikes on Wi-Fi/P2P/Relay while on-demand VideoIdrRequest handles loss recovery.
+
+
         ctx->gop_size = std::max(1, fps * 10);
         ctx->max_b_frames = 0;
         ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
@@ -918,8 +912,6 @@ namespace osmium
         const bool isQsv = (name.find("qsv") != std::string::npos);
         if (isNvenc)
         {
-            // [PATCH] p3/p2 是偏质量档，1080p 上单帧要 12~13ms，单线程撑不过 60fps。
-            // ull（ultra low latency）场景本来就不追画质，直接上 p1（NVENC 最快档）。
             av_opt_set(ctx->priv_data, "preset", "p1", 0);
             av_opt_set(ctx->priv_data, "tune", compatMode ? "ll" : "ull", 0);
             av_opt_set(ctx->priv_data, "rc", "vbr", 0);
@@ -930,9 +922,8 @@ namespace osmium
                 av_opt_set(ctx->priv_data, "forced-idr", "1", 0);
             }
             av_opt_set(ctx->priv_data, "b_ref_mode", "disabled", 0);
-            // Older GTX GPUs (e.g. Maxwell GTX 9xx HEVC) reject spatial-aq at nvEncInitializeEncoder
-            // because FFmpeg does not capability-check spatial AQ; retry without it in compatMode.
-            // [PATCH] spatial-aq 每帧多花 2~4ms，ull 低延迟下视觉收益很小，关掉换帧时。
+
+
             if (!compatMode)
             {
                 av_opt_set(ctx->priv_data, "spatial-aq", "0", 0);
@@ -960,7 +951,6 @@ namespace osmium
             }
             if (m_IsWanRoute && (name == "hevc_amf" || name == "h264_amf"))
             {
-                // Cap per-AU bits to match WAN VBV so AMF never bursts past WAN queue depth.
                 av_opt_set_int(ctx->priv_data, "max_au_size", ctx->rc_buffer_size, 0);
             }
         }
@@ -1031,11 +1021,12 @@ namespace osmium
         {
             char errBuf[AV_ERROR_MAX_STRING_SIZE] = {};
             av_make_error_string(errBuf, sizeof(errBuf), openErr);
-            OSM_LOG_WARN("HostVideoEncoder: %s open failed (codec=%s, gpu=%s, %dx%d, hdr=%d, yuv444=%d, d3d11=%d, compat=%d): %s (%d)",
-                         cand.ffmpegName, cand.codecDisplay,
-                         (gpuTarget && !gpuTarget->gpuName.empty()) ? gpuTarget->gpuName.c_str() : "Auto",
-                         m_OutWidth, m_OutHeight, wantHdr ? 1 : 0, wantYuv444 ? 1 : 0,
-                         usedHwFrames ? 1 : 0, compatMode ? 1 : 0, errBuf, openErr);
+            OSM_LOG_WARN(
+                "HostVideoEncoder: %s open failed (codec=%s, gpu=%s, %dx%d, hdr=%d, yuv444=%d, d3d11=%d, compat=%d): %s (%d)",
+                cand.ffmpegName, cand.codecDisplay,
+                (gpuTarget && !gpuTarget->gpuName.empty()) ? gpuTarget->gpuName.c_str() : "Auto",
+                m_OutWidth, m_OutHeight, wantHdr ? 1 : 0, wantYuv444 ? 1 : 0,
+                usedHwFrames ? 1 : 0, compatMode ? 1 : 0, errBuf, openErr);
             avcodec_free_context(&ctx);
             if (isNvenc && !compatMode)
             {
@@ -1054,8 +1045,6 @@ namespace osmium
             }
             if (usedDerivedDevice && !compatMode && gpuTarget && gpuTarget->sameVendorSingleGpu)
             {
-                // Single GPU of this vendor: retry once without explicit derived hw_device_ctx in case
-                // a driver prefers self-initializing AMF/oneVPL directly on the sole adapter.
                 EncoderGpuTarget unpinned = *gpuTarget;
                 unpinned.device = nullptr;
                 return TryOpenCandidate(cand, fps, bitrateKbps, wantHdr, wantYuv444, &unpinned, false, true);
@@ -1230,7 +1219,7 @@ namespace osmium
             if (!sameDevice) return false;
             auto* target = reinterpret_cast<ID3D11Texture2D*>(m_HardwareFrame->data[0]);
             const auto slice = static_cast<UINT>(reinterpret_cast<intptr_t>(m_HardwareFrame->data[1]));
-            // The encoder retains its own pooled texture while capture reuses its converter output.
+
             d3d->lock(d3d->lock_ctx);
             d3d->device_context->CopySubresourceRegion(target, slice, 0, 0, 0, nv12Texture, 0, nullptr);
             d3d->unlock(d3d->lock_ctx);
@@ -1353,8 +1342,8 @@ namespace osmium
                 {
                     m_ConsecutiveForcedIdrMisses = 0;
                 }
-                // Hardware encoders return packets one or more frames late, so judge a forced IDR
-                // by the packet of the forced frame itself, not by whatever the same call drained.
+
+
                 if (m_PendingForcedPts >= 0 &&
                     (m_Pkt->pts == AV_NOPTS_VALUE || m_Pkt->pts >= m_PendingForcedPts))
                 {
@@ -1370,7 +1359,7 @@ namespace osmium
                                 m_EncoderName.c_str(), m_Pkt->size, m_ForcedIdrMissCount,
                                 m_ConsecutiveForcedIdrMisses);
                         }
-                        // Retry once, without looping forever on an encoder that never complies.
+
                         if (m_ConsecutiveForcedIdrMisses == 1) m_ForceIdr.store(true);
                     }
                 }

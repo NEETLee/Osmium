@@ -37,9 +37,9 @@ internal static class UpdateService
         var manifest = await response.Content.ReadFromJsonAsync<UpdateResponse>(cancellationToken: token)
             .ConfigureAwait(false);
         var release = manifest is { Ok: true } ? manifest.Data : null;
-        return release != null &&
-               Version.TryParse(release.Version, out var latest) && latest.Build >= 0 && latest.Revision < 0 &&
-               Version.TryParse(currentVersion, out var current) && latest > current
+        var latest = Osmium.Core.Models.AppVersionInfo.ParseFourPart(release?.Version);
+        var current = Osmium.Core.Models.AppVersionInfo.ParseFourPart(currentVersion);
+        return release != null && latest != null && current != null && latest > current
             ? release
             : null;
     }

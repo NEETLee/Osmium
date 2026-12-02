@@ -1,18 +1,19 @@
 #pragma once
 
-// Socket-free NAT classification and EasyTier-inspired punch planning shared by
-// the Windows (OsmiumTransport) and Android/macOS (MobileTransport) transports.
+
+
 //
-// Wire compatibility:
-// - Symmetric NAT is advertised as one extra candidate whose type is "nat-sh"
-//   (hard) or "nat-s+N"/"nat-s-N" (predictable step N). Its ip/port is a second
-//   mapped endpoint, so older peers simply punch one more address.
-// - Cone or undetermined NATs advertise nothing extra, matching older peers.
-// - PunchAck byte[7] carries optional flags (kPunchFlagNominate = 0x01) ignored
-//   by older peers while allowing updated peers to agree on one exact path.
+
+
+
+
+
+
+
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +25,86 @@
 namespace osmium::natpunch
 {
     constexpr uint8_t kPunchFlagNominate = 0x01;
+    constexpr uint64_t kRouterPressureCooldownMs = 30ULL * 60ULL * 1000ULL;
+
+    enum class PunchBudgetProfile : uint8_t
+    {
+        Balanced,
+        Conservative
+    };
+
+    inline const char* PunchBudgetProfileName(PunchBudgetProfile p)
+    {
+        return (p == PunchBudgetProfile::Conservative) ? "conservative" : "balanced";
+    }
+
+    enum class PeerPortCluster : uint8_t
+    {
+        Unknown,
+        TightPba1k,
+        MediumPba4k,
+        Wide
+    };
+
+    inline PeerPortCluster ClassifyPortCluster(uint16_t h1, uint16_t h2)
+    {
+        if (h1 < 1024 || h2 < 1024 || h1 == h2) return PeerPortCluster::Unknown;
+        const int diff = std::abs(static_cast<int>(h1) - static_cast<int>(h2));
+        if (diff <= 1024 && (h1 >> 10) == (h2 >> 10)) return PeerPortCluster::TightPba1k;
+        if (diff <= 4096) return PeerPortCluster::MediumPba4k;
+        return PeerPortCluster::Wide;
+    }
+
+    
+    
+    
+    
+    inline std::atomic<bool>& ConservativePunchOverrideFlag()
+    {
+        static std::atomic<bool> flag{false};
+        return flag;
+    }
+
+    inline std::atomic<uint64_t>& RouterPressureUntilMsFlag()
+    {
+        static std::atomic<uint64_t> untilMs{0};
+        return untilMs;
+    }
+
+    inline void SetConservativePunchMode(bool enabled)
+    {
+        ConservativePunchOverrideFlag().store(enabled, std::memory_order_relaxed);
+    }
+
+    inline bool IsConservativePunchOverride()
+    {
+        return ConservativePunchOverrideFlag().load(std::memory_order_relaxed);
+    }
+
+    inline void RecordRouterNatPressure(uint64_t nowMs, uint64_t cooldownMs = kRouterPressureCooldownMs)
+    {
+        const uint64_t target = nowMs + cooldownMs;
+        uint64_t prev = RouterPressureUntilMsFlag().load(std::memory_order_relaxed);
+        while (prev < target &&
+               !RouterPressureUntilMsFlag().compare_exchange_weak(prev, target, std::memory_order_relaxed))
+        {
+        }
+    }
+
+    inline void ClearRouterNatPressure()
+    {
+        RouterPressureUntilMsFlag().store(0, std::memory_order_relaxed);
+    }
+
+    inline PunchBudgetProfile GetEffectivePunchProfile(uint64_t nowMs)
+    {
+        if (IsConservativePunchOverride()) return PunchBudgetProfile::Conservative;
+        if (nowMs < RouterPressureUntilMsFlag().load(std::memory_order_relaxed))
+        {
+            return PunchBudgetProfile::Conservative;
+        }
+        return PunchBudgetProfile::Balanced;
+    }
 
     enum class NatKind : uint8_t
     {
@@ -65,10 +146,10 @@ namespace osmium::natpunch
 
     struct StunObservation
     {
-        int sendSeq = -1; // order of the first request sent to this server; -1 if unknown
-        uint32_t serverIp = 0; // host byte order
+        int sendSeq = -1; 
+        uint32_t serverIp = 0; 
         uint16_t serverPort = 0;
-        uint32_t mappedIp = 0; // host byte order
+        uint32_t mappedIp = 0; 
         uint16_t mappedPort = 0;
     };
 
@@ -76,16 +157,19 @@ namespace osmium::natpunch
     {
         NatKind kind = NatKind::Unknown;
         NatFiltering filtering = NatFiltering::Unknown;
-        int delta = 0; // port step per new mapping (SymEasy only)
-        uint32_t publicIp = 0; // host byte order
-        uint16_t basePort = 0; // most recently allocated mapping
+        int delta = 0; 
+        uint32_t publicIp = 0; 
+        uint16_t basePort = 0; 
+        uint16_t portSpan = 0; 
+        bool portPreserving = false; 
     };
 
     constexpr int kMaxEasyStep = 15;
     constexpr int kMaxEasySpan = 32;
     constexpr const char* kNatTypePrefix = "nat-s";
 
-    inline NatInfo ClassifyNat(const std::vector<StunObservation>& raw, uint16_t extraBindPort = 0)
+    inline NatInfo ClassifyNat(const std::vector<StunObservation>& raw, uint16_t extraBindPort = 0,
+                               uint16_t localPrimaryPort = 0, uint16_t extraLocalPort = 0)
     {
         std::vector<StunObservation> obs;
         for (const auto& o : raw)
@@ -106,10 +190,10 @@ namespace osmium::natpunch
         NatInfo info;
         if (obs.empty()) return info;
 
-        // Group by mappedIp to stay immune to split-tunnel proxies / dual-WAN
-        // (e.g. domestic STUN servers returning the real ISP IP while a foreign
-        // STUN server traverses a proxy). If a single public IP has >=2 agreeing
-        // STUN servers, classify using that dominant group.
+        
+        
+        
+        
         struct IpGroup
         {
             uint32_t ip = 0;
@@ -161,10 +245,11 @@ namespace osmium::natpunch
         info.basePort = latest->mappedPort;
         if (obs.size() < 2) return info;
 
-        // Multiple distinct public IPs with no IP backed by >=2 servers: rotating CGNAT IP pool.
+        
         if (groups.size() > 1 && bestGroup->items.size() < 2)
         {
             info.kind = NatKind::SymHard;
+            info.portSpan = 65535;
             return info;
         }
 
@@ -177,6 +262,14 @@ namespace osmium::natpunch
             minPort = (std::min)(minPort, o.mappedPort);
             maxPort = (std::max)(maxPort, o.mappedPort);
         }
+        uint16_t effMin = minPort;
+        uint16_t effMax = maxPort;
+        if (extraBindPort != 0)
+        {
+            effMin = (std::min)(effMin, extraBindPort);
+            effMax = (std::max)(effMax, extraBindPort);
+        }
+        info.portSpan = static_cast<uint16_t>(effMax - effMin);
         if (samePort)
         {
             info.kind = NatKind::Cone;
@@ -185,7 +278,31 @@ namespace osmium::natpunch
 
         info.kind = NatKind::SymHard;
 
-        // Check sendSeq-ordered monotonicity first.
+        
+        
+        
+        
+        if (extraBindPort >= 1024 && extraLocalPort >= 1024 && extraBindPort == extraLocalPort)
+        {
+            bool primaryMatched = (localPrimaryPort == 0);
+            if (!primaryMatched)
+            {
+                for (const auto& o : active)
+                {
+                    if (o.mappedPort == localPrimaryPort)
+                    {
+                        primaryMatched = true;
+                        break;
+                    }
+                }
+            }
+            if (primaryMatched)
+            {
+                info.portPreserving = true;
+            }
+        }
+
+        
         std::vector<StunObservation> seq;
         for (const auto& o : active)
         {
@@ -228,9 +345,9 @@ namespace osmium::natpunch
             }
         }
 
-        // EasyTier-style extra-socket bind confirmation: even if concurrent STUN
-        // packets arrived reordered, tightly clustered same-socket ports followed
-        // by a nearby monotonic port on a brand-new socket prove Easy Symmetric NAT.
+        
+        
+        
         if (extraBindPort != 0 && static_cast<int>(maxPort) - static_cast<int>(minPort) <= kMaxEasySpan)
         {
             if (extraBindPort > maxPort && static_cast<int>(extraBindPort - maxPort) < 100)
@@ -247,7 +364,7 @@ namespace osmium::natpunch
                 info.basePort = extraBindPort;
                 return info;
             }
-            // Extra socket jumped randomly (>100 ports or opposite direction): truly Hard Symmetric.
+            
             return info;
         }
 
@@ -259,9 +376,9 @@ namespace osmium::natpunch
         return info;
     }
 
-    // Port for the advertised "nat-s*" candidate: the latest mapping on targetIp
-    // (if non-zero) that differs from srflxPort, so the signaling server's ip:port
-    // de-duplication keeps both srflx and nat-s*.
+    
+    
+    
     inline uint16_t NatCandidatePort(const std::vector<StunObservation>& obs, uint16_t srflxPort,
                                      uint32_t targetIp = 0, uint16_t preferredPort = 0)
     {
@@ -283,21 +400,30 @@ namespace osmium::natpunch
 
     inline std::string EncodeNatType(const NatInfo& info)
     {
-        if (info.kind == NatKind::SymHard) return "nat-sh";
+        if (info.kind == NatKind::SymHard) return info.portPreserving ? "nat-shp" : "nat-sh";
         if (info.kind != NatKind::SymEasy) return {};
         char buf[16];
         std::snprintf(buf, sizeof(buf), "nat-s%+d", info.delta);
         return buf;
     }
 
-    inline bool DecodeNatType(const std::string& type, NatKind& kind, int& delta)
+    inline bool DecodeNatType(const std::string& type, NatKind& kind, int& delta,
+                              bool* outPortPreserving = nullptr)
     {
+        if (outPortPreserving) *outPortPreserving = false;
         if (type.rfind(kNatTypePrefix, 0) != 0) return false;
         const std::string rest = type.substr(5);
         if (rest == "h")
         {
             kind = NatKind::SymHard;
             delta = 0;
+            return true;
+        }
+        if (rest == "hp")
+        {
+            kind = NatKind::SymHard;
+            delta = 0;
+            if (outPortPreserving) *outPortPreserving = true;
             return true;
         }
         if (rest.size() < 2 || (rest[0] != '+' && rest[0] != '-')) return false;
@@ -311,11 +437,12 @@ namespace osmium::natpunch
 
     enum class PunchMode : uint8_t
     {
-        Standard,           // Cone/Unknown <-> Cone/Unknown
-        SymToCone_SymSide,  // Local=Sym, Peer=Cone/Unknown: open N sockets -> peer's fixed srflx
-        SymToCone_ConeSide, // Local=Cone/Unknown, Peer=Sym: 1 socket -> predicted + prioritized sweep
-        BothEasySym,        // Local=SymEasy, Peer=SymEasy: EasyTier multi-socket anchor collision
-        SymToSymHard        // SymEasy<->SymHard or SymHard<->SymHard: router-safe prioritized sweep
+        Standard,           
+        SymToCone_SymSide,  
+        SymToCone_ConeSide, 
+        BothEasySym,        
+        PortPreservingBoth, 
+        SymToSymHard        
     };
 
     inline const char* PunchModeName(PunchMode mode)
@@ -325,55 +452,98 @@ namespace osmium::natpunch
         case PunchMode::SymToCone_SymSide: return "sym->cone(sym)";
         case PunchMode::SymToCone_ConeSide: return "sym->cone(cone)";
         case PunchMode::BothEasySym: return "easy-sym<->easy-sym";
+        case PunchMode::PortPreservingBoth: return "port-preserving<->port-preserving";
         case PunchMode::SymToSymHard: return "sym<->sym-hard";
         default: return "standard";
         }
     }
 
+    
+    
+    inline uint16_t DeterministicPunchBasePort(const uint8_t sessionToken[16])
+    {
+        uint32_t h = 2166136261u;
+        if (sessionToken)
+        {
+            for (int i = 0; i < 16; ++i)
+            {
+                h ^= sessionToken[i];
+                h *= 16777619u;
+            }
+        }
+        return static_cast<uint16_t>(41000u + (h % 16000u));
+    }
+
     struct PunchPlan
     {
         PunchMode mode = PunchMode::Standard;
-        int extraSockets = 0;           // extra local UDP sockets, each gets its own NAT mapping
-        bool sweepPorts = false;        // probe shuffled/prioritized ports on peer's public IP
-        int sweepPortsPerSocket = 0;    // how many ports each active socket probes per attempt
-        int sweepSpreadMs = 1800;       // pacing window for sweep probes
-        int sweepDelayMs = 0;           // delay before starting sweep (e.g. let predicted window run first)
-        bool sprayPeerPorts = false;    // spray predicted window peerPorts on peer's public IP
+        PunchBudgetProfile profile = PunchBudgetProfile::Balanced;
+        int extraSockets = 0;               
+        bool useDeterministicLocalPorts = false; 
+        bool sweepPorts = false;            
+        int sweepPortsPerSocket = 0;        
+        int sweepPortsPerSocketRetry = 0;   
+        int sweepSpreadMs = 1800;           
+        int sweepDelayMs = 0;               
+        bool sprayPeerPorts = false;        
         std::vector<uint16_t> peerPorts;
-        std::vector<uint16_t> anchorWave0; // BothEasySym deterministic wave 0 target ports
-        std::vector<uint16_t> anchorWave1; // BothEasySym deterministic wave 1 target ports
-        int anchorWave1DelayMs = 350;
+        std::vector<uint16_t> anchorWave0;  
+        std::vector<uint16_t> anchorWave1;  
+        int anchorWave1DelayMs = 300;
         int minTimeoutMs = 0;
 
         bool IsDefault() const { return mode == PunchMode::Standard; }
     };
 
+    inline int SweepPortsForAttempt(const PunchPlan& plan, int attempt)
+    {
+        return (attempt <= 1) ? plan.sweepPortsPerSocket : plan.sweepPortsPerSocketRetry;
+    }
+
     constexpr int kSprayIntervalMs = 140;
 
-    // EasyTier-inspired NAT traversal budgets (tuned for high collision probability
-    // WITHOUT overflowing home router / CGNAT conntrack tables):
-    // - SymToCone_SymSide: 96 extra sockets (+1 main = 97) sending ONLY to peer's
-    //   fixed srflx port => only 97 NAT entries total.
-    // - SymToCone_ConeSide: 1 socket sending to 1,800 prioritized ports per attempt
-    //   => 93.3% 1-attempt / 99.55% 2-attempt hit rate on full 64k space, >99.9% on
-    //   ephemeral/PBA ranges, at a gentle ~1,000 pps (~24 KB/s).
-    // - BothEasySym: 80 extra sockets targeting parity-safe deterministic anchors
-    //   (81-324 NAT entries in Waves 0-1), falling back to a gentle sweep in Wave 2.
-    // - SymToSymHard: 64 extra sockets x 48 prioritized ports (~3,120 flows, safe for
-    //   home routers and CGNAT PBA blocks).
+    
+    
+    
+    
+    
+    
+    
     constexpr int kSymToConeSockets = 96;
+    constexpr int kSymToConeSocketsConservative = 64;
     constexpr int kSymToConeSweepPorts = 1800;
+    constexpr int kSymToConeSweepPortsConservative = 1200;
     constexpr int kSymToConeSweepSpreadMs = 1800;
 
     constexpr int kBothEasySymSockets = 84;
-    constexpr int kBothEasySymFallbackPortsPerSocket = 28;
-    constexpr int kBothEasySymFallbackSpreadMs = 1400;
+    constexpr int kBothEasySymSocketsConservative = 64;
+    constexpr int kBothEasySymFallbackPortsPerSocket = 16;
+    constexpr int kBothEasySymFallbackPortsPerSocketRetry = 8;
+    constexpr int kBothEasySymFallbackSpreadMs = 1500;
 
-    constexpr int kHardSymSockets = 64;
-    constexpr int kHardSymPortsPerSocket = 52;
-    constexpr int kHardSymSpreadMs = 1800;
+    constexpr int kHardSymSocketsPba4k = 48;
+    constexpr int kHardSymPortsPba4k = 34;
+    constexpr int kHardSymPortsPba4kRetry = 24;
+    constexpr int kHardSymSpreadMsPba4k = 2100;
 
-    // Legacy constants kept for compatibility with callers/tests.
+    constexpr int kHardSymSocketsPba1k = 32;
+    constexpr int kHardSymPortsPba1k = 32;
+    constexpr int kHardSymPortsPba1kRetry = 22;
+    constexpr int kHardSymSpreadMsPba1k = 1900;
+
+    constexpr int kHardSymSocketsWide = 16;
+    constexpr int kHardSymPortsWide = 18;
+    constexpr int kHardSymSpreadMsWide = 1600;
+
+    constexpr int kHardSymSocketsConservative = 24;
+    constexpr int kHardSymPortsConservative = 22;
+    constexpr int kHardSymPortsConservativeRetry = 8;
+    constexpr int kHardSymSpreadMsConservative = 2000;
+
+    
+    constexpr int kHardSymSockets = kHardSymSocketsPba4k;
+    constexpr int kHardSymPortsPerSocket = kHardSymPortsPba4k;
+    constexpr int kHardSymSpreadMs = kHardSymSpreadMsPba4k;
     constexpr int kBlastSockets = kSymToConeSockets;
     constexpr int kBlastPortsPerSocket = kHardSymPortsPerSocket;
     constexpr int kBlastSpreadMs = kHardSymSpreadMs;
@@ -386,8 +556,8 @@ namespace osmium::natpunch
         const int step = std::abs(delta);
         const int span = (std::min)(maxPorts, (std::max)(step * 40, 120));
 
-        // Probe multiples of step first so the exact stride hits immediately,
-        // then fill intermediate offsets to survive minor background traffic drift.
+        
+        
         if (step > 1)
         {
             for (int k = step; k <= span; k += step)
@@ -423,10 +593,10 @@ namespace osmium::natpunch
         return out;
     }
 
-    // EasyTier BothEasySym deterministic anchor target: emit exactly ONE port per wave
-    // so every local socket allocates strictly one mapping per wave with zero stride gaps
-    // on delta = ±2/±3/±4 NATs (sending >1 port per socket multiplies stride by N and skips
-    // (N-1)/N of valid external ports!).
+    
+    
+    
+    
     inline std::vector<uint16_t> BuildEasySymAnchorBand(uint16_t base, int delta, int stepOffset)
     {
         std::vector<uint16_t> out;
@@ -437,38 +607,88 @@ namespace osmium::natpunch
         return out;
     }
 
-    // Full EasyTier NAT traversal strategy matrix:
-    // - Cone/Unknown <-> Cone/Unknown: Standard (zero extra sockets).
-    // - Sym <-> Cone/Unknown:
-    //     * Sym side opens 96 extra sockets (+ main = 97) sending ONLY to Cone's srflx.
-    //     * Cone side stays on its single m_Sock4 (preserving its srflx port!) and
-    //       sprays peer's predicted window (if SymEasy) + prioritized birthday sweep.
-    //     (Note: Cone does not emit nat-s*, so Sym sees peerKind==Unknown -> automatic
-    //      complementary role selection with 100% wire compatibility!)
-    // - SymEasy <-> SymEasy:
-    //     * EasyTier BothEasySym: 80 sockets targeting parity-safe deterministic anchors
-    //       in Waves 0-1, plus controlled fallback sweep in Wave 2.
-    // - SymHard <-> SymEasy / SymHard <-> SymHard:
-    //     * Router-safe 64 sockets x 48 prioritized sweep ports (PBA -> ephemeral -> full).
-    inline PunchPlan PlanPunch(const NatInfo& local, NatKind peerKind, int peerDelta, uint16_t peerBasePort)
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    inline PunchPlan PlanPunch(
+        const NatInfo& local,
+        NatKind peerKind,
+        int peerDelta,
+        uint16_t peerBasePort,
+        uint16_t peerAltPort = 0,
+        PunchBudgetProfile profile = PunchBudgetProfile::Balanced,
+        bool peerPortPreserving = false)
     {
         auto isSym = [](NatKind k) { return k == NatKind::SymEasy || k == NatKind::SymHard; };
         const bool localSym = isSym(local.kind);
         const bool peerSym = isSym(peerKind);
+        const bool conservative = (profile == PunchBudgetProfile::Conservative);
 
         PunchPlan plan;
+        plan.profile = profile;
         if (!localSym && !peerSym)
         {
-            return plan; // Standard
+            return plan; 
+        }
+
+        
+        
+        if (localSym && peerSym)
+        {
+            const bool localPp = (local.kind == NatKind::SymHard && local.portPreserving);
+            const bool peerPp = (peerKind == NatKind::SymHard && peerPortPreserving);
+            if (localPp && peerPp)
+            {
+                plan.mode = PunchMode::PortPreservingBoth;
+                plan.extraSockets = 24;
+                plan.useDeterministicLocalPorts = true;
+                plan.sweepPorts = false;
+                plan.minTimeoutMs = 2000;
+                return plan;
+            }
+            if (localPp && !peerPp)
+            {
+                plan.mode = PunchMode::SymToCone_ConeSide;
+                plan.extraSockets = 0;
+                plan.sweepPorts = true;
+                plan.sweepPortsPerSocket = conservative ? kSymToConeSweepPortsConservative : kSymToConeSweepPorts;
+                plan.sweepPortsPerSocketRetry = plan.sweepPortsPerSocket;
+                plan.sweepSpreadMs = conservative ? 2000 : kSymToConeSweepSpreadMs;
+                if (peerKind == NatKind::SymEasy && peerDelta != 0 && peerBasePort != 0)
+                {
+                    plan.peerPorts = PredictWindow(peerBasePort, peerDelta, conservative ? 200 : 320, 16);
+                    plan.sprayPeerPorts = true;
+                    plan.sweepDelayMs = 350;
+                }
+                plan.minTimeoutMs = 2400;
+                return plan;
+            }
+            if (!localPp && peerPp)
+            {
+                plan.mode = PunchMode::SymToCone_SymSide;
+                plan.extraSockets = conservative ? kSymToConeSocketsConservative : kSymToConeSockets;
+                plan.sweepPorts = false;
+                plan.minTimeoutMs = 2400;
+                return plan;
+            }
         }
 
         if (localSym && !peerSym)
         {
-            // EasyTier SymToCone (Symmetric client side):
-            // Open many local sockets so we hold ~97 live mappings aimed at peer's
-            // single fixed Cone port; peer's Cone socket sprays ports to hit any of them.
+            
+            
             plan.mode = PunchMode::SymToCone_SymSide;
-            plan.extraSockets = kSymToConeSockets;
+            plan.extraSockets = conservative ? kSymToConeSocketsConservative : kSymToConeSockets;
             plan.sweepPorts = false;
             plan.minTimeoutMs = 2400;
             return plan;
@@ -476,73 +696,138 @@ namespace osmium::natpunch
 
         if (!localSym && peerSym)
         {
-            // EasyTier SymToCone (Cone server side):
-            // MUST stay on m_Sock4 (extraSockets = 0) so our Cone NAT keeps the exact
-            // external port peer's 97 sockets are punching!
+            
+            
+            
             plan.mode = PunchMode::SymToCone_ConeSide;
             plan.extraSockets = 0;
             plan.sweepPorts = true;
-            plan.sweepPortsPerSocket = kSymToConeSweepPorts;
-            plan.sweepSpreadMs = kSymToConeSweepSpreadMs;
+            plan.sweepPortsPerSocket = conservative ? kSymToConeSweepPortsConservative : kSymToConeSweepPorts;
+            plan.sweepPortsPerSocketRetry = plan.sweepPortsPerSocket;
+            plan.sweepSpreadMs = conservative ? 2000 : kSymToConeSweepSpreadMs;
             if (peerKind == NatKind::SymEasy && peerDelta != 0 && peerBasePort != 0)
             {
-                plan.peerPorts = PredictWindow(peerBasePort, peerDelta, 320, 16);
+                plan.peerPorts = PredictWindow(peerBasePort, peerDelta, conservative ? 200 : 320, 16);
                 plan.sprayPeerPorts = true;
                 plan.sweepDelayMs = 350;
             }
             else if (local.filtering == NatFiltering::FullCone ||
                      local.filtering == NatFiltering::RestrictedCone)
             {
-                // Full/Address-Restricted Cone accepts peer's first packet directly in 1 RTT.
+                
                 plan.sweepDelayMs = 120;
             }
             plan.minTimeoutMs = 2400;
             return plan;
         }
 
-        // Both sides are Symmetric.
+        
         if (local.kind == NatKind::SymEasy && peerKind == NatKind::SymEasy &&
             peerDelta != 0 && peerBasePort != 0)
         {
-            // Wave 0 (+45*delta, 85 sockets) guarantees collision for any drift in [0..41]
-            // with only ~87 NAT entries. Wave 1 (+165*delta at 300ms) guarantees collision
-            // for any asymmetric drift pair (driftA, driftB) in [0..75] x [0..75] (~172 entries).
+            
+            
+            
             plan.mode = PunchMode::BothEasySym;
-            plan.extraSockets = kBothEasySymSockets;
-            plan.anchorWave0 = BuildEasySymAnchorBand(peerBasePort, peerDelta, 45);
-            plan.anchorWave1 = BuildEasySymAnchorBand(peerBasePort, peerDelta, 165);
+            plan.extraSockets = conservative ? kBothEasySymSocketsConservative : kBothEasySymSockets;
+            plan.anchorWave0 = BuildEasySymAnchorBand(peerBasePort, peerDelta, conservative ? 35 : 45);
+            plan.anchorWave1 = BuildEasySymAnchorBand(peerBasePort, peerDelta, conservative ? 125 : 165);
             plan.anchorWave1DelayMs = 300;
-            plan.peerPorts = PredictWindow(peerBasePort, peerDelta, 160, 8);
+            plan.peerPorts = PredictWindow(peerBasePort, peerDelta, conservative ? 96 : 160, 8);
             plan.sweepPorts = true;
             plan.sweepDelayMs = 700;
-            plan.sweepPortsPerSocket = kBothEasySymFallbackPortsPerSocket;
+            plan.sweepPortsPerSocket = conservative ? 8 : kBothEasySymFallbackPortsPerSocket;
+            plan.sweepPortsPerSocketRetry = conservative ? 4 : kBothEasySymFallbackPortsPerSocketRetry;
             plan.sweepSpreadMs = kBothEasySymFallbackSpreadMs;
             plan.minTimeoutMs = 2400;
             return plan;
         }
 
         plan.mode = PunchMode::SymToSymHard;
-        plan.extraSockets = kHardSymSockets;
         plan.sweepPorts = true;
-        plan.sweepPortsPerSocket = kHardSymPortsPerSocket;
-        plan.sweepSpreadMs = kHardSymSpreadMs;
-        if (peerKind == NatKind::SymEasy && peerDelta != 0 && peerBasePort != 0)
-        {
-            plan.peerPorts = PredictWindow(peerBasePort, peerDelta, 160, 8);
-            plan.sprayPeerPorts = true;
-            plan.sweepDelayMs = 250;
-        }
         plan.minTimeoutMs = 2400;
+
+        const bool isHardVsEasy = (local.kind == NatKind::SymEasy) != (peerKind == NatKind::SymEasy);
+        if (isHardVsEasy)
+        {
+            if (peerKind == NatKind::SymEasy && peerDelta != 0 && peerBasePort != 0)
+            {
+                plan.extraSockets = conservative ? 16 : 28;
+                plan.peerPorts = PredictWindow(peerBasePort, peerDelta, conservative ? 96 : 160, 8);
+                plan.sprayPeerPorts = true;
+                plan.sweepDelayMs = 250;
+                plan.sweepPortsPerSocket = conservative ? 14 : 22;
+                plan.sweepPortsPerSocketRetry = conservative ? 6 : 10;
+                plan.sweepSpreadMs = 2000;
+            }
+            else
+            {
+                plan.extraSockets = conservative ? 20 : 32;
+                plan.sweepPortsPerSocket = conservative ? 16 : 24;
+                plan.sweepPortsPerSocketRetry = conservative ? 6 : 12;
+                plan.sweepSpreadMs = 2000;
+            }
+            return plan;
+        }
+
+        
+        
+        
+        const PeerPortCluster peerCluster = ClassifyPortCluster(peerBasePort, peerAltPort);
+        const bool localWide = (local.portSpan > 4096);
+        const bool localTight1k = (local.portSpan > 0 && local.portSpan <= 1024);
+
+        if (localWide || peerCluster == PeerPortCluster::Wide)
+        {
+            plan.extraSockets = kHardSymSocketsWide;
+            plan.sweepPortsPerSocket = conservative ? 10 : kHardSymPortsWide;
+            plan.sweepPortsPerSocketRetry = 0; 
+            plan.sweepSpreadMs = kHardSymSpreadMsWide;
+            return plan;
+        }
+
+        if (conservative)
+        {
+            plan.extraSockets = kHardSymSocketsConservative;
+            plan.sweepPortsPerSocket = kHardSymPortsConservative;
+            plan.sweepPortsPerSocketRetry = kHardSymPortsConservativeRetry; 
+            plan.sweepSpreadMs = kHardSymSpreadMsConservative;
+            return plan;
+        }
+
+        if (peerCluster == PeerPortCluster::TightPba1k && (localTight1k || local.portSpan == 0))
+        {
+            plan.extraSockets = kHardSymSocketsPba1k;
+            plan.sweepPortsPerSocket = kHardSymPortsPba1k;
+            plan.sweepPortsPerSocketRetry = kHardSymPortsPba1kRetry; 
+            plan.sweepSpreadMs = kHardSymSpreadMsPba1k;
+            return plan;
+        }
+
+        if (peerCluster == PeerPortCluster::MediumPba4k || peerCluster == PeerPortCluster::TightPba1k)
+        {
+            plan.extraSockets = kHardSymSocketsPba4k;
+            plan.sweepPortsPerSocket = kHardSymPortsPba4k;
+            plan.sweepPortsPerSocketRetry = kHardSymPortsPba4kRetry; 
+            plan.sweepSpreadMs = kHardSymSpreadMsPba4k;
+            return plan;
+        }
+
+        
+        plan.extraSockets = 32;
+        plan.sweepPortsPerSocket = 24;
+        plan.sweepPortsPerSocketRetry = 12;
+        plan.sweepSpreadMs = 1900;
         return plan;
     }
 
-    // Prioritized shuffled sweep over the full non-privileged port space [1024..65535].
-    // Every port in [1024..65535] appears exactly once per cycle, ordered so high-probability
-    // real-world NAT port pools are probed first:
-    //   Tier A: CGNAT Port Block Allocation (PBA) window if two observed peer ports lie within 4096.
-    //   Tier B: IANA/Windows/macOS/BSD ephemeral range [49152..65535] if observed ports fall inside.
-    //   Tier C: Linux/OpenWrt/Android ephemeral range [32768..60999] if observed ports fall inside.
-    //   Tier D: All remaining ports in [1024..65535].
+    
+    
+    
+    
+    
+    
+    
     class PortSweep
     {
     public:
@@ -589,16 +874,26 @@ namespace osmium::natpunch
                 m_Ports.insert(m_Ports.end(), chunk.begin(), chunk.end());
             };
 
-            // Tier A: Carrier CGNAT Port Block Allocation (PBA) cluster.
-            // Probe power-of-2 aligned 1024-port and 4096-port blocks first (100% density for
-            // RFC 6431/7422 CGNAT PBA) before expanding to ±2048 for unaligned clusters.
+            
+            
+            
             if (hasH1 && hasH2)
             {
                 const int diff = std::abs(static_cast<int>(hintPort1) - static_cast<int>(hintPort2));
+                if (diff <= 512 && (hintPort1 >> 9) == (hintPort2 >> 9))
+                {
+                    const uint16_t blkLo = static_cast<uint16_t>(hintPort1 & ~511u);
+                    appendRange(blkLo, static_cast<uint16_t>(blkLo + 511u));
+                }
                 if (diff <= 1024 && (hintPort1 >> 10) == (hintPort2 >> 10))
                 {
                     const uint16_t blkLo = static_cast<uint16_t>(hintPort1 & ~1023u);
                     appendRange(blkLo, static_cast<uint16_t>(blkLo + 1023u));
+                }
+                if (diff <= 2048 && (hintPort1 >> 11) == (hintPort2 >> 11))
+                {
+                    const uint16_t blkLo = static_cast<uint16_t>(hintPort1 & ~2047u);
+                    appendRange(blkLo, static_cast<uint16_t>(blkLo + 2047u));
                 }
                 if (diff <= 4096 && (hintPort1 >> 12) == (hintPort2 >> 12))
                 {
@@ -628,17 +923,17 @@ namespace osmium::natpunch
                 return hasH1 || hasH2;
             };
 
-            // Tier B: IANA / Windows / macOS / BSD ephemeral range.
+            
             if (allHintsIn(49152, 65535))
             {
                 appendRange(49152, 65535);
             }
-            // Tier C: Linux / OpenWrt / Android ephemeral range.
+            
             if (allHintsIn(32768, 60999))
             {
                 appendRange(32768, 60999);
             }
-            // Tier D: Remaining ports in [1024..65535].
+            
             appendRange(kMinPort, kMaxPort);
             m_Cursor = 0;
         }
@@ -658,7 +953,7 @@ namespace osmium::natpunch
         size_t m_Cursor = 0;
     };
 
-    // Ports each socket owes at `elapsedMs` into a sweep window (linear ramp, capped).
+    
     inline int SweepProbesDue(uint64_t elapsedMs, int totalPorts, int spreadMs)
     {
         if (totalPorts <= 0) return 0;
@@ -686,9 +981,9 @@ namespace osmium::natpunch
     {
         if ((ipHost >> 24) == 0 || ipHost >= 0xE0000000U) return IPv4Class::Invalid;
         if ((ipHost >> 24) == 127) return IPv4Class::Loopback;
-        if ((ipHost & 0xFFC00000U) == 0x64400000U) return IPv4Class::SharedCgnat; // 100.64.0.0/10 (RFC 6598 / Tailscale)
-        if ((ipHost >> 16) == 0xA9FEU) return IPv4Class::Invalid;                 // 169.254.0.0/16
-        if ((ipHost & 0xFFFE0000U) == 0xC6120000U) return IPv4Class::Invalid;     // 198.18.0.0/15
+        if ((ipHost & 0xFFC00000U) == 0x64400000U) return IPv4Class::SharedCgnat; 
+        if ((ipHost >> 16) == 0xA9FEU) return IPv4Class::Invalid;                 
+        if ((ipHost & 0xFFFE0000U) == 0xC6120000U) return IPv4Class::Invalid;     
         if ((ipHost & 0xFFFFFF00U) == 0xC0000000U ||
             (ipHost & 0xFFFFFF00U) == 0xC0000200U ||
             (ipHost & 0xFFFFFF00U) == 0xC6336400U ||
@@ -712,7 +1007,7 @@ namespace osmium::natpunch
                (ipAHost & 0xFFFFFF00U) == (ipBHost & 0xFFFFFF00U);
     }
 
-    // STUN reflexive addresses inside 100.64/10 are carrier CGNAT, not reachable overlay peers.
+    
     inline bool IsValidStunMappedIPv4(uint32_t ipHost)
     {
         const IPv4Class cls = ClassifyIPv4(ipHost);
@@ -731,8 +1026,8 @@ namespace osmium::natpunch
         return out;
     }
 
-    // Local TUN proxy adapters (Clash/Mihomo/sing-box/v2ray) carry fake/local tunnel IPs
-    // (like fdfe:dcba:9876::1 or 198.18.0.1), never peer-to-peer mesh routes.
+    
+    
     inline bool IsLocalProxyAdapterText(const char* text)
     {
         const std::string lower = ToLowerAscii(text);
@@ -748,8 +1043,8 @@ namespace osmium::natpunch
         return false;
     }
 
-    // Host-only hypervisor / container virtual switches should be deprioritized behind
-    // physical LAN NICs and public srflx candidates so they never crowd out real routes.
+    
+    
     inline bool IsHypervisorVirtualAdapterText(const char* text)
     {
         const std::string lower = ToLowerAscii(text);
@@ -855,15 +1150,15 @@ namespace osmium::natpunch
     {
         if (!b) return false;
         if ((b[0] & 0xE0) != 0x20) return false;
-        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00) return false; // Teredo
-        if (b[0] == 0x20 && b[1] == 0x02) return false; // 6to4
-        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8) return false; // Documentation
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00) return false; 
+        if (b[0] == 0x20 && b[1] == 0x02) return false; 
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8) return false; 
         return true;
     }
 
     inline bool IsUniqueLocalIPv6Bytes(const uint8_t b[16])
     {
-        // RFC 4193 fc00::/7 (covers Tailscale fd7a:115c:a1e0::/48, ZeroTier, WireGuard ULA)
+        
         return b && ((b[0] & 0xFE) == 0xFC);
     }
 

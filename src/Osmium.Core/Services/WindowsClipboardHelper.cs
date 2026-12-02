@@ -240,7 +240,7 @@ public static class WindowsClipboardHelper
     {
         if (dibBytes == null || dibBytes.Length < 40) return false;
 
-        // Convert to PNG before locking the clipboard so modern Win11/UWP/Chromium apps also see an image.
+
         TryConvertDibToPng(dibBytes, out byte[]? pngBytes);
         uint headerSize = BinaryPrimitives.ReadUInt32LittleEndian(dibBytes);
         uint primaryDibFormat = headerSize == 124 ? CfDibV5 : CfDib;
@@ -391,10 +391,10 @@ public static class WindowsClipboardHelper
             byte[] dib = new byte[40 + (int)pixelBytes];
             BinaryPrimitives.WriteUInt32LittleEndian(dib.AsSpan(0, 4), 40);
             BinaryPrimitives.WriteInt32LittleEndian(dib.AsSpan(4, 4), w);
-            BinaryPrimitives.WriteInt32LittleEndian(dib.AsSpan(8, 4), h); // bottom-up for widest Win32 compat
+            BinaryPrimitives.WriteInt32LittleEndian(dib.AsSpan(8, 4), h);
             BinaryPrimitives.WriteUInt16LittleEndian(dib.AsSpan(12, 2), 1);
             BinaryPrimitives.WriteUInt16LittleEndian(dib.AsSpan(14, 2), 32);
-            BinaryPrimitives.WriteUInt32LittleEndian(dib.AsSpan(16, 4), 0); // BI_RGB
+            BinaryPrimitives.WriteUInt32LittleEndian(dib.AsSpan(16, 4), 0);
             BinaryPrimitives.WriteUInt32LittleEndian(dib.AsSpan(20, 4), (uint)pixelBytes);
 
             int rowBytes = w * 4;

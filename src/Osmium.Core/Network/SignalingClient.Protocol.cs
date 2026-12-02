@@ -64,7 +64,30 @@ public sealed partial class SignalingClient : IDisposable
             {
                 case "pong":
                 {
+                    if (root.TryGetProperty("clientTs", out var cts) && cts.ValueKind == JsonValueKind.Number &&
+                        cts.TryGetInt64(out long sentTick) && sentTick > 0)
+                    {
+                        long sample = Environment.TickCount64 - sentTick;
+                        if (sample is >= 1 and <= 5000)
+                        {
+                            Interlocked.Exchange(ref _lastSignalingRttMs, (int)sample);
+                        }
+                    }
+
                     MarkHeartbeatAlive();
+                    break;
+                }
+                case "announcement_push":
+                {
+                    if (root.TryGetProperty("announcements", out var annEl) && annEl.ValueKind == JsonValueKind.Array)
+                    {
+                        var list = annEl.Deserialize<List<ServerAnnouncement>>(JsonOpts) ?? [];
+                        if (list.Count > 0)
+                        {
+                            AnnouncementsPushed?.Invoke(list);
+                        }
+                    }
+
                     break;
                 }
                 case "service_policy":
@@ -133,8 +156,8 @@ public sealed partial class SignalingClient : IDisposable
                              !string.Equals(assignedId, _deviceId, StringComparison.Ordinal))
                     {
                         _isTransportRegistered = true;
-                    SetGuestControllerPolicy(root.TryGetProperty("guestControllerEnabled", out var guestSetting) &&
-                                             guestSetting.ValueKind == JsonValueKind.True);
+                        SetGuestControllerPolicy(root.TryGetProperty("guestControllerEnabled", out var guestSetting) &&
+                                                 guestSetting.ValueKind == JsonValueKind.True);
                         _accountAuthenticated = false;
                         _registerInFlight = false;
                         _log.Info(
@@ -517,8 +540,10 @@ public sealed partial class SignalingClient : IDisposable
                                 ? hdn.GetString()
                                 : null,
                         ClientPublicKeyBase64 = root.GetProperty("clientPublicKey").GetString() ?? string.Empty,
-                        EncryptionRequired = root.TryGetProperty("encryptionRequired", out var er) && er.ValueKind == JsonValueKind.True,
-                        RelayOnly = root.TryGetProperty("relayOnly", out var relayOnly) && relayOnly.ValueKind == JsonValueKind.True,
+                        EncryptionRequired = root.TryGetProperty("encryptionRequired", out var er) &&
+                                             er.ValueKind == JsonValueKind.True,
+                        RelayOnly = root.TryGetProperty("relayOnly", out var relayOnly) &&
+                                    relayOnly.ValueKind == JsonValueKind.True,
                         EnableEncryption = !root.TryGetProperty("enableEncryption", out var ce) ||
                                            ce.ValueKind != JsonValueKind.False,
                         SameAccountVerified = root.TryGetProperty("sameAccountVerified", out var sav) &&
@@ -535,7 +560,13 @@ public sealed partial class SignalingClient : IDisposable
                         CandidatesJson = root.TryGetProperty("candidates", out var cands) ? cands.GetRawText() : "[]",
                         ObservedClientIp = root.TryGetProperty("observedClientIp", out var oip)
                             ? oip.GetString() ?? string.Empty
-                            : string.Empty
+                            : string.Empty,
+                        StunHost = root.TryGetProperty("stunHost", out var sh) && sh.ValueKind == JsonValueKind.String
+                            ? sh.GetString() ?? string.Empty
+                            : AdvertisedStunHost,
+                        StunPort = root.TryGetProperty("stunPort", out var sp) && sp.ValueKind == JsonValueKind.Number
+                            ? (ushort)sp.GetInt32()
+                            : AdvertisedStunPort
                     };
                     IncomingConnect?.Invoke(args);
                     break;
@@ -556,8 +587,10 @@ public sealed partial class SignalingClient : IDisposable
                                 : null,
                         HostPublicKeyBase64 = root.GetProperty("hostPublicKey").GetString() ?? string.Empty,
                         HostChallengeNonceBase64 = root.GetProperty("hostChallengeNonce").GetString() ?? string.Empty,
-                        EncryptionRequired = root.TryGetProperty("encryptionRequired", out var er) && er.ValueKind == JsonValueKind.True,
-                        RelayOnly = root.TryGetProperty("relayOnly", out var relayOnly) && relayOnly.ValueKind == JsonValueKind.True,
+                        EncryptionRequired = root.TryGetProperty("encryptionRequired", out var er) &&
+                                             er.ValueKind == JsonValueKind.True,
+                        RelayOnly = root.TryGetProperty("relayOnly", out var relayOnly) &&
+                                    relayOnly.ValueKind == JsonValueKind.True,
                         EnableEncryption = !root.TryGetProperty("enableEncryption", out var he) ||
                                            he.ValueKind != JsonValueKind.False,
                         SameAccountAuthSecret =
@@ -591,28 +624,7 @@ public sealed partial class SignalingClient : IDisposable
                     var args = new ConnectAuthVerifiedEventArgs
                     {
                         SessionId = root.GetProperty("sessionId").GetString() ?? string.Empty,
-                        HostDeviceId = root.GetProperty("hostDeviceId").GetString() ?? string.Empty
-                    };
-                    ConnectAuthVerified?.Invoke(args);
-                    break;
-                }
-                case "version_check_result":
-                {
-                    var args = new VersionCheckResultEventArgs
-                    {
-                        SessionId = root.GetProperty("sessionId").GetString() ?? string.Empty,
-                        Compatible = root.TryGetProperty("compatible", out var comp) &&
-                                     comp.ValueKind == JsonValueKind.True,
-                        Code = ReadCodeProperty(root, OsmiumErrorCode.SignalingProtocolError.ToString()),
-                        ClientVersion = root.TryGetProperty("clientVersion", out var cv)
-                            ? cv.GetString() ?? string.Empty
-                            : string.Empty,
-                        HostVersion = root.TryGetProperty("hostVersion", out var hv)
-                            ? hv.GetString() ?? string.Empty
-                            : string.Empty,
-                        Reason = root.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String
-                            ? r.GetString() ?? string.Empty
-                            : string.Empty,
+                        HostDeviceId = root.GetProperty("hostDeviceId").GetString() ?? string.Empty,
                         WebRtc = root.TryGetProperty("webrtc", out var wr) && wr.ValueKind == JsonValueKind.True,
                         StunHost = root.TryGetProperty("stunHost", out var sh) && sh.ValueKind == JsonValueKind.String
                             ? sh.GetString() ?? string.Empty
@@ -621,7 +633,7 @@ public sealed partial class SignalingClient : IDisposable
                             ? (ushort)sp.GetInt32()
                             : AdvertisedStunPort
                     };
-                    VersionCheckResultReceived?.Invoke(args);
+                    ConnectAuthVerified?.Invoke(args);
                     break;
                 }
                 case "webrtc_offer":
@@ -698,7 +710,9 @@ public sealed partial class SignalingClient : IDisposable
                             ? pid.GetString() ?? string.Empty
                             : string.Empty,
                         CandidatesJson = root.TryGetProperty("candidates", out var cands) ? cands.GetRawText() : "[]",
-                        AudioCandidatesJson = root.TryGetProperty("audioCandidates", out var acands) ? acands.GetRawText() : "[]",
+                        AudioCandidatesJson = root.TryGetProperty("audioCandidates", out var acands)
+                            ? acands.GetRawText()
+                            : "[]",
                         StunHost = root.TryGetProperty("stunHost", out var sh) && sh.ValueKind == JsonValueKind.String
                             ? sh.GetString() ?? string.Empty
                             : AdvertisedStunHost,
@@ -720,7 +734,14 @@ public sealed partial class SignalingClient : IDisposable
                                          arp.ValueKind == JsonValueKind.String
                             ? arp.GetString() ?? "/relay-audio"
                             : "/relay-audio",
-                        KcpEnabled = root.TryGetProperty("kcpEnabled", out var ke) && ke.ValueKind == JsonValueKind.True
+                        KcpEnabled =
+                            root.TryGetProperty("kcpEnabled", out var ke) && ke.ValueKind == JsonValueKind.True,
+                        SamePublicNetwork = root.TryGetProperty("samePublicNetwork", out var spn) &&
+                                            spn.ValueKind == JsonValueKind.True,
+                        PunchDelayMs = root.TryGetProperty("punchDelayMs", out var pd) &&
+                                       pd.ValueKind == JsonValueKind.Number
+                            ? Math.Clamp(pd.GetInt32(), 0, 300)
+                            : 0
                     };
                     BridgeReady?.Invoke(args);
                     break;
@@ -731,13 +752,15 @@ public sealed partial class SignalingClient : IDisposable
                         root.GetProperty("channel").GetString() ?? string.Empty,
                         root.GetProperty("routeId").GetString() ?? string.Empty);
                     if (_relayProofChecks.TryGetValue(key, out var check))
-                        check.TrySetResult(root.TryGetProperty("ok", out var accepted) && accepted.ValueKind == JsonValueKind.True);
+                        check.TrySetResult(root.TryGetProperty("ok", out var accepted) &&
+                                           accepted.ValueKind == JsonValueKind.True);
                     break;
                 }
                 case "relay_quota":
                 {
                     SetRelayBitrate(root.GetProperty("sessionId").GetString() ?? "",
-                        root.GetProperty("routeId").GetString() ?? "", root.GetProperty("bitrateKbps").GetInt32(), false);
+                        root.GetProperty("routeId").GetString() ?? "", root.GetProperty("bitrateKbps").GetInt32(),
+                        false);
                     break;
                 }
                 case "relay_queue":
@@ -751,7 +774,8 @@ public sealed partial class SignalingClient : IDisposable
                     if (!HoldRelayChannel(sid, channel)) break;
                     long now = Environment.TickCount64;
                     foreach (var entry in _relayQueues)
-                        if (now - entry.Value.Received >= 135_000) _relayQueues.TryRemove(entry.Key, out _);
+                        if (now - entry.Value.Received >= 135_000)
+                            _relayQueues.TryRemove(entry.Key, out _);
                     var status = new RelayQueueStatus(sid, channel, position, total);
                     if (_relayQueues.Count < 512) _relayQueues[(sid, channel)] = (status, now);
                     RelayQueueUpdated?.Invoke(status);
@@ -761,9 +785,12 @@ public sealed partial class SignalingClient : IDisposable
                 {
                     var args = new RelayFallbackEventArgs
                     {
-                        RouteId = root.TryGetProperty("routeId", out var route) && route.ValueKind == JsonValueKind.String
-                            ? route.GetString() ?? string.Empty : string.Empty,
-                        Unavailable = root.TryGetProperty("unavailable", out var unavailable) && unavailable.ValueKind == JsonValueKind.True,
+                        RouteId = root.TryGetProperty("routeId", out var route) &&
+                                  route.ValueKind == JsonValueKind.String
+                            ? route.GetString() ?? string.Empty
+                            : string.Empty,
+                        Unavailable = root.TryGetProperty("unavailable", out var unavailable) &&
+                                      unavailable.ValueKind == JsonValueKind.True,
                         SessionId = root.TryGetProperty("sessionId", out var rsid) &&
                                     rsid.ValueKind == JsonValueKind.String
                             ? rsid.GetString() ?? string.Empty
@@ -807,13 +834,16 @@ public sealed partial class SignalingClient : IDisposable
                         {
                             SetRelayBitrate(args.SessionId, args.RouteId, kbps, true);
                         }
+
                         _relayQueues.TryRemove((args.SessionId.ToUpperInvariant(), args.Channel), out _);
                         long received = Environment.TickCount64;
                         foreach (var entry in _recentRelayRoutes)
-                            if (received - entry.Value.Received >= 60_000) _recentRelayRoutes.TryRemove(entry.Key, out _);
+                            if (received - entry.Value.Received >= 60_000)
+                                _recentRelayRoutes.TryRemove(entry.Key, out _);
                         if (_recentRelayRoutes.Count < 512)
                             _recentRelayRoutes[(args.SessionId.ToUpperInvariant(), args.Channel)] = (args, received);
                     }
+
                     RelayFallbackReceived?.Invoke(args);
                     break;
                 }
@@ -839,30 +869,6 @@ public sealed partial class SignalingClient : IDisposable
                             : string.Empty
                     };
                     SessionEstablishedReceived?.Invoke(args);
-                    break;
-                }
-                case "connect_accept":
-                {
-                    var args = new ConnectAcceptEventArgs
-                    {
-                        SessionId = root.GetProperty("sessionId").GetString() ?? string.Empty,
-                        HostDeviceId = root.GetProperty("hostDeviceId").GetString() ?? string.Empty,
-                        HostName = root.TryGetProperty("hostName", out var hn)
-                            ? hn.GetString() ?? "Osmium Host"
-                            : "Osmium Host",
-                        HostPublicKeyBase64 = root.GetProperty("hostPublicKey").GetString() ?? string.Empty,
-                        HostChallengeNonceBase64 = root.GetProperty("hostChallengeNonce").GetString() ?? string.Empty,
-                        EnableEncryption = !root.TryGetProperty("enableEncryption", out var he) ||
-                                           he.ValueKind != JsonValueKind.False,
-                        CandidatesJson = root.TryGetProperty("candidates", out var cands) ? cands.GetRawText() : "[]",
-                        StunHost = root.TryGetProperty("stunHost", out var sh) && sh.ValueKind == JsonValueKind.String
-                            ? sh.GetString() ?? string.Empty
-                            : AdvertisedStunHost,
-                        StunPort = root.TryGetProperty("stunPort", out var up) && up.ValueKind == JsonValueKind.Number
-                            ? (ushort)up.GetInt32()
-                            : AdvertisedStunPort
-                    };
-                    ConnectAccepted?.Invoke(args);
                     break;
                 }
                 case "connect_reject":
@@ -913,6 +919,7 @@ public sealed partial class SignalingClient : IDisposable
                     {
                         reason = PeerOfflineReason;
                     }
+
                     int cooldownMs = root.TryGetProperty("remainingMs", out var rm) &&
                                      rm.ValueKind == JsonValueKind.Number
                         ? Math.Max(0, rm.GetInt32())
@@ -1203,7 +1210,11 @@ public sealed partial class SignalingClient : IDisposable
             bool sent;
             try
             {
-                sent = await SendJsonAsync(ws, new { type = "ping" }, ct);
+                int prevRtt = Volatile.Read(ref _lastSignalingRttMs);
+                sent = prevRtt > 0
+                    ? await SendJsonAsync(ws,
+                        new { type = "ping", clientTs = Environment.TickCount64, rttMs = prevRtt }, ct)
+                    : await SendJsonAsync(ws, new { type = "ping", clientTs = Environment.TickCount64 }, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

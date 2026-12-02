@@ -633,6 +633,7 @@ static inline Uint32 BytesPerRow(
 extern "C" {
 
 
+
 #endif // __cplusplus
 
 SDL_GPUGraphicsPipeline* SDL_GPU_FetchBlitPipeline(
@@ -1208,6 +1209,7 @@ typedef struct SDL_GPUBootstrap
 
 #ifdef __cplusplus
 extern "C" {
+
 
 
 #endif

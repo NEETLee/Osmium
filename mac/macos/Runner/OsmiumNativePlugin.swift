@@ -157,6 +157,170 @@ private final class InputEvents: NSObject, FlutterStreamHandler {
   }
 }
 
+private final class AnnouncementWindowController: NSObject, NSWindowDelegate {
+  private var window: NSWindow?
+  private var closeButton: NSButton?
+  private var hintLabel: NSTextField?
+  private var timer: Timer?
+  private var remainingSeconds: Int
+  private var completion: ((Bool) -> Void)?
+  private var closedByUser = false
+
+  init(title: String, content: String, important: Bool, closeDelaySec: Int, completion: @escaping (Bool) -> Void) {
+    let clamped = important ? max(1, min(60, closeDelaySec)) : 0
+    self.remainingSeconds = clamped
+    self.completion = completion
+    super.init()
+
+    let style: NSWindow.StyleMask = [.titled, .closable]
+    let win = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 500, height: 390),
+      styleMask: style,
+      backing: .buffered,
+      defer: false
+    )
+    win.title = important ? "Osmium · 重要公告" : "Osmium · 系统公告"
+    win.isReleasedWhenClosed = false
+    win.delegate = self
+    win.standardWindowButton(.closeButton)?.isEnabled = clamped <= 0
+    if important {
+      win.level = .floating
+    }
+    win.center()
+
+    // Keep contentView's autoresizing mask enabled so NSWindow sizes it cleanly.
+    let root = NSView(frame: win.contentLayoutRect)
+    win.contentView = root
+
+    let badge = NSTextField(labelWithString: important ? "  重要公告  " : "  系统公告  ")
+    badge.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    badge.textColor = important ? NSColor.systemRed : NSColor.controlAccentColor
+    badge.wantsLayer = true
+    badge.layer?.cornerRadius = 9
+    badge.layer?.backgroundColor = (important ? NSColor.systemRed : NSColor.controlAccentColor)
+      .withAlphaComponent(0.14).cgColor
+    badge.translatesAutoresizingMaskIntoConstraints = false
+
+    let titleLabel = NSTextField(wrappingLabelWithString: title)
+    titleLabel.font = NSFont.systemFont(ofSize: 19, weight: .semibold)
+    titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+    let scroll = NSScrollView()
+    scroll.hasVerticalScroller = true
+    scroll.borderType = .bezelBorder
+    scroll.drawsBackground = true
+    scroll.translatesAutoresizingMaskIntoConstraints = false
+
+    let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 456, height: 220))
+    textView.isEditable = false
+    textView.isSelectable = true
+    textView.drawsBackground = false
+    textView.font = NSFont.systemFont(ofSize: 13.5)
+    textView.textColor = NSColor.labelColor
+    textView.textContainerInset = NSSize(width: 8, height: 8)
+    textView.minSize = NSSize(width: 0, height: 0)
+    textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    textView.isVerticallyResizable = true
+    textView.isHorizontallyResizable = false
+    textView.autoresizingMask = [.width]
+    textView.textContainer?.containerSize = NSSize(width: 456, height: CGFloat.greatestFiniteMagnitude)
+    textView.textContainer?.widthTracksTextView = true
+    textView.string = content
+    scroll.documentView = textView
+
+    let hint = NSTextField(labelWithString: clamped > 0 ? "请先阅读此重要公告，\(clamped) 秒后可关闭" : "")
+    hint.font = NSFont.systemFont(ofSize: 12)
+    hint.textColor = NSColor.secondaryLabelColor
+    hint.isHidden = clamped <= 0
+    hint.translatesAutoresizingMaskIntoConstraints = false
+    self.hintLabel = hint
+
+    let btn = NSButton(
+      title: clamped > 0 ? "关闭 (\(clamped)s)" : "我知道了",
+      target: self,
+      action: #selector(handleClosePressed)
+    )
+    btn.bezelStyle = .rounded
+    btn.keyEquivalent = "\r"
+    btn.isEnabled = clamped <= 0
+    btn.translatesAutoresizingMaskIntoConstraints = false
+    self.closeButton = btn
+
+    root.addSubview(badge)
+    root.addSubview(titleLabel)
+    root.addSubview(scroll)
+    root.addSubview(hint)
+    root.addSubview(btn)
+
+    NSLayoutConstraint.activate([
+      badge.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
+      badge.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 22),
+
+      titleLabel.topAnchor.constraint(equalTo: badge.bottomAnchor, constant: 8),
+      titleLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 22),
+      titleLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -22),
+
+      scroll.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 12),
+      scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 22),
+      scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -22),
+      scroll.bottomAnchor.constraint(equalTo: btn.topAnchor, constant: -16),
+
+      hint.centerYAnchor.constraint(equalTo: btn.centerYAnchor),
+      hint.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 22),
+      hint.trailingAnchor.constraint(lessThanOrEqualTo: btn.leadingAnchor, constant: -12),
+
+      btn.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -18),
+      btn.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -22),
+      btn.widthAnchor.constraint(greaterThanOrEqualToConstant: 112),
+    ])
+
+    self.window = win
+    if clamped > 0 {
+      timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] t in
+        guard let self else { t.invalidate(); return }
+        self.remainingSeconds = max(0, self.remainingSeconds - 1)
+        if self.remainingSeconds <= 0 {
+          t.invalidate()
+          self.timer = nil
+          self.closeButton?.title = "我知道了"
+          self.closeButton?.isEnabled = true
+          self.window?.standardWindowButton(.closeButton)?.isEnabled = true
+          self.hintLabel?.stringValue = "阅读倒计时已结束，现在可以关闭公告"
+        } else {
+          self.closeButton?.title = "关闭 (\(self.remainingSeconds)s)"
+          self.hintLabel?.stringValue = "请先阅读此重要公告，\(self.remainingSeconds) 秒后可关闭"
+        }
+      }
+    }
+  }
+
+  func show() {
+    window?.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+
+  @objc private func handleClosePressed() {
+    guard remainingSeconds <= 0 else { return }
+    closedByUser = true
+    window?.close()
+  }
+
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    if remainingSeconds > 0 { return false }
+    closedByUser = true
+    return true
+  }
+
+  func windowWillClose(_ notification: Notification) {
+    timer?.invalidate()
+    timer = nil
+    let done = completion
+    completion = nil
+    window = nil
+    done?(closedByUser)
+  }
+}
+
 final class OsmiumNativePlugin: NSObject, FlutterPlugin {
   private let registry: FlutterTextureRegistry
   private let events = InputEvents()
@@ -175,6 +339,7 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
   private var backgroundGamepad = false
   private var hostAttention = 0
   private var hostNotification: UUID?
+  private var announcementWindow: AnnouncementWindowController?
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let plugin = OsmiumNativePlugin(registry: registrar.textures)
@@ -225,6 +390,26 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
     case "showMainWindow":
       (NSApp.delegate as? AppDelegate)?.showWindow()
       result(nil)
+    case "showAnnouncementWindow":
+      let title = (args["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      let content = (args["content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      let important = args["important"] as? Bool == true
+      let closeDelaySec = args["closeDelaySec"] as? Int ?? 0
+      guard !title.isEmpty, announcementWindow == nil else {
+        result(false)
+        return
+      }
+      let controller = AnnouncementWindowController(
+        title: title,
+        content: content,
+        important: important,
+        closeDelaySec: closeDelaySec
+      ) { [weak self] completed in
+        self?.announcementWindow = nil
+        result(completed)
+      }
+      announcementWindow = controller
+      controller.show()
     case "hostSessionStarted":
       (NSApp.delegate as? AppDelegate)?.setHostWindowLocked(args["lockWindow"] as? Bool == true)
       if args["dockAttention"] as? Bool == true && !NSApp.isActive {

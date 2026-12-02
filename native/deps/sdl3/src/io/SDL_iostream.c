@@ -430,6 +430,7 @@ static int SDL_fdatasync(int fd)
 
 #if defined(SDL_PLATFORM_APPLE)  // Apple doesn't have fdatasync (rather, the symbol exists as an incompatible system call).
 
+
 result = fcntl(fd, F_FULLFSYNC);
 #elif defined(SDL_PLATFORM_HAIKU)
 result = fsync(fd);

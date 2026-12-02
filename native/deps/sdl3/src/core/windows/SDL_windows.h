@@ -78,6 +78,7 @@
 #else
 #define _WIN32_WINNT _WIN32_WINNT_WINXP // Need 0x410 for AlphaBlend() and 0x500 for EnumDisplayDevices(), 0x501 for raw input
 
+
 #endif
 #define WINVER _WIN32_WINNT
 
@@ -150,6 +151,7 @@
 // Set up for C function definitions, even when using C++
 #ifdef __cplusplus
 extern "C" {
+
 
 
 #endif

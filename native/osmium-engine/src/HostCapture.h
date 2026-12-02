@@ -19,7 +19,7 @@ namespace osmium
         int height = 0;
         int stride = 0;
         uint64_t captureTimeUs = 0;
-        // Zero denotes pixels that must be copied and converted for every capture.
+
         uint64_t pixelRevision = 0;
         bool updated = false;
         bool isHdr10Pq = false;
@@ -102,9 +102,9 @@ namespace osmium
         uint64_t m_LastDxgiFrameOrGdiProbeMs = 0;
         uint32_t m_InitialHdrTimeouts = 0;
         uint32_t m_ConsecutiveDuplFailures = 0;
-        // [PATCH] 连续多少次 AcquireNextFrame 没等到新帧；用来把等待窗口自适应放大。
+
         uint32_t m_TimeoutsSinceFrame = 0;
-        // [PATCH] 诊断计数：每 2 秒打一次，用来判断 duplication 到底是"没帧"还是"被判成没变化"。
+
         uint32_t m_DiagCalls = 0;
         uint32_t m_DiagTimeouts = 0;
         uint32_t m_DiagPointerOnly = 0;
@@ -188,8 +188,8 @@ namespace osmium
             Microsoft::WRL::ComPtr<ID3D11Buffer> cursorCb;
             Microsoft::WRL::ComPtr<ID3D11Texture2D> output;
             Microsoft::WRL::ComPtr<ID3D11Texture2D> readback;
-            // [PATCH] 双缓冲读回：一块用来接当前帧的 blit 结果，另一块留给下一轮读。
-            // 这样 Map() 读的永远是上一帧已经写完的纹理，不会同步等 GPU。
+
+
             Microsoft::WRL::ComPtr<ID3D11Texture2D> readback2;
             int readbackIndex = 0;
             bool readbackPending = false;
@@ -208,15 +208,14 @@ namespace osmium
         std::vector<uint32_t> m_CursorPrevBlack;
         std::vector<uint32_t> m_CursorPrevWhite;
 
-        // Animated (.ani) cursor stepping state for GDI / fallback path
+
         HCURSOR m_GdiAniHandle = nullptr;
         UINT m_GdiAniStep = 0;
         uint64_t m_GdiAniLastStepMs = 0;
         bool m_GdiAniProbedStatic = false;
         std::vector<uint32_t> m_GdiAniStep0Snapshot;
 
-        // Native DXGI Desktop Duplication hardware pointer shape cache
-        // (natively supports .ani frames at exact DWM timing + Accessibility oversized cursors)
+
         bool m_DxgiPointerSeen = false;
         bool m_DxgiPointerVisible = false;
         bool m_DxgiPointerHasShape = false;

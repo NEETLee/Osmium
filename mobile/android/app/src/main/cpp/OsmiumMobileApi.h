@@ -117,6 +117,11 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_ConnectPeerP2P(
     char* outEndpoint,
     int32_t epCap);
 
+OSMIUM_MOBILE_API void OsmiumMobile_SetTransportPunchHint(
+    void* transport,
+    int32_t punchDelayMs,
+    int32_t samePublicNetwork);
+
 OSMIUM_MOBILE_API int32_t OsmiumMobile_EnableRelay(
     void* transport,
     const uint8_t* sessionToken16,

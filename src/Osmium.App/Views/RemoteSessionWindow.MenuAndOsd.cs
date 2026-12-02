@@ -222,17 +222,15 @@ public sealed partial class RemoteSessionWindow : Window
 
     private bool _linkInterrupted;
 
-    // The transport keeps the session alive through short outages (path migration re-adopts a
-    // changed address), so show what is happening instead of a silently frozen picture.
+
     private void UpdateLinkInterruptionNotice(int silentMs)
     {
-        // The host gives up after 15 s of silence; past that a session_end may never reach us
-        // (we are the side that is offline), so stop waiting instead of freezing forever.
         if (silentMs >= 20000)
         {
             HandleRemoteSessionEnded(LocalizationService.GetString("Session_LinkLostReason"));
             return;
         }
+
         if (silentMs >= 2000)
         {
             bool changed = !_linkInterrupted;

@@ -234,10 +234,10 @@ public sealed partial class RemoteSessionWindow : Window
         if ((bf & 0x0800) != 0) SendMouseWheelInput((short)rm.ButtonData, 0);
     }
 
-    // Uncaptured mode takes presses from XAML, but releases also come through raw input: a drag
-    // that ends outside the window, or after XAML pointer capture was lost, never raises
-    // PointerReleased. The engine drops ups for buttons it never sent down, so the duplicate
-    // from PointerReleased is harmless.
+    
+    
+    
+    
     private void ForwardRawButtonReleases(ushort bf)
     {
         const ushort upFlags = 0x0002 | 0x0008 | 0x0020 | 0x0080 | 0x0200;

@@ -654,6 +654,73 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    private static string FormatByteSize(long bytes)
+    {
+        if (bytes < 1024) return $"{Math.Max(0, bytes)} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):F2} MB";
+        return $"{bytes / (1024.0 * 1024.0 * 1024.0):F2} GB";
+    }
+
+    private async Task RefreshLocalLogSizeAsync()
+    {
+        if (LocalLogSizeText == null || RowLocalLogs == null) return;
+        try
+        {
+            var (fileCount, totalBytes) = await Task.Run(App.Engine.Logging.GetLogStorageStats);
+            string formattedSize = FormatByteSize(totalBytes);
+            LocalLogSizeText.Text = formattedSize;
+            RowLocalLogs.Description = LocalizationService.Format(
+                "Set_LocalLogsDescFmt",
+                fileCount.ToString(),
+                formattedSize);
+        }
+        catch
+        {
+        }
+    }
+
+    private void OpenLogDirBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string logDir = App.Engine.Logging.LogDirectory;
+            Directory.CreateDirectory(logDir);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{logDir}\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            App.Engine.Logging.Warn($"Failed to open local log directory: {ex.Message}");
+            LangRestartBar.Severity = InfoBarSeverity.Error;
+            LangRestartBar.Message = ex.Message;
+            LangRestartBar.IsOpen = true;
+        }
+    }
+
+    private async void ClearLogsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        ClearLogsBtn.IsEnabled = false;
+        try
+        {
+            var (deletedFiles, freedBytes) = await Task.Run(App.Engine.Logging.ClearLogs);
+            await RefreshLocalLogSizeAsync();
+            LangRestartBar.Severity = InfoBarSeverity.Success;
+            LangRestartBar.Message = deletedFiles > 0 || freedBytes > 0
+                ? LocalizationService.Format("Set_LocalLogsClearedFmt", deletedFiles.ToString(), FormatByteSize(freedBytes))
+                : LocalizationService.GetString("Set_LocalLogsEmpty");
+            LangRestartBar.IsOpen = true;
+        }
+        finally
+        {
+            ClearLogsBtn.IsEnabled = true;
+        }
+    }
+
     private void RefreshHostSystemServiceRowStatus()
     {
         if (RowHostSystemService == null) return;

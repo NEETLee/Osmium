@@ -980,6 +980,15 @@ extern "C"
         return 1;
     }
 
+    void OsmiumMobile_SetTransportPunchHint(
+        void* transport,
+        int32_t punchDelayMs,
+        int32_t samePublicNetwork)
+    {
+        if (!transport) return;
+        static_cast<MobileTransport*>(transport)->SetPunchHint(punchDelayMs, samePublicNetwork != 0);
+    }
+
     int32_t OsmiumMobile_EnableRelay(
         void* transport,
         const uint8_t* sessionToken16,

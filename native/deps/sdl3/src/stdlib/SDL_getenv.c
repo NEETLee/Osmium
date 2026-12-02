@@ -613,6 +613,7 @@ const char* SDL_getenv_unsafe(const char* name)
 {
 
 
+
 #ifdef SDL_PLATFORM_ANDROID
 // Make sure variables from the application manifest are available
 Android_JNI_GetManifestEnvironmentVariables();

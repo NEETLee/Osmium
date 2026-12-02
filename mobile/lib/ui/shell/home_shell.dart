@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/account_models.dart';
 import '../../core/theme/osmium_motion.dart';
 import '../../core/theme/osmium_theme.dart';
+import '../../services/announcement/announcement_service.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../services/signaling/signaling_client.dart';
 import '../../services/update/android_update_service.dart';
@@ -18,6 +19,7 @@ import '../devices/devices_tab.dart';
 import '../me/me_tab.dart';
 import '../quick_launch/quick_launch_tab.dart';
 import '../session/remote_session_page.dart';
+import '../shared/announcement_dialog.dart';
 import '../shared/update_dialog.dart';
 import '../widgets/osmium_container_route.dart';
 import '../widgets/osmium_dock_scope.dart';
@@ -39,6 +41,10 @@ class _HomeShellState extends ConsumerState<HomeShell>
   final ValueNotifier<bool> _dockHidden = ValueNotifier(false);
   StreamSubscription<void>? _unreachableSub;
   StreamSubscription<String>? _deepLinkSub;
+  StreamSubscription<List<ServerAnnouncement>>? _announcementsSub;
+  final List<ServerAnnouncement> _announcementQueue = [];
+  final Set<String> _queuedAnnouncementIds = {};
+  bool _showingAnnouncement = false;
   bool _unreachableVisible = false;
   bool _handlingDeepLink = false;
   bool _remoteSessionOpen = false;
@@ -50,6 +56,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     WidgetsBinding.instance.removeObserver(this);
     _unreachableSub?.cancel();
     _deepLinkSub?.cancel();
+    _announcementsSub?.cancel();
     _dockHidden.dispose();
     super.dispose();
   }
@@ -66,15 +73,62 @@ class _HomeShellState extends ConsumerState<HomeShell>
     _deepLinkSub = bridge.deepLinks.listen((link) {
       unawaited(_handleExternalDeepLink(link));
     });
+    _announcementsSub = app.signaling.announcementsStream.listen((list) {
+      unawaited(_enqueueAnnouncements(list));
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       unawaited(_checkForUpdate());
       await app.initialize();
+      unawaited(_fetchStartupAnnouncements(app.signaling.serverUrl));
       final initialLink = await bridge.getInitialDeepLink();
       if (initialLink != null && mounted) {
         await _handleExternalDeepLink(initialLink);
       }
     });
+  }
+
+  Future<void> _fetchStartupAnnouncements(String signalingUrl) async {
+    try {
+      final list = await MobileAnnouncementService.fetchActive(
+        signalingUrl: signalingUrl,
+      );
+      if (mounted && list.isNotEmpty) {
+        await _enqueueAnnouncements(list);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _enqueueAnnouncements(List<ServerAnnouncement> items) async {
+    if (!mounted || items.isEmpty) return;
+    final dismissed = await MobileAnnouncementService.loadDismissedIds();
+    if (!mounted) return;
+    for (final item in items) {
+      if (item.id.isEmpty || dismissed.contains(item.id)) continue;
+      if (_queuedAnnouncementIds.add(item.id)) {
+        _announcementQueue.add(item);
+      }
+    }
+    unawaited(_drainAnnouncementQueue());
+  }
+
+  Future<void> _drainAnnouncementQueue() async {
+    if (_showingAnnouncement || _remoteSessionOpen || !mounted) return;
+    while (_announcementQueue.isNotEmpty && !_remoteSessionOpen && mounted) {
+      final next = _announcementQueue.removeAt(0);
+      _queuedAnnouncementIds.remove(next.id);
+      final dismissed = await MobileAnnouncementService.loadDismissedIds();
+      if (!mounted || dismissed.contains(next.id)) continue;
+      _showingAnnouncement = true;
+      try {
+        final confirmed = await showServerAnnouncementDialog(context, next);
+        if (confirmed) {
+          await MobileAnnouncementService.markDismissed(next.id);
+        }
+      } finally {
+        _showingAnnouncement = false;
+      }
+    }
   }
 
   Future<void> _handleExternalDeepLink(String rawLink) async {
@@ -133,7 +187,10 @@ class _HomeShellState extends ConsumerState<HomeShell>
       await route.completed;
     } finally {
       _remoteSessionOpen = false;
-      if (mounted) unawaited(_checkForUpdate());
+      if (mounted) {
+        unawaited(_checkForUpdate());
+        unawaited(_drainAnnouncementQueue());
+      }
     }
   }
 

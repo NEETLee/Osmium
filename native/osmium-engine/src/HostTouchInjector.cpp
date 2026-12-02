@@ -11,15 +11,12 @@ namespace osmium
 {
     namespace
     {
-        // Windows cancels injected contacts that are not refreshed within about
-        // a second, so a resting finger is re-injected unchanged this often.
         constexpr uint64_t kRefreshMs = 50;
-        // No frame from the client for this long while fingers are down means
-        // the lift was lost or the client vanished: cancel rather than leave a
-        // stuck press. Clients resend the current frame every 250 ms.
+
+
         constexpr uint64_t kClientTimeoutMs = 1500;
-        // A gap this long ends any reordering window, so the next frame is
-        // accepted whatever its sequence (new session, restarted client).
+
+
         constexpr uint64_t kSeqResetMs = 1000;
         constexpr size_t kMaxQueuedFrames = 128;
         constexpr int kPointerFeedbackDefault = 1;
@@ -36,8 +33,7 @@ namespace osmium
         using InjectTouchInputFn = BOOL(WINAPI*)(UINT32, const POINTER_TOUCH_INFO*);
         using SetThreadDpiAwarenessContextFn = DPI_AWARENESS_CONTEXT(WINAPI*)(DPI_AWARENESS_CONTEXT);
 
-        // Resolved at runtime so the engine still loads where the synthetic
-        // pointer API (1809) or touch injection (Windows 8) is missing.
+
         struct TouchApi
         {
             CreateSyntheticPointerDeviceFn create = nullptr;
@@ -148,7 +144,6 @@ namespace osmium
 
     void HostTouchInjector::Run()
     {
-        // Pixel coordinates must be physical on every monitor.
         if (Api().setThreadDpi)
         {
             Api().setThreadDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -229,8 +224,7 @@ namespace osmium
             return static_cast<proto::TouchPhase>(e.phase);
         };
 
-        // A lift must land where the previous update did, so a finger that
-        // moved since gets one more update first.
+
         bool liftMoved = false;
         for (auto& c : m_Contacts)
         {
@@ -293,8 +287,7 @@ namespace osmium
                 continue;
             }
 
-            // Lifted pointers keep their id until this frame is injected; with
-            // all ids taken the newcomer goes down with the next frame.
+
             uint32_t pointerId = 0;
             while (pointerId < proto::kMaxTouchContacts && (usedIds & (1u << pointerId))) ++pointerId;
             if (pointerId >= proto::kMaxTouchContacts) continue;
@@ -307,8 +300,6 @@ namespace osmium
 
         if (!infos.empty() && !Inject(infos))
         {
-            // A rejected frame cancels every injected contact, so start over
-            // with whatever is still down.
             const bool hadContacts = !m_Contacts.empty();
             m_Contacts.clear();
             if (allowRetry && hadContacts)
@@ -381,8 +372,6 @@ namespace osmium
 
     void HostTouchInjector::DestroyDevice()
     {
-        // The device shows up as a touchscreen while it exists; drop it with
-        // the session so the host does not look touch-capable afterwards.
         if (m_Device)
         {
             Api().destroy(m_Device);
@@ -399,8 +388,6 @@ namespace osmium
         {
             if (m_Device)
             {
-                // Synthetic pointer locations are relative to the virtual
-                // screen's top-left, not to the primary monitor.
                 const LONG vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
                 const LONG vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
                 std::vector<POINTER_TYPE_INFO> typed(infos.size());
@@ -434,7 +421,6 @@ namespace osmium
             const DWORD err = GetLastError();
             if (err == ERROR_NOT_READY)
             {
-                // Back-to-back injections closer than ~0.1 ms are refused.
                 Sleep(1);
                 continue;
             }

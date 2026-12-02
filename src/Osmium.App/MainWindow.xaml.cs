@@ -362,7 +362,8 @@ public sealed partial class MainWindow : Window
 
                 AutoStartChangedFromTray?.Invoke();
             }),
-            onDisconnectHost: () => DispatcherQueue.TryEnqueue(() => _ = Task.Run(() => App.Engine.Coordinator.StopHostSession())),
+            onDisconnectHost: () =>
+                DispatcherQueue.TryEnqueue(() => _ = Task.Run(() => App.Engine.Coordinator.StopHostSession())),
             onExit: () => DispatcherQueue.TryEnqueue(ExitFromTray),
             onSystemShutdown: ForceExit,
             getSnapshot: BuildTrayMenuSnapshot);

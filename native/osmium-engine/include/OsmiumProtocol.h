@@ -62,7 +62,8 @@ namespace osmium::proto
         AuxData = 0x40,
         InputStateSync = 0x41,
         HostCursorShape = 0x42,
-        KcpSegment = 0x50
+        KcpSegment = 0x50,
+        P2pUpgradeControl = 0x51
     };
 
     enum class VideoCodecId : uint8_t
@@ -75,25 +76,30 @@ namespace osmium::proto
     constexpr uint8_t kVideoFlagHdr = 0x01;
     constexpr uint8_t kVideoFlagYuv444 = 0x02;
     constexpr uint8_t kAppFlagHasActionSeq = 0x01;
-    // Ping telemetry packed into PingPongPayload::hdr (zero wire-format break,
-    // bit 0 always 0 so legacy hosts never misread it as kAppFlagHasActionSeq):
-    //   hdr.flags    = kPingFlagHasTelemetry | ((min(lossStep02Pct, 63)) << 1)  (0.2% units, 0..12.6%)
-    //   hdr.reserved = min(lastRttMs, 65535)
+
+
     constexpr uint8_t kPingFlagHasTelemetry = 0x80;
-    // Capability bits carried in AuthRequestPayload::hdr.flags (client) and AuthResponsePayload::hdr.flags
-    // (host). Legacy peers send zero and ignore them. Bit 0 stays clear: hosts read it as
-    // kAppFlagHasActionSeq on other packet types.
+
+
     constexpr uint8_t kPeerCapVideoFec = 0x80;
     constexpr uint8_t kPeerCapInputStateSync = 0x40;
-    constexpr uint8_t kLocalPeerCaps = kPeerCapVideoFec | kPeerCapInputStateSync;
+    constexpr uint8_t kPeerCapP2pUpgrade = 0x20;
+    constexpr uint8_t kLocalPeerCaps = kPeerCapVideoFec | kPeerCapInputStateSync | kPeerCapP2pUpgrade;
 
-    // AudioFrameHeader::hdr.flags bits (protocol v2, independent audio transport)
+    enum class P2pUpgradeOp : uint8_t
+    {
+        Offer = 1,
+        Answer = 2,
+        Decline = 3
+    };
+
+
     constexpr uint8_t kAudioFlagStreamStart = 0x01;
     constexpr uint8_t kAudioFlagSilenceEnd = 0x02;
     constexpr uint8_t kAudioFlagHasPrevRedundant = 0x04;
-    // AudioFrameHeader::codecFlags bits
+
     constexpr uint8_t kAudioCodecFlagOpusAudioMode = 0x01;
-    // AudioPingPongPayload::hdr.flags bits
+
     constexpr uint8_t kAudioPingFlagHasTelemetry = 0x01;
 
     enum class MouseModeId : int32_t
@@ -188,11 +194,7 @@ namespace osmium::proto
 
     constexpr size_t kVideoKeyChunkNackHeaderSize = sizeof(AppPacketHeader) + 8;
 
-    // Reed-Solomon parity shard for one FEC block of a video frame (see OsmiumFec.h). Data shards
-    // stay ordinary VideoChunk packets, so clients that ignore this type keep working unchanged.
-    // Block b covers data chunks [blockStart, blockStart + blockDataCount); every data shard is
-    // shardBytes long, the frame's final chunk zero-padded. Frame metadata is repeated so a frame
-    // whose first data chunk was lost can still be created and rebuilt from parity.
+
     struct VideoFecHeader
     {
         AppPacketHeader hdr;
@@ -277,17 +279,25 @@ namespace osmium::proto
         int16_t deltaY;
     };
 
-    // Client's full held-input state, sent periodically over raw UDP (independent of the KCP
-    // control lane). lastActionSeq is the newest action sequence the client had allocated when the
-    // snapshot was taken; the host applies it (release-only) unless it already executed a newer
-    // action, so a lost or stalled key/button-up can never leave the host stuck.
+
     struct InputStateSyncPayload
     {
         AppPacketHeader hdr;
         uint16_t lastActionSeq;
-        uint8_t mouseButtons; // bit (n-1) set while InputMouseButtonPayload::button n is held
+        uint8_t mouseButtons;
         uint8_t reserved2;
-        uint8_t heldKeys[32]; // bitmap of held VK codes
+        uint8_t heldKeys[32];
+    };
+
+
+    struct P2pUpgradeHeader
+    {
+        AppPacketHeader hdr;
+        uint8_t op;
+        uint8_t flags;
+        uint16_t roundId;
+        uint8_t probeToken[16];
+        uint16_t jsonLen;
     };
 
     struct InputGamepadPayload
@@ -393,7 +403,7 @@ namespace osmium::proto
     struct HostCursorShapePayload
     {
         AppPacketHeader hdr;
-        uint16_t shapeId; // Win32 IDC_* standard cursor resource id (32512..32651), 0 = hidden
+        uint16_t shapeId;
         uint16_t reserved2;
     };
 

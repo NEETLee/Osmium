@@ -457,8 +457,6 @@ class RemoteSessionController extends ChangeNotifier {
 
     // Set up signaling listeners scoped to this run's sessionId.
     final challengeComp = Completer<ConnectChallengeEvent>();
-    final authVerifiedComp = Completer<void>();
-    final versionComp = Completer<VersionCheckResultEvent>();
     final bridgeComp = Completer<BridgeReadyEvent>();
     final relayFallbackComp = Completer<RelayFallbackEvent>();
     final rejectComp = Completer<ConnectRejectEvent>();
@@ -473,16 +471,6 @@ class RemoteSessionController extends ChangeNotifier {
       signaling.challengeStream.listen((e) {
         if (e.sessionId == sid && !challengeComp.isCompleted) {
           challengeComp.complete(e);
-        }
-      }),
-      signaling.authVerifiedStream.listen((eventSid) {
-        if (eventSid == sid && !authVerifiedComp.isCompleted) {
-          authVerifiedComp.complete();
-        }
-      }),
-      signaling.versionResultStream.listen((e) {
-        if (e.sessionId == sid && !versionComp.isCompleted) {
-          versionComp.complete(e);
         }
       }),
       signaling.bridgeReadyStream.listen((e) {
@@ -640,39 +628,8 @@ class RemoteSessionController extends ChangeNotifier {
         return;
       }
 
-      final authSent = signaling.sendConnectAuth(
-        sessionId: sid,
-        targetDeviceId: req.targetDeviceId,
-        authTagBase64: material.authTagBase64,
-      );
-      if (!authSent) {
-        _fail('信令连接已断开，请重试');
-        return;
-      }
-      final verified = await awaitOrReject(
-        authVerifiedComp.future.then((_) => true),
-        const Duration(seconds: 15),
-      );
-      if (verified != true || aborted()) return;
-
-      final verSent = signaling.sendVersionReport(sessionId: sid);
-      if (!verSent) {
-        _fail('信令连接已断开，请重试');
-        return;
-      }
-      final verRes = await awaitOrReject(
-        versionComp.future,
-        const Duration(seconds: 15),
-      );
-      if (verRes == null || aborted()) return;
-      if (!verRes.compatible ||
-          !OsmiumConstants.isVersionSupported(verRes.clientVersion) ||
-          !OsmiumConstants.isVersionSupported(verRes.hostVersion)) {
-        _fail(verRes.reason.isNotEmpty ? verRes.reason : '协议版本不兼容，请更新至最新版本');
-        return;
-      }
-
-      // Step 7: Claim speculatively pre-gathered UDP transport & STUN candidates
+      // Step 5: Claim speculatively pre-gathered UDP transport & STUN candidates, then piggyback
+      // directly inside connect_auth for a 2-RTT handshake (zero extra version/bridge RTTs).
       _setPhase(SessionPhase.negotiatingTransport, '正在探测网络直连');
       final stunHost = challenge.stunHost.isNotEmpty
           ? challenge.stunHost
@@ -684,7 +641,6 @@ class RemoteSessionController extends ChangeNotifier {
       var transportRes = await preTransportFuture;
       preTransportFuture = null;
 
-      // Rare fallback: challenge advertised a different STUN endpoint and pre-gather had no srflx.
       if (!relayOnly &&
           !aborted() &&
           transportRes != null &&
@@ -703,8 +659,6 @@ class RemoteSessionController extends ChangeNotifier {
       }
       final transportPtr = Pointer<Void>.fromAddress(transportRes.$1);
       if (aborted()) {
-        // Cancelled while the isolate was creating the transport: it was never
-        // published to this controller, so destroy it here.
         engine.destroyTransport(transportPtr);
         return;
       }
@@ -727,19 +681,24 @@ class RemoteSessionController extends ChangeNotifier {
         }
       }
 
-      // Step 8: Send candidates & await bridge_ready, retrying like Windows
-      // every 4s in case the host's candidate message was not ready yet.
-      signaling.sendBridgeCandidates(
+      final authSent = signaling.sendConnectAuth(
         sessionId: sid,
-        candidatesJson: localCandidatesJson,
-        audioCandidatesJson: localAudioCandidatesJson,
+        targetDeviceId: req.targetDeviceId,
+        authTagBase64: material.authTagBase64,
+        candidatesJson: relayOnly ? '[]' : localCandidatesJson,
+        audioCandidatesJson: relayOnly ? '[]' : localAudioCandidatesJson,
       );
+      if (!authSent) {
+        _fail('信令连接已断开，请重试');
+        return;
+      }
+
       bridgeRetry = Timer.periodic(const Duration(seconds: 4), (_) {
         if (!aborted() && !bridgeComp.isCompleted) {
           signaling.sendBridgeCandidates(
             sessionId: sid,
-            candidatesJson: localCandidatesJson,
-            audioCandidatesJson: localAudioCandidatesJson,
+            candidatesJson: relayOnly ? '[]' : localCandidatesJson,
+            audioCandidatesJson: relayOnly ? '[]' : localAudioCandidatesJson,
           );
         }
       });
@@ -751,6 +710,19 @@ class RemoteSessionController extends ChangeNotifier {
       bridgeRetry = null;
       if (bridge == null || aborted()) return;
       _bridgeReached = true;
+
+      engine.setTransportPunchHint(
+        transport: transportPtr,
+        punchDelayMs: bridge.punchDelayMs,
+        samePublicNetwork: bridge.samePublicNetwork,
+      );
+      if (_audioTransportHandle != null) {
+        engine.setTransportPunchHint(
+          transport: _audioTransportHandle!,
+          punchDelayMs: 0,
+          samePublicNetwork: bridge.samePublicNetwork,
+        );
+      }
 
       // Launch independent audio channel punching / /relay-audio fallback IN PARALLEL
       // with video punching so audio adds zero latency and never affects video.
@@ -1200,8 +1172,8 @@ class RemoteSessionController extends ChangeNotifier {
               final now = ackClock.elapsedMilliseconds;
               if (flowControl &&
                   ws.readyState == WebSocket.open &&
-                  (lastAckBytes == 0 || now - lastAckMs >= 50 ||
-                      receivedBytes - lastAckBytes >= 24 * 1024)) {
+                  (lastAckBytes == 0 || now - lastAckMs >= 20 ||
+                      receivedBytes - lastAckBytes >= 32 * 1024)) {
                 ws.add('{"type":"relay_ack","bytes":$receivedBytes}');
                 lastAckBytes = receivedBytes;
                 lastAckMs = now;

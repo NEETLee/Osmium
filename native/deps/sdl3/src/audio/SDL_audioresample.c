@@ -278,6 +278,7 @@ static void ResampleFrame_Generic_NEON(const float* src, float* dst, const Cubic
 {
 
 
+
 #if RESAMPLER_SAMPLES_PER_FRAME != 12
 #error Invalid samples per frame
 #endif

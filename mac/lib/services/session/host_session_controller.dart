@@ -7,7 +7,6 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
-import '../../core/constants/osmium_constants.dart';
 import '../../core/models/device_identity.dart';
 import '../../core/models/osmium_settings.dart';
 import '../engine/osmium_engine.dart';
@@ -338,33 +337,20 @@ class HostSessionController extends ChangeNotifier {
         );
       }
       authenticated = true;
-      final version = attempt.waitFor(
-        _signaling.versionResultStream,
-        (e) => e.sessionId.toUpperCase() == sid,
-        const Duration(seconds: 15),
-      );
-      if (!_signaling.sendJson({
-        'type': 'connect_auth_verified',
-        'sessionId': sid,
-        'targetClientDeviceId': request.clientId,
-        'hostVersion': OsmiumConstants.protocolVersion,
-      })) {
-        return;
-      }
-      final compatible = await version;
-      if (!attempt.active ||
-          compatible == null ||
-          !compatible.compatible ||
-          !OsmiumConstants.isVersionSupported(compatible.clientVersion) ||
-          !OsmiumConstants.isVersionSupported(compatible.hostVersion)) {
-        return;
-      }
 
       final (stunHost, stunPort) = _signaling.stunEndpoint(
         relayOnly: settings.relayOnly,
         portOverride: settings.stunPortOverride,
       );
-      final created = await _createTransport(stunHost, stunPort);
+      final effectiveStunHost =
+          (!settings.relayOnly && settings.stunPortOverride <= 0 && request.stunHost.isNotEmpty)
+              ? request.stunHost
+              : stunHost;
+      final effectiveStunPort =
+          (!settings.relayOnly && settings.stunPortOverride <= 0 && request.stunPort > 0)
+              ? request.stunPort
+              : stunPort;
+      final created = await _createTransport(effectiveStunHost, effectiveStunPort);
       if (created == null) throw StateError('Transport unavailable');
       final (address, candidates) = created;
       final transport = Pointer<Void>.fromAddress(address);
@@ -383,7 +369,7 @@ class HostSessionController extends ChangeNotifier {
         final audioKey = _engine.deriveAudioKey(material.aesKey32);
         if (audioKey != null) {
           try {
-            final audio = await _createTransport(stunHost, stunPort);
+            final audio = await _createTransport(effectiveStunHost, effectiveStunPort);
             if (audio != null) {
               final pointer = Pointer<Void>.fromAddress(audio.$1);
               attempt.audioTransport = pointer;
@@ -422,21 +408,44 @@ class HostSessionController extends ChangeNotifier {
                     request.clientId),
         const Duration(seconds: 18),
       );
-      void publishCandidates() => _signaling.sendBridgeCandidates(
+      void publishCandidates() {
+        _signaling.sendBridgeCandidates(
+          sessionId: sid,
+          candidatesJson: settings.relayOnly ? '[]' : candidates,
+          audioCandidatesJson: settings.relayOnly ? '[]' : audioCandidates,
+          independentAudio: attempt.audioTransport != null,
+        );
+      }
+
+      // Fast 2-RTT handshake: piggyback host candidates inside connect_auth_verified so
+      // OsmiumServer dispatches bridge_ready to both peers immediately.
+      if (!_signaling.sendConnectAuthVerified(
         sessionId: sid,
-        candidatesJson: candidates,
-        audioCandidatesJson: audioCandidates,
+        targetClientDeviceId: request.clientId,
+        candidatesJson: settings.relayOnly ? '[]' : candidates,
+        audioCandidatesJson: settings.relayOnly ? '[]' : audioCandidates,
         independentAudio: attempt.audioTransport != null,
-      );
-      publishCandidates();
+      )) {
+        return;
+      }
       retry = Timer.periodic(const Duration(seconds: 4), (_) {
         if (attempt.active) publishCandidates();
       });
       final route = await bridge;
       retry.cancel();
       if (!attempt.active || route == null) return;
+      _engine.setTransportPunchHint(
+        transport: transport,
+        punchDelayMs: route.punchDelayMs,
+        samePublicNetwork: route.samePublicNetwork,
+      );
       final audioTransport = attempt.audioTransport;
       if (audioTransport != null) {
+        _engine.setTransportPunchHint(
+          transport: audioTransport,
+          punchDelayMs: 0,
+          samePublicNetwork: route.samePublicNetwork,
+        );
         final audioToken = Uint8List.fromList(token);
         audioToken[15] ^= 0xA5;
         audioSetup = _connectAudio(
@@ -1013,7 +1022,7 @@ class _HostRelay {
         if (!mediaAllowed || closed() ||
             !identical(_ws, ws) ||
             ws.readyState != WebSocket.open ||
-            (flow && sent - acked >= 256 * 1024)) {
+            (flow && sent - acked >= 768 * 1024)) {
           return;
         }
         final batch = pollRelayBatch(engine, transport);

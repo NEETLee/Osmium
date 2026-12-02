@@ -28,7 +28,11 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        versionName = if (Regex("^\\d+\\.\\d+\\.\\d+$").matches(flutter.versionName)) {
+            "${flutter.versionName}.0"
+        } else {
+            flutter.versionName
+        }
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")

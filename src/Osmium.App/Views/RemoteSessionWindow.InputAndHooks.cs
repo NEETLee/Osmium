@@ -124,8 +124,8 @@ public sealed partial class RemoteSessionWindow : Window
             SendAbsoluteMouseImmediate(nx, ny, force: true);
         }
 
-        // Still forward the release when cursor capture engaged mid-drag: the press went out
-        // through XAML, and the engine ignores ups for buttons it never sent down.
+        
+        
         byte btn = ReleasedButtonOf(pt.Properties.PointerUpdateKind);
         if (btn != 0)
         {
@@ -164,8 +164,8 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void VideoInputSurface_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        // WinUI raises PointerPressed/PointerReleased only for the first press and last release;
-        // pressing or releasing another button while one is held arrives as PointerMoved.
+        
+        
         if (_clientHandle != IntPtr.Zero && !_isCursorCaptured && !_isClosed && !_remoteSessionEnded)
         {
             var kind = e.GetCurrentPoint(VideoInputSurface).Properties.PointerUpdateKind;
@@ -386,8 +386,8 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
-    // Once the window loses focus (or a flyout takes the mouse) the matching releases can no longer
-    // reach us, so release whatever the host still holds on our behalf.
+    
+    
     private void ReleaseHeldRemoteInput(bool includeKeys)
     {
         IntPtr handle = _clientHandle;

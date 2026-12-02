@@ -23,9 +23,11 @@ public sealed class WebRtcPeerTransport : IDisposable
     private readonly LoggingService _log;
     private readonly CancellationTokenSource _cts = new();
     private readonly TaskCompletionSource<bool> _readyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource<bool> _mediaReadyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    // Video / Control send pipeline (completely isolated from audio)
+    private readonly TaskCompletionSource<bool>
+        _mediaReadyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+
     private readonly ConcurrentQueue<(byte[] Buf, int Len)> _ctrlQueue = new();
     private readonly object _videoQueueLock = new();
     private readonly Queue<(byte[] Buf, int Len, int GroupId)> _videoQueue = new();
@@ -34,7 +36,7 @@ public sealed class WebRtcPeerTransport : IDisposable
     private int _queuedVideoBytes;
     private int _droppedVideoGroupId;
 
-    // Dedicated Audio send pipeline ("audio" DataChannel)
+
     private readonly object _audioQueueLock = new();
     private readonly Queue<(byte[] Buf, int Len)> _audioQueue = new();
     private readonly SemaphoreSlim _audioSendSignal = new(0, 1);
@@ -300,7 +302,6 @@ public sealed class WebRtcPeerTransport : IDisposable
             };
             dc.onclose += () =>
             {
-                // Independent audio channel close NEVER terminates video/ctrl session
                 _log.Info("WebRTC DataChannel closed: audio");
             };
             dc.onmessage += (channel, protocol, data) =>
@@ -317,6 +318,7 @@ public sealed class WebRtcPeerTransport : IDisposable
             {
                 SignalAudioSender();
             }
+
             return;
         }
 

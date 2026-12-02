@@ -76,7 +76,8 @@ public sealed partial class AccountService : IDisposable
             OsmiumErrorCode.RecoverySessionExpired
                 => Tr("Acc_ErrRecoverySessionExpired", "Recovery session has expired; please start over"),
             OsmiumErrorCode.EmailConfirmTooManyAttempts
-                => Tr("Acc_ErrEmailConfirmAttempts", "Too many incorrect email verification attempts; please try again later"),
+                => Tr("Acc_ErrEmailConfirmAttempts",
+                    "Too many incorrect email verification attempts; please try again later"),
             OsmiumErrorCode.InvalidPassword
                 => Tr("Acc_ErrPasswordLength", "Password must be 8-128 characters"),
             OsmiumErrorCode.AccountNotFound

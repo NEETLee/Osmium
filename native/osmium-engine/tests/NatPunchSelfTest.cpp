@@ -1,4 +1,5 @@
-// Build: cl /nologo /O2 /std:c++20 /EHsc /I..\include NatPunchSelfTest.cpp
+
+#include "OsmiumPortMapper.h"
 #include "OsmiumNatPunch.h"
 
 #include <cstdio>
@@ -29,7 +30,7 @@ int main()
 
     CHECK(ClassifyNat({}).kind == NatKind::Unknown);
     CHECK(ClassifyNat({Obs(0, 1, ip, 5000)}).kind == NatKind::Unknown);
-    CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 1, ip, 6000)}).kind == NatKind::Unknown); // same server twice
+    CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 1, ip, 6000)}).kind == NatKind::Unknown); 
 
     auto cone = ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5000), Obs(2, 3, ip, 5000)});
     CHECK(cone.kind == NatKind::Cone);
@@ -38,7 +39,7 @@ int main()
     auto inc = ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5001), Obs(2, 3, ip, 5002)});
     CHECK(inc.kind == NatKind::SymEasy && inc.delta == 1 && inc.basePort == 5002);
 
-    auto gap = ClassifyNat({Obs(0, 1, ip, 5000), Obs(2, 3, ip, 5004)}); // middle server silent
+    auto gap = ClassifyNat({Obs(0, 1, ip, 5000), Obs(2, 3, ip, 5004)}); 
     CHECK(gap.kind == NatKind::SymEasy && gap.delta == 2);
 
     auto dec = ClassifyNat({Obs(1, 2, ip, 7998), Obs(0, 1, ip, 8000)});
@@ -49,13 +50,13 @@ int main()
     CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip2, 5000)}).kind == NatKind::SymHard);
     CHECK(ClassifyNat({Obs(-1, 1, ip, 5000), Obs(-1, 2, ip, 5001)}).kind == NatKind::SymHard);
 
-    // Split-tunnel proxy tolerance: 2 domestic STUN servers agree on real ISP IP while 1 foreign
-    // STUN server returns a proxy IP -> classify using the dominant agreeing IP (Cone, not SymHard).
+    
+    
     auto splitCone = ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5000), Obs(2, 3, ip2, 41234)});
     CHECK(splitCone.kind == NatKind::Cone && splitCone.publicIp == ip && splitCone.basePort == 5000);
 
-    // EasyTier extra_bind_test confirmation: reordered same-socket replies inside kMaxEasySpan
-    // confirmed by a nearby fresh socket port -> SymEasy with freshest basePort.
+    
+    
     auto reorderedEasy = ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5003), Obs(2, 3, ip, 5001)}, 5006);
     CHECK(reorderedEasy.kind == NatKind::SymEasy && reorderedEasy.delta == 1 && reorderedEasy.basePort == 5006);
     auto reorderedDec = ClassifyNat({Obs(0, 1, ip, 5003), Obs(1, 2, ip, 5000)}, 4996);
@@ -80,14 +81,14 @@ int main()
     CHECK(!DecodeNatType("nat-s+0", k, d));
     CHECK(!DecodeNatType("nat-s+99", k, d));
     CHECK(!DecodeNatType("nat-s+1x", k, d));
-    CHECK(EncodeNatType(inc).size() <= 24); // server truncates candidate types at 24 chars
+    CHECK(EncodeNatType(inc).size() <= 24); 
 
-    // Cone/Unknown <-> Cone/Unknown needs no symmetric plan.
+    
     CHECK(PlanPunch(cone, NatKind::Cone, 0, 0).IsDefault());
     CHECK(PlanPunch(NatInfo{}, NatKind::Unknown, 0, 0).IsDefault());
 
-    // EasyTier SymToCone:
-    // - Cone/Unknown facing Sym stays on m_Sock4 (0 extra sockets) and sprays predicted/random ports.
+    
+    
     auto coneVsEasy = PlanPunch(cone, NatKind::SymEasy, 2, 6000);
     CHECK(coneVsEasy.mode == PunchMode::SymToCone_ConeSide && coneVsEasy.extraSockets == 0 &&
           coneVsEasy.sprayPeerPorts && !coneVsEasy.peerPorts.empty() && coneVsEasy.sweepPorts &&
@@ -100,7 +101,7 @@ int main()
     fullCone.filtering = NatFiltering::FullCone;
     CHECK(PlanPunch(fullCone, NatKind::SymHard, 0, 6000).sweepDelayMs > 0);
 
-    // - Sym facing Cone/Unknown opens extra sockets sending ONLY to Cone's fixed srflx (no sweep).
+    
     auto symVsCone = PlanPunch(inc, NatKind::Cone, 0, 0);
     CHECK(symVsCone.mode == PunchMode::SymToCone_SymSide && symVsCone.extraSockets == kSymToConeSockets &&
           !symVsCone.sweepPorts);
@@ -108,28 +109,73 @@ int main()
     CHECK(hardVsUnknown.mode == PunchMode::SymToCone_SymSide && hardVsUnknown.extraSockets == kSymToConeSockets &&
           !hardVsUnknown.sweepPorts);
 
-    // EasyTier BothEasySym: single-port deterministic anchors (zero stride gaps on delta=±2..±4) + fallback sweep.
+    
     auto easyEasy = PlanPunch(inc, NatKind::SymEasy, 2, 6000);
     CHECK(easyEasy.mode == PunchMode::BothEasySym && easyEasy.extraSockets == kBothEasySymSockets);
     CHECK(easyEasy.anchorWave0.size() == 1 && easyEasy.anchorWave0.front() == 6090);
     CHECK(easyEasy.anchorWave1.size() == 1 && easyEasy.anchorWave1.front() == 6330);
     CHECK(easyEasy.sweepPorts && easyEasy.sweepDelayMs > easyEasy.anchorWave1DelayMs);
 
-    // SymHard <-> SymHard / SymEasy: router-safe socket & sweep budget.
-    auto hardHard = PlanPunch(NatInfo{NatKind::SymHard}, NatKind::SymHard, 0, 6000);
-    CHECK(hardHard.mode == PunchMode::SymToSymHard && hardHard.extraSockets == kHardSymSockets &&
-          hardHard.sweepPorts && hardHard.sweepPortsPerSocket == kHardSymPortsPerSocket);
-    CHECK(hardHard.peerPorts.empty() && hardHard.minTimeoutMs >= 2000);
+    
+    CHECK(ClassifyPortCluster(25100, 25500) == PeerPortCluster::TightPba1k);
+    CHECK(ClassifyPortCluster(25100, 26500) == PeerPortCluster::MediumPba4k);
+    CHECK(ClassifyPortCluster(12000, 45000) == PeerPortCluster::Wide);
+    CHECK(ClassifyPortCluster(25100, 0) == PeerPortCluster::Unknown);
+    auto wideHardObs = ClassifyNat({Obs(0, 1, ip, 12000), Obs(1, 2, ip, 45000)});
+    CHECK(wideHardObs.kind == NatKind::SymHard && wideHardObs.portSpan == 33000);
+    auto tightHardObs = ClassifyNat({Obs(0, 1, ip, 25100), Obs(1, 2, ip, 25500)});
+    CHECK(tightHardObs.kind == NatKind::SymHard && tightHardObs.portSpan == 400);
+
+    
+    auto hardHardPba4k = PlanPunch(NatInfo{NatKind::SymHard, NatFiltering::Unknown, 0, ip, 25100, 1800},
+                                   NatKind::SymHard, 0, 26000, 25100);
+    CHECK(hardHardPba4k.mode == PunchMode::SymToSymHard &&
+          hardHardPba4k.extraSockets == kHardSymSocketsPba4k &&
+          hardHardPba4k.sweepPortsPerSocket == kHardSymPortsPba4k &&
+          hardHardPba4k.sweepPortsPerSocketRetry == kHardSymPortsPba4kRetry);
+    CHECK((hardHardPba4k.extraSockets + 1) *
+              (hardHardPba4k.sweepPortsPerSocket + hardHardPba4k.sweepPortsPerSocketRetry) <= 3000);
+
+    auto hardHardPba1k = PlanPunch(tightHardObs, NatKind::SymHard, 0, 25500, 25100);
+    CHECK(hardHardPba1k.mode == PunchMode::SymToSymHard &&
+          hardHardPba1k.extraSockets == kHardSymSocketsPba1k &&
+          (hardHardPba1k.extraSockets + 1) *
+              (hardHardPba1k.sweepPortsPerSocket + hardHardPba1k.sweepPortsPerSocketRetry) <= 1800);
+
+    auto hardHardWide = PlanPunch(wideHardObs, NatKind::SymHard, 0, 45000, 12000);
+    CHECK(hardHardWide.mode == PunchMode::SymToSymHard &&
+          hardHardWide.extraSockets == kHardSymSocketsWide &&
+          hardHardWide.sweepPortsPerSocketRetry == 0 &&
+          (hardHardWide.extraSockets + 1) * hardHardWide.sweepPortsPerSocket <= 350);
+
+    auto hardHardConservative = PlanPunch(tightHardObs, NatKind::SymHard, 0, 26000, 25100,
+                                          PunchBudgetProfile::Conservative);
+    CHECK(hardHardConservative.mode == PunchMode::SymToSymHard &&
+          hardHardConservative.extraSockets == kHardSymSocketsConservative &&
+          (hardHardConservative.extraSockets + 1) *
+              (hardHardConservative.sweepPortsPerSocket + hardHardConservative.sweepPortsPerSocketRetry) <= 800);
 
     auto hardEasy = PlanPunch(NatInfo{NatKind::SymHard}, NatKind::SymEasy, -1, 9000);
-    CHECK(hardEasy.mode == PunchMode::SymToSymHard && hardEasy.extraSockets == kHardSymSockets &&
+    CHECK(hardEasy.mode == PunchMode::SymToSymHard && hardEasy.extraSockets <= 32 &&
           hardEasy.sweepPorts && hardEasy.sprayPeerPorts);
     CHECK(!hardEasy.peerPorts.empty() && hardEasy.peerPorts.front() == 8999);
+
+    
+    ClearRouterNatPressure();
+    SetConservativePunchMode(false);
+    CHECK(GetEffectivePunchProfile(1000) == PunchBudgetProfile::Balanced);
+    RecordRouterNatPressure(1000, 5000);
+    CHECK(GetEffectivePunchProfile(2000) == PunchBudgetProfile::Conservative);
+    CHECK(GetEffectivePunchProfile(6001) == PunchBudgetProfile::Balanced);
+    SetConservativePunchMode(true);
+    CHECK(GetEffectivePunchProfile(999999) == PunchBudgetProfile::Conservative);
+    SetConservativePunchMode(false);
+    ClearRouterNatPressure();
 
     CHECK(PredictWindow(65530, 1, 96).size() == 5);
     CHECK(PredictWindow(1030, -1, 96).size() == 6);
 
-    // Full-space sweep visits every port in [1024..65535] exactly once.
+    
     PortSweep sweep;
     std::set<uint16_t> seen;
     std::vector<uint16_t> batch;
@@ -144,8 +190,8 @@ int main()
     }
     CHECK(seen.size() == 64512);
 
-    // Prioritized CGNAT PBA sweep probes the aligned 4096 block [24576..28671] first
-    // and still visits all 64,512 ports exactly once.
+    
+    
     PortSweep pbaSweep(25100, 26000);
     pbaSweep.Take(512, batch);
     for (uint16_t p : batch)
@@ -174,7 +220,7 @@ int main()
     CHECK(SweepProbesDue(900, 1800, 1800) == 901);
     CHECK(SweepProbesDue(2000, 1800, 1800) == 1800);
 
-    // Local proxy TUN vs hypervisor virtual switch vs real virtual mesh helpers.
+    
     CHECK(IsLocalProxyAdapterText("FlClash"));
     CHECK(IsLocalProxyAdapterText("Mihomo Meta"));
     CHECK(!IsVirtualMeshAdapterText("FlClash Wintun"));
@@ -186,7 +232,7 @@ int main()
     CHECK(!IsSameSubnet24((192U << 24) | (168U << 16) | (1U << 8) | 9U,
                           (192U << 24) | (168U << 16) | (2U << 8) | 25U));
 
-    // Virtual mesh IPv4 (Tailscale 100.64/10) vs carrier CGNAT filtering.
+    
     const uint32_t tailscaleIp = (100U << 24) | (101U << 16) | (102U << 8) | 103U;
     const uint32_t lanIp = (192U << 24) | (168U << 16) | (1U << 8) | 10U;
     const uint32_t pubIp = (8U << 24) | (8U << 16) | (8U << 8) | 8U;
@@ -198,7 +244,7 @@ int main()
 
     const char* localType = nullptr;
     int tier = 0;
-    CHECK(!ClassifyLocalIPv4Candidate(tailscaleIp, false, localType, tier)); // physical/WWAN CGNAT skipped
+    CHECK(!ClassifyLocalIPv4Candidate(tailscaleIp, false, localType, tier)); 
     CHECK(ClassifyLocalIPv4Candidate(tailscaleIp, true, localType, tier) && std::string(localType) == "vpn4" &&
           tier == 4);
     CHECK(ClassifyLocalIPv4Candidate(lanIp, false, localType, tier) && std::string(localType) == "lan4" && tier == 1);
@@ -225,7 +271,7 @@ int main()
     CHECK(IsVirtualMeshAdapterText("Wintun Userspace Tunnel"));
     CHECK(!IsVirtualMeshAdapterText("Intel(R) Wi-Fi 6 AX200"));
 
-    // IPv6 ULA virtual mesh (Tailscale fd7a:115c:a1e0::1) vs public IPv6 vs link-local
+    
     const uint8_t tailscaleV6[16] = {0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
     const uint8_t pubV6[16] = {0x24, 0x0e, 0x01, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
     const uint8_t linkLocalV6[16] = {0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
@@ -244,6 +290,43 @@ int main()
     CHECK(ClassifyPeerIPv6Candidate(pubV6, "pub6", localType, tier) && std::string(localType) == "pub6" && tier == 2);
     CHECK(ClassifyIncomingIPv6Tier(tailscaleV6) == 4);
     CHECK(ClassifyIncomingIPv6Tier(pubV6) == 2);
+
+    
+    auto ppHard = ClassifyNat({Obs(0, 1, ip, 51234), Obs(1, 2, ip, 39111)}, 54321, 51234, 54321);
+    CHECK(ppHard.kind == NatKind::SymHard && ppHard.portPreserving);
+    CHECK(EncodeNatType(ppHard) == "nat-shp");
+    bool decPp = false;
+    CHECK(DecodeNatType("nat-shp", k, d, &decPp) && k == NatKind::SymHard && d == 0 && decPp);
+    CHECK(DecodeNatType("nat-sh", k, d, &decPp) && k == NatKind::SymHard && d == 0 && !decPp);
+
+    auto ppBoth = PlanPunch(ppHard, NatKind::SymHard, 0, 51234, 39111, PunchBudgetProfile::Balanced, true);
+    CHECK(ppBoth.mode == PunchMode::PortPreservingBoth && ppBoth.useDeterministicLocalPorts &&
+          ppBoth.extraSockets == 24 && !ppBoth.sweepPorts);
+    auto ppVsHard = PlanPunch(ppHard, NatKind::SymHard, 0, 45000, 12000, PunchBudgetProfile::Balanced, false);
+    CHECK(ppVsHard.mode == PunchMode::SymToCone_ConeSide && ppVsHard.extraSockets == 0 && ppVsHard.sweepPorts);
+    auto hardVsPp = PlanPunch(wideHardObs, NatKind::SymHard, 0, 51234, 39111, PunchBudgetProfile::Balanced, true);
+    CHECK(hardVsPp.mode == PunchMode::SymToCone_SymSide && hardVsPp.extraSockets == kSymToConeSockets &&
+          !hardVsPp.sweepPorts);
+
+    const uint8_t tok1[16] = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};
+    const uint16_t detPort = DeterministicPunchBasePort(tok1);
+    CHECK(detPort >= 41000 && detPort < 57000);
+
+    
+    std::string h, path;
+    uint16_t port = 0;
+    CHECK(osmium::portmap::detail::ParseHttpUrl("http://192.168.1.1:5000/rootDesc.xml", h, port, path) &&
+          h == "192.168.1.1" && port == 5000 && path == "/rootDesc.xml");
+    CHECK(!osmium::portmap::detail::ParseHttpUrl("http://8.8.8.8:80/evil.xml", h, port, path)); 
+    CHECK(!osmium::portmap::detail::ParseHttpUrl("https://192.168.1.1/rootDesc.xml", h, port, path));
+    const std::string fakeIgdXml =
+        "<root><device><serviceList><service>"
+        "<serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>"
+        "<controlURL>/ctl/IPConn</controlURL>"
+        "</service></serviceList></device></root>";
+    std::string svcType, ctrlPath;
+    CHECK(osmium::portmap::detail::ParseIgdControlService(fakeIgdXml, svcType, ctrlPath) &&
+          svcType == "urn:schemas-upnp-org:service:WANIPConnection:1" && ctrlPath == "/ctl/IPConn");
 
     std::printf(g_Failures == 0 ? "NatPunchSelfTest: all passed\n" : "NatPunchSelfTest: %d failure(s)\n",
                 g_Failures);

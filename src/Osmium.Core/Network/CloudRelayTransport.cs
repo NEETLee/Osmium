@@ -18,10 +18,10 @@ public sealed class CloudRelayTransport : IDisposable
 {
     private const int MaxPacketBytes = 32768;
     private const int MaxBatchPayloadBytes = 36864;
-    private const int MaxQueuedVideoBytes = 256 * 1024;
+    private const int MaxQueuedVideoBytes = 512 * 1024;
     private const int MaxQueuedAudioPackets = 8;
     private const int MaxIncomingFrameBytes = 131072;
-    private const int SocketBufferBytes = 512 * 1024;
+    private const int SocketBufferBytes = 1024 * 1024;
 
     private static readonly ConcurrentDictionary<string, (IPAddress[] Addrs, long ExpiresTickMs)> RelayDnsCache =
         new(StringComparer.OrdinalIgnoreCase);
@@ -94,8 +94,11 @@ public sealed class CloudRelayTransport : IDisposable
         string relayToken, string? routeId = null)
     {
         string rawPath = string.IsNullOrWhiteSpace(relayPath) ? "/relay" : relayPath.Trim();
-        string admission = routeId == null ? $"token={Uri.EscapeDataString(relayToken)}" : $"routeId={Uri.EscapeDataString(routeId)}";
-        string query = $"sessionId={Uri.EscapeDataString(sessionId)}&role={Uri.EscapeDataString(role)}&{admission}&flow=1";
+        string admission = routeId == null
+            ? $"token={Uri.EscapeDataString(relayToken)}"
+            : $"routeId={Uri.EscapeDataString(routeId)}";
+        string query =
+            $"sessionId={Uri.EscapeDataString(sessionId)}&role={Uri.EscapeDataString(role)}&{admission}&flow=1";
 
         if (Uri.TryCreate(rawPath, UriKind.Absolute, out var absUri) &&
             (string.Equals(absUri.Scheme, "ws", StringComparison.OrdinalIgnoreCase) ||
@@ -131,7 +134,7 @@ public sealed class CloudRelayTransport : IDisposable
         return ub.Uri;
     }
 
-    public Task<bool> ConnectAndBindAsync(
+    public async Task<bool> ConnectAndBindAsync(
         Uri relayUri,
         byte[] sessionToken16,
         int localRole,
@@ -140,12 +143,59 @@ public sealed class CloudRelayTransport : IDisposable
         SignalingClient? signaling = null,
         RelayFallbackEventArgs? allocation = null)
     {
+        bool ok;
         if (signaling == null || allocation == null || string.IsNullOrEmpty(allocation.RouteId))
-            return ConnectPathAsync(relayUri, sessionToken16, localRole, peerReadyTimeoutMs, ct, _cts.Token);
+        {
+            ok = await ConnectPathAsync(relayUri, sessionToken16, localRole, peerReadyTimeoutMs, ct, _cts.Token);
+        }
+        else
+        {
+            var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _routeTask = FollowAllocationsAsync(signaling, allocation, sessionToken16, localRole, peerReadyTimeoutMs,
+                ready, ct);
+            ok = await ready.Task;
+        }
 
-        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _routeTask = FollowAllocationsAsync(signaling, allocation, sessionToken16, localRole, peerReadyTimeoutMs, ready, ct);
-        return ready.Task;
+        if (ok && _nativeTransport != IntPtr.Zero)
+        {
+            _ = Task.Run(WatchForDirectPromotionAsync);
+        }
+
+        return ok;
+    }
+
+    private async Task WatchForDirectPromotionAsync()
+    {
+        try
+        {
+            while (!_cts.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+            {
+                await Task.Delay(2000, _cts.Token);
+                if (_cts.IsCancellationRequested || Volatile.Read(ref _disposed) != 0) return;
+                int route = NativeMethods.Osmium_GetTransportRoute(_nativeTransport);
+                if (route >= 1 && route <= 3)
+                {
+                    await Task.Delay(3000, _cts.Token);
+                    if (Volatile.Read(ref _disposed) == 0)
+                    {
+                        _log.Info(
+                            $"CloudRelayTransport ({EndpointLabel}): native transport promoted to direct P2P (route={route}); releasing relay WebSocket");
+                        Dispose();
+                    }
+
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (DllNotFoundException)
+        {
+        }
+        catch
+        {
+        }
     }
 
     private async Task FollowAllocationsAsync(SignalingClient signaling, RelayFallbackEventArgs first,
@@ -155,6 +205,7 @@ public sealed class CloudRelayTransport : IDisposable
         {
             FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true
         });
+
         void OnRoute(RelayFallbackEventArgs update)
         {
             if (update.SessionId.Equals(first.SessionId, StringComparison.OrdinalIgnoreCase) &&
@@ -177,8 +228,10 @@ public sealed class CloudRelayTransport : IDisposable
                 if (Uri.TryCreate(path, UriKind.Absolute, out var endpoint) && endpoint.Scheme == "wss" &&
                     !string.IsNullOrEmpty(ticket))
                 {
-                    var uri = BuildRelayUri("", path, route.SessionId, localRole == 2 ? "host" : "client", ticket, route.RouteId);
-                    var opening = ConnectPathAsync(uri, sessionToken, localRole, timeoutMs, lifetime.Token, lifetime.Token,
+                    var uri = BuildRelayUri("", path, route.SessionId, localRole == 2 ? "host" : "client", ticket,
+                        route.RouteId);
+                    var opening = ConnectPathAsync(uri, sessionToken, localRole, timeoutMs, lifetime.Token,
+                        lifetime.Token,
                         signaling, route, ticket);
                     if (await Task.WhenAny(opening, next) == opening && await opening)
                     {
@@ -186,12 +239,14 @@ public sealed class CloudRelayTransport : IDisposable
                         await ReportRouteAsync(signaling, route, "ready");
                         await Task.WhenAny(_recvTask!, _sendTask!, next);
                     }
+
                     lifetime.Cancel();
                     _ws.Abort();
                     await opening;
                     if (_recvTask != null && _sendTask != null)
                         await Task.WhenAll(_recvTask, _sendTask);
                 }
+
                 lifetime.Cancel();
                 RelayFallbackEventArgs? queued = await next;
                 if (queued == null && !_cts.IsCancellationRequested)
@@ -201,11 +256,18 @@ public sealed class CloudRelayTransport : IDisposable
                     try
                     {
                         queued = await signaling.WaitForRelayAllocationAsync(
-                            NextRouteAsync(updates.Reader, seen, wait.Token), route.SessionId, route.Channel, wait.Token);
+                            NextRouteAsync(updates.Reader, seen, wait.Token), route.SessionId, route.Channel,
+                            wait.Token);
                     }
-                    catch (TimeoutException) { }
-                    finally { wait.Cancel(); }
+                    catch (TimeoutException)
+                    {
+                    }
+                    finally
+                    {
+                        wait.Cancel();
+                    }
                 }
+
                 if (queued == null) break;
 
                 _ws.Dispose();
@@ -220,10 +282,13 @@ public sealed class CloudRelayTransport : IDisposable
                 Interlocked.Exchange(ref _pendingAckBytes, 0);
                 route = queued;
                 while (updates.Reader.TryRead(out var newer))
-                    if (newer.Unavailable || !seen.Contains(newer.RouteId)) route = newer;
+                    if (newer.Unavailable || !seen.Contains(newer.RouteId))
+                        route = newer;
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+        }
         finally
         {
             signaling.RelayFallbackReceived -= OnRoute;
@@ -238,16 +303,26 @@ public sealed class CloudRelayTransport : IDisposable
         {
             while (await updates.WaitToReadAsync(ct))
                 if (updates.TryRead(out var route) && (route.Unavailable ||
-                    (!string.IsNullOrEmpty(route.RouteId) && !seen.Contains(route.RouteId)))) return route;
+                                                       (!string.IsNullOrEmpty(route.RouteId) &&
+                                                        !seen.Contains(route.RouteId))))
+                    return route;
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+
         return null;
     }
 
     private static async Task ReportRouteAsync(SignalingClient signaling, RelayFallbackEventArgs route, string status)
     {
-        try { await signaling.SendRelayRouteStatusAsync(route, status).WaitAsync(TimeSpan.FromSeconds(2)); }
-        catch { }
+        try
+        {
+            await signaling.SendRelayRouteStatusAsync(route, status).WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch
+        {
+        }
     }
 
     private async Task<bool> ConnectPathAsync(Uri relayUri, byte[] sessionToken16, int localRole,
@@ -337,17 +412,18 @@ public sealed class CloudRelayTransport : IDisposable
                 if (!await AuthenticateNodeAsync(signaling!, allocation, verification.Token)) return false;
                 _authenticatedRouteId = allocation.RouteId;
             }
+
             _log.Info($"CloudRelayTransport connected ({(localRole == 2 ? "host" : "client")}): {EndpointLabel}");
 
             if (_sendDelegate == null)
             {
                 _sendDelegate = OnNativeSendRelay;
                 if (NativeMethods.Osmium_EnableTransportRelay(
-                    _nativeTransport,
-                    sessionToken16,
-                    localRole,
-                    _sendDelegate,
-                    EndpointLabel) == 0)
+                        _nativeTransport,
+                        sessionToken16,
+                        localRole,
+                        _sendDelegate,
+                        EndpointLabel) == 0)
                 {
                     _sendDelegate = null;
                     _log.Warn("Osmium_EnableTransportRelay returned 0");
@@ -363,7 +439,9 @@ public sealed class CloudRelayTransport : IDisposable
                     if (allocation == null || await _peerReadyTcs.Task.WaitAsync(connectionLifetime))
                         await SendLoopAsync(connectionLifetime);
                 }
-                catch (OperationCanceledException) when (connectionLifetime.IsCancellationRequested) { }
+                catch (OperationCanceledException) when (connectionLifetime.IsCancellationRequested)
+                {
+                }
             });
             SignalSendLoop();
 
@@ -389,7 +467,8 @@ public sealed class CloudRelayTransport : IDisposable
         }
     }
 
-    private async Task<bool> AuthenticateNodeAsync(SignalingClient signaling, RelayFallbackEventArgs route, CancellationToken ct)
+    private async Task<bool> AuthenticateNodeAsync(SignalingClient signaling, RelayFallbackEventArgs route,
+        CancellationToken ct)
     {
         var challenge = new byte[512];
         int length = 0;
@@ -406,6 +485,7 @@ public sealed class CloudRelayTransport : IDisposable
             var proof = root.GetProperty("proof").GetString();
             return proof?.Length == 64 && await signaling.VerifyRelayProofAsync(route, proof, ct);
         }
+
         return false;
     }
 
@@ -421,11 +501,7 @@ public sealed class CloudRelayTransport : IDisposable
             return 0;
         }
 
-        // dropGroupId convention:
-        //   0      : critical control (Ping/Pong/Input/Auth/IDR/Status/Aux)
-        //  -1      : real-time audio (bounded low-latency queue, drops oldest on overflow)
-        //  <= -2   : video keyframe group (-(frameId + 2))
-        //  > 0     : droppable video P-frame group (frameId)
+
         if (dropGroupId == 0)
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(length);
@@ -469,7 +545,7 @@ public sealed class CloudRelayTransport : IDisposable
                     int targetGroup = _videoQueue.Peek().GroupId;
                     bool targetIsKeyframe = targetGroup <= -2;
 
-                    // Protect an in-flight keyframe from being evicted by a P-frame or by itself.
+
                     if (targetIsKeyframe && (!isKeyframe || targetGroup == dropGroupId))
                     {
                         if (!isKeyframe)
@@ -565,7 +641,8 @@ public sealed class CloudRelayTransport : IDisposable
             while (_videoQueue.TryPeek(out var next))
             {
                 if (next.GroupId > 0 && (next.GroupId == _droppedVideoGroupId ||
-                    (Volatile.Read(ref _flowControl) && Environment.TickCount64 - next.QueuedAt > 300)))
+                                         (Volatile.Read(ref _flowControl) &&
+                                          Environment.TickCount64 - next.QueuedAt > 300)))
                 {
                     _videoQueue.Dequeue();
                     _queuedVideoBytes -= next.Len;
@@ -574,6 +651,7 @@ public sealed class CloudRelayTransport : IDisposable
                         Volatile.Write(ref _droppedVideoGroupId, next.GroupId);
                         Interlocked.Increment(ref _diagDropPFrames);
                     }
+
                     ArrayPool<byte>.Shared.Return(next.Buf);
                     continue;
                 }
@@ -593,13 +671,15 @@ public sealed class CloudRelayTransport : IDisposable
     private async Task SendLoopAsync(CancellationToken ct)
     {
         byte[] batchBuf = new byte[MaxBatchPayloadBytes + MaxPacketBytes + 16];
+
         async Task SendBatchAsync(int length)
         {
             _sendWindow.Sent(length);
             long start = Environment.TickCount64;
             await _ws.SendAsync(new ArraySegment<byte>(batchBuf, 0, length), WebSocketMessageType.Binary, true, ct);
             Interlocked.Add(ref _diagTxBytes, length);
-            Volatile.Write(ref _diagMaxSendMs, Math.Max(Volatile.Read(ref _diagMaxSendMs), Environment.TickCount64 - start));
+            Volatile.Write(ref _diagMaxSendMs,
+                Math.Max(Volatile.Read(ref _diagMaxSendMs), Environment.TickCount64 - start));
             MaybeLogRelayDiag(start);
         }
 
@@ -615,13 +695,15 @@ public sealed class CloudRelayTransport : IDisposable
                     long ack = Interlocked.Exchange(ref _pendingAckBytes, 0);
                     if (ack != 0)
                     {
-                        byte[] text = Encoding.UTF8.GetBytes(FormattableString.Invariant($"{{\"type\":\"relay_ack\",\"bytes\":{ack}}}"));
+                        byte[] text =
+                            Encoding.UTF8.GetBytes(
+                                FormattableString.Invariant($"{{\"type\":\"relay_ack\",\"bytes\":{ack}}}"));
                         await _ws.SendAsync(new ArraySegment<byte>(text), WebSocketMessageType.Text, true, ct);
                     }
 
                     int offset = 0;
 
-                    // 1. Always pack critical control packets first (Ping/Pong/Input/Auth/IDR).
+
                     while (_ctrlQueue.TryDequeue(out var ctrl))
                     {
                         try
@@ -648,8 +730,7 @@ public sealed class CloudRelayTransport : IDisposable
                         }
                     }
 
-                    // 2. Coalesce real-time audio packets into the SAME WebSocket binary batch
-                    // instead of flushing a separate tiny WS/TLS frame per audio packet.
+
                     while (offset < MaxBatchPayloadBytes && TryDequeueAudioPacket(out var aud))
                     {
                         try
@@ -671,7 +752,7 @@ public sealed class CloudRelayTransport : IDisposable
                         }
                     }
 
-                    // 3. Fill remaining batch space with video chunks while control & audio stay clear.
+
                     while (offset < MaxBatchPayloadBytes &&
                            _ctrlQueue.IsEmpty &&
                            Volatile.Read(ref _queuedAudioCount) == 0 &&
@@ -750,11 +831,13 @@ public sealed class CloudRelayTransport : IDisposable
                         RecordReceivedBatch(result.Count);
                         if (Volatile.Read(ref _disposed) == 0)
                         {
-                            if (NativeMethods.Osmium_PushTransportRelayBatch(_nativeTransport, recvBuf, result.Count) == 0)
+                            if (NativeMethods.Osmium_PushTransportRelayBatch(_nativeTransport, recvBuf, result.Count) ==
+                                0)
                             {
                                 Interlocked.Increment(ref _diagPushFails);
                             }
                         }
+
                         MaybeLogRelayDiag(Environment.TickCount64);
                     }
                     else if (result.MessageType == WebSocketMessageType.Text && result.Count > 0)
@@ -801,8 +884,10 @@ public sealed class CloudRelayTransport : IDisposable
                     long ov = Interlocked.Increment(ref _diagRxOverflows);
                     if (ov <= 5 || (ov % 20) == 0)
                     {
-                        _log.Warn($"CloudRelayTransport incoming WS frame exceeded {MaxIncomingFrameBytes} bytes (overflows={ov})");
+                        _log.Warn(
+                            $"CloudRelayTransport incoming WS frame exceeded {MaxIncomingFrameBytes} bytes (overflows={ov})");
                     }
+
                     continue;
                 }
 
@@ -832,6 +917,7 @@ public sealed class CloudRelayTransport : IDisposable
                             Interlocked.Increment(ref _diagPushFails);
                         }
                     }
+
                     MaybeLogRelayDiag(Environment.TickCount64);
                 }
             }
@@ -857,7 +943,7 @@ public sealed class CloudRelayTransport : IDisposable
         long received = Interlocked.Add(ref _diagRxBytes, bytes) - _receivedAtRouteStart;
         if (_isHost || !Volatile.Read(ref _flowControl)) return;
         long now = Environment.TickCount64;
-        if (now - _lastAckMs < 50 && received - _lastAckBytes < 24 * 1024) return;
+        if (now - _lastAckMs < 20 && received - _lastAckBytes < 32 * 1024) return;
         _lastAckMs = now;
         _lastAckBytes = received;
         Interlocked.Exchange(ref _pendingAckBytes, received);
@@ -893,8 +979,9 @@ public sealed class CloudRelayTransport : IDisposable
             if (type.GetString() == "relay_peer_ready")
             {
                 if (_authenticatedRouteId != null && (!root.TryGetProperty("routeId", out var readyRoute) ||
-                    readyRoute.GetString() != _authenticatedRouteId)) return;
-                Volatile.Write(ref _flowControl, root.TryGetProperty("flowControl", out var flow) && flow.ValueKind == JsonValueKind.True);
+                                                      readyRoute.GetString() != _authenticatedRouteId)) return;
+                Volatile.Write(ref _flowControl,
+                    root.TryGetProperty("flowControl", out var flow) && flow.ValueKind == JsonValueKind.True);
                 _peerReadyTcs.TrySetResult(true);
             }
             else if (_isHost && Volatile.Read(ref _flowControl) && type.GetString() == "relay_ack" &&
@@ -964,8 +1051,13 @@ public sealed class CloudRelayTransport : IDisposable
         {
         }
 
-        try { _routeTask?.Wait(3500); }
-        catch { }
+        try
+        {
+            _routeTask?.Wait(3500);
+        }
+        catch
+        {
+        }
 
         try
         {

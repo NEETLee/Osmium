@@ -21,6 +21,7 @@ namespace Osmium.App.Views;
 public sealed partial class AccountPage : Page
 {
     private bool _registrationRequiresCode = true;
+
     private void UpdateOtpCooldownVisuals()
     {
         var now = DateTimeOffset.UtcNow;
@@ -98,6 +99,7 @@ public sealed partial class AccountPage : Page
             ShowStatus(InfoBarSeverity.Success, LocalizationService.Format("Acc_OtpSentFmt", email));
             return true;
         }
+
         if (!startRes.RequiresCaptcha || startRes.Challenge == null)
         {
             ShowStatus(InfoBarSeverity.Error,
@@ -184,7 +186,8 @@ public sealed partial class AccountPage : Page
         if (_isBusy || _wizardStep < 0) return;
         StatusInfoBar.IsOpen = false;
         TransitionWizardToStep(CurrentAuthMode == 1 && !_registrationRequiresCode && _wizardStep == 2
-            ? 0 : _wizardStep - 1, forward: false);
+            ? 0
+            : _wizardStep - 1, forward: false);
     }
 
     private void BtnChangeWizardEmail_Click(object sender, RoutedEventArgs e)
@@ -250,12 +253,14 @@ public sealed partial class AccountPage : Page
                         ShowStatus(InfoBarSeverity.Warning, LocalizationService.GetString("Acc_RegistrationDisabled"));
                         return;
                     }
+
                     if (!_registrationRequiresCode)
                     {
                         TransitionWizardToStep(2, forward: true);
                         return;
                     }
                 }
+
                 bool sent = await SendAuthOtpCoreAsync(mode, email);
                 if (sent)
                 {
@@ -352,12 +357,14 @@ public sealed partial class AccountPage : Page
                 var regRes = await acc.ConfirmRegisterAsync(email, username, password, AuthOtpBox.Text);
                 if (regRes.RequiresCaptcha && regRes.Challenge != null)
                 {
-                    var verified = await CloudCaptchaWindow.ShowChallengeAsync<AccountLoginSessionData>(acc, regRes.Challenge);
+                    var verified =
+                        await CloudCaptchaWindow.ShowChallengeAsync<AccountLoginSessionData>(acc, regRes.Challenge);
                     if (verified == null) return;
                     regRes = verified;
                     if (regRes.Ok && regRes.Data != null && !string.IsNullOrWhiteSpace(regRes.Data.Stoken))
                         acc.ApplyLoginSession(email, regRes.Data);
                 }
+
                 if (regRes.Ok && regRes.Data != null && !string.IsNullOrWhiteSpace(regRes.Data.Stoken))
                 {
                     AuthPasswordBox.Password = string.Empty;
@@ -536,6 +543,7 @@ public sealed partial class AccountPage : Page
             {
                 actionCombo.SelectedIndex = 0;
             }
+
             maskedHintText.Text = LocalizationService.Format("Acc_ConfirmEmailHintFmt", ch.Masked);
             confirmEmailBox.Text = string.Empty;
         }
@@ -597,7 +605,8 @@ public sealed partial class AccountPage : Page
                 confirmPwdBox.Visibility = isLogin ? Visibility.Collapsed : Visibility.Visible;
                 var ch = GetSelectedChannel();
                 otpSummaryText.Text = LocalizationService.Format("Acc_OtpSentFmt", ch?.Masked ?? string.Empty);
-                dlg.PrimaryButtonText = LocalizationService.GetString(isLogin ? "Acc_RecoveryConfirmBtn" : "Acc_SubmitReset");
+                dlg.PrimaryButtonText =
+                    LocalizationService.GetString(isLogin ? "Acc_RecoveryConfirmBtn" : "Acc_SubmitReset");
                 dlg.IsPrimaryButtonEnabled = true;
                 UpdateCooldownUi();
                 DispatcherQueue.TryEnqueue(() => otpBox.Focus(FocusState.Programmatic));
@@ -632,18 +641,22 @@ public sealed partial class AccountPage : Page
                     : TimeSpan.FromSeconds(60);
                 dlgCooldownUntil = DateTimeOffset.UtcNow.Add(cd);
                 UpdateCooldownUi();
-                feedbackText.Text = acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode, startRes.RetryAfter);
+                feedbackText.Text =
+                    acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode, startRes.RetryAfter);
                 return true;
             }
 
             if (!startRes.RequiresCaptcha || startRes.Challenge == null)
             {
-                feedbackText.Text = acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode, startRes.RetryAfter);
-                if (startRes.Code is OsmiumErrorCode.RecoverySessionExpired or OsmiumErrorCode.EmailConfirmTooManyAttempts)
+                feedbackText.Text =
+                    acc.FormatFriendlyError(startRes.Code, startRes.HttpStatusCode, startRes.RetryAfter);
+                if (startRes.Code is OsmiumErrorCode.RecoverySessionExpired
+                    or OsmiumErrorCode.EmailConfirmTooManyAttempts)
                 {
                     recoveryToken = string.Empty;
                     SetStep(0);
                 }
+
                 return false;
             }
 
@@ -724,7 +737,8 @@ public sealed partial class AccountPage : Page
                     var lookupRes = await acc.LookupAccountRecoveryAsync(email);
                     if (!lookupRes.Ok || lookupRes.Data == null || lookupRes.Data.Channels.Count == 0)
                     {
-                        feedbackText.Text = acc.FormatFriendlyError(lookupRes.Code, lookupRes.HttpStatusCode, lookupRes.RetryAfter);
+                        feedbackText.Text = acc.FormatFriendlyError(lookupRes.Code, lookupRes.HttpStatusCode,
+                            lookupRes.RetryAfter);
                         return;
                     }
 
@@ -758,6 +772,7 @@ public sealed partial class AccountPage : Page
                     {
                         SetStep(2);
                     }
+
                     return;
                 }
 
@@ -795,12 +810,14 @@ public sealed partial class AccountPage : Page
                     }
 
                     args.Cancel = true;
-                    feedbackText.Text = acc.FormatFriendlyError(loginRes.Code, loginRes.HttpStatusCode, loginRes.RetryAfter);
+                    feedbackText.Text =
+                        acc.FormatFriendlyError(loginRes.Code, loginRes.HttpStatusCode, loginRes.RetryAfter);
                     if (loginRes.Code == OsmiumErrorCode.RecoverySessionExpired)
                     {
                         recoveryToken = string.Empty;
                         SetStep(0);
                     }
+
                     return;
                 }
 
@@ -819,7 +836,8 @@ public sealed partial class AccountPage : Page
                     return;
                 }
 
-                var rstRes = await acc.ConfirmResetPasswordAsync(recoveryToken, selectedCh.Channel, confirmMail, otp, newPwd);
+                var rstRes =
+                    await acc.ConfirmResetPasswordAsync(recoveryToken, selectedCh.Channel, confirmMail, otp, newPwd);
                 if (!rstRes.Ok)
                 {
                     args.Cancel = true;
@@ -829,6 +847,7 @@ public sealed partial class AccountPage : Page
                         recoveryToken = string.Empty;
                         SetStep(0);
                     }
+
                     return;
                 }
 

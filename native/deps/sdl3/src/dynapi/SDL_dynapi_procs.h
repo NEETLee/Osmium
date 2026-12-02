@@ -39,6 +39,7 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_Log, (SDL_PRINTF_FORMAT_STRING const char* a, ...), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_LogCritical, (int a, SDL_PRINTF_FORMAT_STRING const char* b, ...), (a
 ,
@@ -92,6 +93,7 @@ b
 )
 SDL_DYNAPI_PROC(bool, SDL_SetError, (SDL_PRINTF_FORMAT_STRING const char* a, ...), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_asprintf, (char** a, SDL_PRINTF_FORMAT_STRING const char* b, ...), (a
@@ -139,6 +141,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_GPUCommandBuffer*, SDL_AcquireGPUCommandBuffer, (SDL_GPUDevice* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_AcquireGPUSwapchainTexture, (SDL_GPUCommandBuffer* a, SDL_Window* b, SDL_GPUTexture** c,
@@ -171,9 +174,11 @@ return
 )
 SDL_DYNAPI_PROC(int, SDL_AddGamepadMapping, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_AddGamepadMappingsFromFile, (const char* a), (a),
+
 
 return
 )
@@ -231,9 +236,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_JoystickID, SDL_AttachVirtualJoystick, (const SDL_VirtualJoystickDesc*a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_AudioDevicePaused, (SDL_AudioDeviceID a), (a),
+
 
 return
 )
@@ -253,6 +260,7 @@ e
 return
 )
 SDL_DYNAPI_PROC(SDL_GPUCopyPass*, SDL_BeginGPUCopyPass, (SDL_GPUCommandBuffer* a), (a),
+
 
 return
 )
@@ -525,8 +533,10 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_BroadcastCondition, (SDL_Condition* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_CaptureMouse, (bool a), (a),
+
 
 return
 )
@@ -542,6 +552,7 @@ SDL_DYNAPI_PROC(void, SDL_CleanupTLS, (void), ()
 )
 SDL_DYNAPI_PROC(bool, SDL_ClearAudioStream, (SDL_AudioStream* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_ClearClipboardData, (void), ()
@@ -549,6 +560,7 @@ SDL_DYNAPI_PROC(bool, SDL_ClearClipboardData, (void), ()
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_ClearComposition, (SDL_Window* a), (a),
+
 
 return
 )
@@ -578,27 +590,35 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_CloseAudioDevice, (SDL_AudioDeviceID a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_CloseCamera, (SDL_Camera* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_CloseGamepad, (SDL_Gamepad* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_CloseHaptic, (SDL_Haptic* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_CloseIO, (SDL_IOStream* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(void, SDL_CloseJoystick, (SDL_Joystick* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_CloseSensor, (SDL_Sensor* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_CloseStorage, (SDL_Storage* a), (a),
+
 
 return
 )
@@ -828,9 +848,11 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_CreateDirectory, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Environment*, SDL_CreateEnvironment, (bool a), (a),
+
 
 return
 )
@@ -859,6 +881,7 @@ c
 return
 )
 SDL_DYNAPI_PROC(SDL_GPUDevice*, SDL_CreateGPUDeviceWithProperties, (SDL_PropertiesID a), (a),
+
 
 return
 )
@@ -912,6 +935,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Palette*, SDL_CreatePalette, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Window*, SDL_CreatePopupWindow, (SDL_Window* a, int b, int c, int d, int e, SDL_WindowFlags f), (a
@@ -938,9 +962,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Process*, SDL_CreateProcessWithProperties, (SDL_PropertiesID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_CreateProperties, (void), (),
+
 
 return
 )
@@ -957,13 +983,16 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Renderer*, SDL_CreateRendererWithProperties, (SDL_PropertiesID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Semaphore*, SDL_CreateSemaphore, (Uint32 a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Renderer*, SDL_CreateSoftwareRenderer, (SDL_Surface* a), (a),
+
 
 return
 )
@@ -998,9 +1027,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Palette*, SDL_CreateSurfacePalette, (SDL_Surface* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Cursor*, SDL_CreateSystemCursor, (SDL_SystemCursor a), (a),
+
 
 return
 )
@@ -1085,6 +1116,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Window*, SDL_CreateWindowWithProperties, (SDL_PropertiesID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_CursorVisible, (void), ()
@@ -1100,23 +1132,30 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_Delay, (Uint32 a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_DelayNS, (Uint64 a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyAudioStream, (SDL_AudioStream* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyCondition, (SDL_Condition* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyCursor, (SDL_Cursor* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyEnvironment, (SDL_Environment* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyGPUDevice, (SDL_GPUDevice* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyHapticEffect, (SDL_Haptic* a, SDL_HapticEffectID b), (a
@@ -1127,42 +1166,55 @@ b
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyMutex, (SDL_Mutex* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyPalette, (SDL_Palette* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyProcess, (SDL_Process* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyProperties, (SDL_PropertiesID a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyRWLock, (SDL_RWLock* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyRenderer, (SDL_Renderer* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_DestroySemaphore, (SDL_Semaphore* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_DestroySurface, (SDL_Surface* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyTexture, (SDL_Texture* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyWindow, (SDL_Window* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_DestroyWindowSurface, (SDL_Window* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(void, SDL_DetachThread, (SDL_Thread* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_DetachVirtualJoystick, (SDL_JoystickID a), (a),
+
 
 return
 )
@@ -1256,21 +1308,26 @@ d
 )
 SDL_DYNAPI_PROC(SDL_Surface*, SDL_DuplicateSurface, (SDL_Surface* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_EGLConfig, SDL_EGL_GetCurrentConfig, (void), (),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_EGLDisplay, SDL_EGL_GetCurrentDisplay, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_FunctionPointer, SDL_EGL_GetProcAddress, (const char*a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_EGLSurface, SDL_EGL_GetWindowSurface, (SDL_Window * a), (a),
+
 
 return
 )
@@ -1291,11 +1348,14 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_EndGPUComputePass, (SDL_GPUComputePass* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_EndGPUCopyPass, (SDL_GPUCopyPass* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_EndGPURenderPass, (SDL_GPURenderPass* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(int, SDL_EnterAppMainCallbacks, (int a, char* b[], SDL_AppInit_func c, SDL_AppIterate_func d,
@@ -1346,6 +1406,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_EventEnabled, (Uint32 a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_FillSurfaceRect, (SDL_Surface* a, const SDL_Rect* b, Uint32 c), (a
@@ -1390,9 +1451,11 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_FlushAudioStream, (SDL_AudioStream* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_FlushEvent, (Uint32 a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_FlushEvents, (Uint32 a, Uint32 b), (a
@@ -1403,13 +1466,16 @@ b
 )
 SDL_DYNAPI_PROC(bool, SDL_FlushIO, (SDL_IOStream* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_FlushRenderer, (SDL_Renderer* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_GDKResumeGPU, (SDL_GPUDevice* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_GDKSuspendComplete, (void), ()
@@ -1417,16 +1483,20 @@ SDL_DYNAPI_PROC(void, SDL_GDKSuspendComplete, (void), ()
 )
 SDL_DYNAPI_PROC(void, SDL_GDKSuspendGPU, (SDL_GPUDevice* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(SDL_GLContext, SDL_GL_CreateContext, (SDL_Window * a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GL_DestroyContext, (SDL_GLContext a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GL_ExtensionSupported, (const char* a), (a),
+
 
 return
 )
@@ -1439,6 +1509,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_GLContext, SDL_GL_GetCurrentContext, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Window*, SDL_GL_GetCurrentWindow, (void), ()
@@ -1447,13 +1518,16 @@ return
 )
 SDL_DYNAPI_PROC(SDL_FunctionPointer, SDL_GL_GetProcAddress, (const char*a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GL_GetSwapInterval, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GL_LoadLibrary, (const char* a), (a),
+
 
 return
 )
@@ -1476,9 +1550,11 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_GL_SetSwapInterval, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GL_SwapWindow, (SDL_Window* a), (a),
+
 
 return
 )
@@ -1486,6 +1562,7 @@ SDL_DYNAPI_PROC(void, SDL_GL_UnloadLibrary, (void), ()
 ,
 )
 SDL_DYNAPI_PROC(bool, SDL_GPUSupportsProperties, (SDL_PropertiesID a), (a),
+
 
 return
 )
@@ -1497,6 +1574,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(Uint32, SDL_GPUTextureFormatTexelBlockSize, (SDL_GPUTextureFormat a), (a),
+
 
 return
 )
@@ -1531,6 +1609,7 @@ c
 ,
 )
 SDL_DYNAPI_PROC(bool, SDL_GamepadConnected, (SDL_Gamepad* a), (a),
+
 
 return
 )
@@ -1586,6 +1665,7 @@ return
 )
 SDL_DYNAPI_PROC(Uint32, SDL_GetAndroidExternalStorageState, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetAndroidInternalStoragePath, (void), ()
@@ -1602,9 +1682,11 @@ return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetAppMetadataProperty, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_AssertionHandler, SDL_GetAssertionHandler, (void**a), (a),
+
 
 return
 )
@@ -1614,13 +1696,16 @@ return
 )
 SDL_DYNAPI_PROC(int, SDL_GetAtomicInt, (SDL_AtomicInt* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void*, SDL_GetAtomicPointer, (void** a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint32, SDL_GetAtomicU32, (SDL_AtomicU32 * a), (a),
+
 
 return
 )
@@ -1642,29 +1727,36 @@ return
 )
 SDL_DYNAPI_PROC(float, SDL_GetAudioDeviceGain, (SDL_AudioDeviceID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetAudioDeviceName, (SDL_AudioDeviceID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetAudioDriver, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetAudioFormatName, (SDL_AudioFormat a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_AudioDeviceID*, SDL_GetAudioPlaybackDevices, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_AudioDeviceID*, SDL_GetAudioRecordingDevices, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetAudioStreamAvailable, (SDL_AudioStream* a), (a),
+
 
 return
 )
@@ -1679,6 +1771,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_AudioDeviceID, SDL_GetAudioStreamDevice, (SDL_AudioStream * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetAudioStreamFormat, (SDL_AudioStream* a, SDL_AudioSpec* b, SDL_AudioSpec* c), (a
@@ -1692,9 +1785,11 @@ return
 )
 SDL_DYNAPI_PROC(float, SDL_GetAudioStreamFrequencyRatio, (SDL_AudioStream* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_GetAudioStreamGain, (SDL_AudioStream* a), (a),
+
 
 return
 )
@@ -1714,9 +1809,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetAudioStreamProperties, (SDL_AudioStream * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetAudioStreamQueued, (SDL_AudioStream* a), (a),
+
 
 return
 )
@@ -1739,6 +1836,7 @@ return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetCameraDriver, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetCameraFormat, (SDL_Camera* a, SDL_CameraSpec* b), (a
@@ -1750,21 +1848,26 @@ return
 )
 SDL_DYNAPI_PROC(SDL_CameraID, SDL_GetCameraID, (SDL_Camera * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetCameraName, (SDL_CameraID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_CameraPermissionState, SDL_GetCameraPermissionState, (SDL_Camera * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_CameraPosition, SDL_GetCameraPosition, (SDL_CameraID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetCameraProperties, (SDL_Camera * a), (a),
+
 
 return
 )
@@ -1777,6 +1880,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_CameraID*, SDL_GetCameras, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void*, SDL_GetClipboardData, (const char* a, size_t* b), (a
@@ -1787,6 +1891,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(char**, SDL_GetClipboardMimeTypes, (size_t* a), (a),
+
 
 return
 )
@@ -1820,9 +1925,11 @@ return
 )
 SDL_DYNAPI_PROC(const SDL_DisplayMode*, SDL_GetCurrentDisplayMode, (SDL_DisplayID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_DisplayOrientation, SDL_GetCurrentDisplayOrientation, (SDL_DisplayID a), (a),
+
 
 return
 )
@@ -1837,9 +1944,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_ThreadID, SDL_GetCurrentThreadID, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetCurrentTime, (SDL_Time* a), (a),
+
 
 return
 )
@@ -1894,6 +2003,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_AssertionHandler, SDL_GetDefaultAssertionHandler, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Cursor*, SDL_GetDefaultCursor, (void), ()
@@ -1902,9 +2012,11 @@ return
 )
 SDL_DYNAPI_PROC(const SDL_DisplayMode*, SDL_GetDesktopDisplayMode, (SDL_DisplayID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetDirect3D9AdapterIndex, (SDL_DisplayID a), (a),
+
 
 return
 )
@@ -1917,25 +2029,31 @@ return
 )
 SDL_DYNAPI_PROC(float, SDL_GetDisplayContentScale, (SDL_DisplayID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_DisplayID, SDL_GetDisplayForPoint, (const SDL_Point*a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_DisplayID, SDL_GetDisplayForRect, (const SDL_Rect*a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_DisplayID, SDL_GetDisplayForWindow, (SDL_Window * a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetDisplayName, (SDL_DisplayID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetDisplayProperties, (SDL_DisplayID a), (a),
+
 
 return
 )
@@ -1947,6 +2065,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(SDL_DisplayID*, SDL_GetDisplays, (int* a), (a),
+
 
 return
 )
@@ -1962,6 +2081,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(char**, SDL_GetEnvironmentVariables, (SDL_Environment* a), (a),
+
 
 return
 )
@@ -1994,25 +2114,31 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetGDKDefaultUser, (XUserHandle* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetGDKTaskQueue, (XTaskQueueHandle* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetGPUDeviceDriver, (SDL_GPUDevice* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetGPUDriver, (int a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_GPUShaderFormat, SDL_GetGPUShaderFormats, (SDL_GPUDevice * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_GPUTextureFormat, SDL_GetGPUSwapchainTextureFormat, (SDL_GPUDevice * a, SDL_Window * b), (a, b),
+
 
 return
 )
@@ -2039,6 +2165,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_GamepadAxis, SDL_GetGamepadAxisFromString, (const char*a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_GamepadBinding**, SDL_GetGamepadBindings, (SDL_Gamepad* a, int* b), (a
@@ -2056,6 +2183,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(SDL_GamepadButton, SDL_GetGamepadButtonFromString, (const char*a), (a),
+
 
 return
 )
@@ -2075,93 +2203,116 @@ return
 )
 SDL_DYNAPI_PROC(SDL_JoystickConnectionState, SDL_GetGamepadConnectionState, (SDL_Gamepad * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetGamepadFirmwareVersion, (SDL_Gamepad * a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_Gamepad*, SDL_GetGamepadFromID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Gamepad*, SDL_GetGamepadFromPlayerIndex, (int a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_GUID, SDL_GetGamepadGUIDForID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_JoystickID, SDL_GetGamepadID, (SDL_Gamepad * a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_Joystick*, SDL_GetGamepadJoystick, (SDL_Gamepad* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(char*, SDL_GetGamepadMapping, (SDL_Gamepad* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(char*, SDL_GetGamepadMappingForGUID, (SDL_GUID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(char*, SDL_GetGamepadMappingForID, (SDL_JoystickID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(char**, SDL_GetGamepadMappings, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetGamepadName, (SDL_Gamepad* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetGamepadNameForID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetGamepadPath, (SDL_Gamepad* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetGamepadPathForID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetGamepadPlayerIndex, (SDL_Gamepad* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetGamepadPlayerIndexForID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PowerState, SDL_GetGamepadPowerInfo, (SDL_Gamepad * a, int * b), (a, b),
+
 
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetGamepadProduct, (SDL_Gamepad * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetGamepadProductForID, (SDL_JoystickID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetGamepadProductVersion, (SDL_Gamepad * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetGamepadProductVersionForID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetGamepadProperties, (SDL_Gamepad * a), (a),
+
 
 return
 )
@@ -2185,21 +2336,26 @@ return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetGamepadSerial, (SDL_Gamepad* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint64, SDL_GetGamepadSteamHandle, (SDL_Gamepad * a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetGamepadStringForAxis, (SDL_GamepadAxis a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetGamepadStringForButton, (SDL_GamepadButton a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetGamepadStringForType, (SDL_GamepadType a), (a),
+
 
 return
 )
@@ -2223,25 +2379,31 @@ return
 )
 SDL_DYNAPI_PROC(SDL_GamepadType, SDL_GetGamepadType, (SDL_Gamepad * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_GamepadType, SDL_GetGamepadTypeForID, (SDL_JoystickID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_GamepadType, SDL_GetGamepadTypeFromString, (const char*a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetGamepadVendor, (SDL_Gamepad * a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetGamepadVendorForID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_JoystickID*, SDL_GetGamepads, (int* a), (a),
+
 
 return
 )
@@ -2253,6 +2415,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetGlobalProperties, (void), (),
+
 
 return
 )
@@ -2269,29 +2432,36 @@ return
 )
 SDL_DYNAPI_PROC(Uint32, SDL_GetHapticFeatures, (SDL_Haptic * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Haptic*, SDL_GetHapticFromID, (SDL_HapticID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_HapticID, SDL_GetHapticID, (SDL_Haptic * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetHapticName, (SDL_Haptic* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetHapticNameForID, (SDL_HapticID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_HapticID*, SDL_GetHaptics, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetHint, (const char* a), (a),
+
 
 return
 )
@@ -2304,13 +2474,16 @@ return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetIOProperties, (SDL_IOStream * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Sint64, SDL_GetIOSize, (SDL_IOStream * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_IOStatus, SDL_GetIOStatus, (SDL_IOStream * a), (a),
+
 
 return
 )
@@ -2350,25 +2523,31 @@ return
 )
 SDL_DYNAPI_PROC(SDL_JoystickConnectionState, SDL_GetJoystickConnectionState, (SDL_Joystick * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetJoystickFirmwareVersion, (SDL_Joystick * a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_Joystick*, SDL_GetJoystickFromID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Joystick*, SDL_GetJoystickFromPlayerIndex, (int a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_GUID, SDL_GetJoystickGUID, (SDL_Joystick * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_GUID, SDL_GetJoystickGUIDForID, (SDL_JoystickID a), (a),
+
 
 return
 )
@@ -2393,81 +2572,101 @@ return
 )
 SDL_DYNAPI_PROC(SDL_JoystickID, SDL_GetJoystickID, (SDL_Joystick * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetJoystickName, (SDL_Joystick* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetJoystickNameForID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetJoystickPath, (SDL_Joystick* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetJoystickPathForID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetJoystickPlayerIndex, (SDL_Joystick* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetJoystickPlayerIndexForID, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PowerState, SDL_GetJoystickPowerInfo, (SDL_Joystick * a, int * b), (a, b),
+
 
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetJoystickProduct, (SDL_Joystick * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetJoystickProductForID, (SDL_JoystickID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetJoystickProductVersion, (SDL_Joystick * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetJoystickProductVersionForID, (SDL_JoystickID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetJoystickProperties, (SDL_Joystick * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetJoystickSerial, (SDL_Joystick* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_JoystickType, SDL_GetJoystickType, (SDL_Joystick * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_JoystickType, SDL_GetJoystickTypeForID, (SDL_JoystickID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetJoystickVendor, (SDL_Joystick * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint16, SDL_GetJoystickVendorForID, (SDL_JoystickID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_JoystickID*, SDL_GetJoysticks, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Keycode, SDL_GetKeyFromName, (const char*a), (a),
+
 
 return
 )
@@ -2482,6 +2681,7 @@ return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetKeyName, (SDL_Keycode a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Window*, SDL_GetKeyboardFocus, (void), ()
@@ -2490,13 +2690,16 @@ return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetKeyboardNameForID, (SDL_KeyboardID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const bool*, SDL_GetKeyboardState, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_KeyboardID*, SDL_GetKeyboards, (int* a), (a),
+
 
 return
 )
@@ -2507,6 +2710,7 @@ b
 ,
 )
 SDL_DYNAPI_PROC(SDL_LogPriority, SDL_GetLogPriority, (int a), (a),
+
 
 return
 )
@@ -2528,9 +2732,11 @@ return
 )
 SDL_DYNAPI_PROC(int, SDL_GetMaxHapticEffects, (SDL_Haptic* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetMaxHapticEffectsPlaying, (SDL_Haptic* a), (a),
+
 
 return
 )
@@ -2547,9 +2753,11 @@ d
 )
 SDL_DYNAPI_PROC(SDL_MouseID*, SDL_GetMice, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Keymod, SDL_GetModState, (void), (),
+
 
 return
 )
@@ -2558,6 +2766,7 @@ SDL_DYNAPI_PROC(SDL_Window*, SDL_GetMouseFocus, (void), ()
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetMouseNameForID, (SDL_MouseID a), (a),
+
 
 return
 )
@@ -2569,6 +2778,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(SDL_DisplayOrientation, SDL_GetNaturalDisplayOrientation, (SDL_DisplayID a), (a),
+
 
 return
 )
@@ -2597,25 +2807,31 @@ return
 )
 SDL_DYNAPI_PROC(int, SDL_GetNumGamepadTouchpads, (SDL_Gamepad* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetNumHapticAxes, (SDL_Haptic* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetNumJoystickAxes, (SDL_Joystick* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetNumJoystickBalls, (SDL_Joystick* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetNumJoystickButtons, (SDL_Joystick* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetNumJoystickHats, (SDL_Joystick* a), (a),
+
 
 return
 )
@@ -2660,13 +2876,16 @@ return
 )
 SDL_DYNAPI_PROC(Uint64, SDL_GetPerformanceCounter, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint64, SDL_GetPerformanceFrequency, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(const SDL_PixelFormatDetails*, SDL_GetPixelFormatDetails, (SDL_PixelFormat a), (a),
+
 
 return
 )
@@ -2684,6 +2903,7 @@ e
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetPixelFormatName, (SDL_PixelFormat a), (a),
+
 
 return
 )
@@ -2716,9 +2936,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Locale**, SDL_GetPreferredLocales, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_DisplayID, SDL_GetPrimaryDisplay, (void), (),
+
 
 return
 )
@@ -2728,13 +2950,16 @@ return
 )
 SDL_DYNAPI_PROC(SDL_IOStream*, SDL_GetProcessInput, (SDL_Process* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_IOStream*, SDL_GetProcessOutput, (SDL_Process* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetProcessProperties, (SDL_Process * a), (a),
+
 
 return
 )
@@ -2779,9 +3004,11 @@ g
 )
 SDL_DYNAPI_PROC(SDL_GamepadType, SDL_GetRealGamepadType, (SDL_Gamepad * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_GamepadType, SDL_GetRealGamepadTypeForID, (SDL_JoystickID a), (a),
+
 
 return
 )
@@ -2927,6 +3154,7 @@ return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetRenderDriver, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetRenderLogicalPresentation, (SDL_Renderer* a, int* b, int* c,
@@ -2950,9 +3178,11 @@ return
 )
 SDL_DYNAPI_PROC(void*, SDL_GetRenderMetalCommandEncoder, (SDL_Renderer* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void*, SDL_GetRenderMetalLayer, (SDL_Renderer* a), (a),
+
 
 return
 )
@@ -2983,6 +3213,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Texture*, SDL_GetRenderTarget, (SDL_Renderer* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetRenderVSync, (SDL_Renderer* a, int* b), (a
@@ -3001,21 +3232,26 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Window*, SDL_GetRenderWindow, (SDL_Renderer* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Renderer*, SDL_GetRenderer, (SDL_Window* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_Renderer*, SDL_GetRendererFromTexture, (SDL_Texture* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetRendererName, (SDL_Renderer* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetRendererProperties, (SDL_Renderer * a), (a),
+
 
 return
 )
@@ -3024,6 +3260,7 @@ SDL_DYNAPI_PROC(const char*, SDL_GetRevision, (void), ()
 return
 )
 SDL_DYNAPI_PROC(size_t, SDL_GetSIMDAlignment, (void), (),
+
 
 return
 )
@@ -3036,13 +3273,16 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Scancode, SDL_GetScancodeFromName, (const char*a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetScancodeName, (SDL_Scancode a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint32, SDL_GetSemaphoreValue, (SDL_Semaphore * a), (a),
+
 
 return
 )
@@ -3057,45 +3297,56 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Sensor*, SDL_GetSensorFromID, (SDL_SensorID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_SensorID, SDL_GetSensorID, (SDL_Sensor * a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetSensorName, (SDL_Sensor* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetSensorNameForID, (SDL_SensorID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetSensorNonPortableType, (SDL_Sensor* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetSensorNonPortableTypeForID, (SDL_SensorID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetSensorProperties, (SDL_Sensor * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_SensorType, SDL_GetSensorType, (SDL_Sensor * a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_SensorType, SDL_GetSensorTypeForID, (SDL_SensorID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_SensorID*, SDL_GetSensors, (int* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetSilenceValueForFormat, (SDL_AudioFormat a), (a),
+
 
 return
 )
@@ -3118,6 +3369,7 @@ c
 return
 )
 SDL_DYNAPI_PROC(Uint64, SDL_GetStorageSpaceRemaining, (SDL_Storage * a), (a),
+
 
 return
 )
@@ -3171,6 +3423,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Colorspace, SDL_GetSurfaceColorspace, (SDL_Surface * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Surface**, SDL_GetSurfaceImages, (SDL_Surface* a, int* b), (a
@@ -3182,9 +3435,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Palette*, SDL_GetSurfacePalette, (SDL_Surface* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetSurfaceProperties, (SDL_Surface * a), (a),
+
 
 return
 )
@@ -3194,9 +3449,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_SystemTheme, SDL_GetSystemTheme, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(void*, SDL_GetTLS, (SDL_TLSID* a), (a),
+
 
 return
 )
@@ -3254,6 +3511,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetTextureProperties, (SDL_Texture * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetTextureScaleMode, (SDL_Texture* a, SDL_ScaleMode* b), (a
@@ -3274,29 +3532,36 @@ return
 )
 SDL_DYNAPI_PROC(SDL_ThreadID, SDL_GetThreadID, (SDL_Thread * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetThreadName, (SDL_Thread* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(Uint64, SDL_GetTicks, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint64, SDL_GetTicksNS, (void), (),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetTouchDeviceName, (SDL_TouchID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_TouchDeviceType, SDL_GetTouchDeviceType, (SDL_TouchID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_TouchID*, SDL_GetTouchDevices, (int* a), (a),
+
 
 return
 )
@@ -3309,6 +3574,7 @@ return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetUserFolder, (SDL_Folder a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_GetVersion, (void), ()
@@ -3316,6 +3582,7 @@ SDL_DYNAPI_PROC(int, SDL_GetVersion, (void), ()
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetVideoDriver, (int a), (a),
+
 
 return
 )
@@ -3343,21 +3610,26 @@ return
 )
 SDL_DYNAPI_PROC(float, SDL_GetWindowDisplayScale, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_WindowFlags, SDL_GetWindowFlags, (SDL_Window * a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_Window*, SDL_GetWindowFromEvent, (const SDL_Event* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Window*, SDL_GetWindowFromID, (SDL_WindowID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const SDL_DisplayMode*, SDL_GetWindowFullscreenMode, (SDL_Window* a), (a),
+
 
 return
 )
@@ -3370,9 +3642,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_WindowID, SDL_GetWindowID, (SDL_Window * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetWindowKeyboardGrab, (SDL_Window* a), (a),
+
 
 return
 )
@@ -3396,25 +3670,31 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetWindowMouseGrab, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(const SDL_Rect*, SDL_GetWindowMouseRect, (SDL_Window* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(float, SDL_GetWindowOpacity, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Window*, SDL_GetWindowParent, (SDL_Window* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(float, SDL_GetWindowPixelDensity, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PixelFormat, SDL_GetWindowPixelFormat, (SDL_Window * a), (a),
+
 
 return
 )
@@ -3429,9 +3709,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetWindowProperties, (SDL_Window * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetWindowRelativeMouseMode, (SDL_Window* a), (a),
+
 
 return
 )
@@ -3462,6 +3744,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Surface*, SDL_GetWindowSurface, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_GetWindowSurfaceVSync, (SDL_Window* a, int* b), (a
@@ -3473,9 +3756,11 @@ return
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetWindowTitle, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Window**, SDL_GetWindows, (int* a), (a),
+
 
 return
 )
@@ -3513,6 +3798,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_HapticRumbleSupported, (SDL_Haptic* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_HasARMSIMD, (void), ()
@@ -3537,6 +3823,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_HasClipboardData, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_HasClipboardText, (void), ()
@@ -3544,6 +3831,7 @@ SDL_DYNAPI_PROC(bool, SDL_HasClipboardText, (void), ()
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_HasEvent, (Uint32 a), (a),
+
 
 return
 )
@@ -3641,6 +3929,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_HideWindow, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_IOStream*, SDL_IOFromConstMem, (const void* a, size_t b), (a
@@ -3679,13 +3968,16 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_Init, (SDL_InitFlags a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_InitHapticRumble, (SDL_Haptic* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_InitSubSystem, (SDL_InitFlags a), (a),
+
 
 return
 )
@@ -3705,13 +3997,16 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_IsGamepad, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_IsJoystickHaptic, (SDL_Joystick* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_IsJoystickVirtual, (SDL_JoystickID a), (a),
+
 
 return
 )
@@ -3729,6 +4024,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_JoystickConnected, (SDL_Joystick* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_JoystickEventsEnabled, (void), ()
@@ -3743,6 +4039,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(SDL_Surface*, SDL_LoadBMP, (const char* a), (a),
+
 
 return
 )
@@ -3771,9 +4068,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_FunctionPointer, SDL_LoadFunction, (SDL_SharedObject * a, const char * b), (a, b),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_SharedObject*, SDL_LoadObject, (const char* a), (a),
+
 
 return
 )
@@ -3803,6 +4102,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_LockAudioStream, (SDL_AudioStream* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_LockJoysticks, (void), ()
@@ -3810,21 +4110,27 @@ SDL_DYNAPI_PROC(void, SDL_LockJoysticks, (void), ()
 )
 SDL_DYNAPI_PROC(void, SDL_LockMutex, (SDL_Mutex* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_LockProperties, (SDL_PropertiesID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(void, SDL_LockRWLockForReading, (SDL_RWLock* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_LockRWLockForWriting, (SDL_RWLock* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_LockSpinlock, (SDL_SpinLock* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_LockSurface, (SDL_Surface* a), (a),
+
 
 return
 )
@@ -3923,6 +4229,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_MaximizeWindow, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_MemoryBarrierAcquireFunction, (void), ()
@@ -3933,16 +4240,20 @@ SDL_DYNAPI_PROC(void, SDL_MemoryBarrierReleaseFunction, (void), ()
 )
 SDL_DYNAPI_PROC(SDL_MetalView, SDL_Metal_CreateView, (SDL_Window * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_Metal_DestroyView, (SDL_MetalView a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void*, SDL_Metal_GetLayer, (SDL_MetalView a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_MinimizeWindow, (SDL_Window* a), (a),
+
 
 return
 )
@@ -4008,17 +4319,21 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Storage*, SDL_OpenFileStorage, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Gamepad*, SDL_OpenGamepad, (SDL_JoystickID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_Haptic*, SDL_OpenHaptic, (SDL_HapticID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Haptic*, SDL_OpenHapticFromJoystick, (SDL_Joystick* a), (a),
+
 
 return
 )
@@ -4035,9 +4350,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Joystick*, SDL_OpenJoystick, (SDL_JoystickID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Sensor*, SDL_OpenSensor, (SDL_SensorID a), (a),
+
 
 return
 )
@@ -4057,6 +4374,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_OpenURL, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Storage*, SDL_OpenUserStorage, (const char* a, const char* b, SDL_PropertiesID c), (a
@@ -4074,13 +4392,16 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_PauseAudioDevice, (SDL_AudioDeviceID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_PauseAudioStreamDevice, (SDL_AudioStream* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_PauseHaptic, (SDL_Haptic* a), (a),
+
 
 return
 )
@@ -4108,9 +4429,11 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_PollEvent, (SDL_Event* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_PopGPUDebugGroup, (SDL_GPUCommandBuffer* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(bool, SDL_PremultiplyAlpha, (int a, int b, SDL_PixelFormat c, const void* d, int e, SDL_PixelFormat f,
@@ -4146,6 +4469,7 @@ SDL_DYNAPI_PROC(void, SDL_PumpEvents, (void), ()
 ,
 )
 SDL_DYNAPI_PROC(bool, SDL_PushEvent, (SDL_Event* a), (a),
+
 
 return
 )
@@ -4206,8 +4530,10 @@ SDL_DYNAPI_PROC(void, SDL_Quit, (void), ()
 )
 SDL_DYNAPI_PROC(void, SDL_QuitSubSystem, (SDL_InitFlags a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_RaiseWindow, (SDL_Window* a), (a),
+
 
 return
 )
@@ -4384,6 +4710,7 @@ return
 )
 SDL_DYNAPI_PROC(Uint32, SDL_RegisterEvents, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_ReleaseCameraFrame, (SDL_Camera* a, SDL_Surface* b), (a
@@ -4466,6 +4793,7 @@ c
 )
 SDL_DYNAPI_PROC(bool, SDL_RemovePath, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_RemoveStoragePath, (SDL_Storage* a, const char* b), (a
@@ -4477,8 +4805,10 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_RemoveSurfaceAlternateImages, (SDL_Surface* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_RemoveTimer, (SDL_TimerID a), (a),
+
 
 return
 )
@@ -4500,9 +4830,11 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_RenderClear, (SDL_Renderer* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_RenderClipEnabled, (SDL_Renderer* a), (a),
+
 
 return
 )
@@ -4634,6 +4966,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_RenderPresent, (SDL_Renderer* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Surface*, SDL_RenderReadPixels, (SDL_Renderer* a, const SDL_Rect* b), (a
@@ -4726,6 +5059,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_RenderViewportSet, (SDL_Renderer* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_AssertState, SDL_ReportAssertion, (SDL_AssertData * a, const char * b, const char * c, int d), (a
@@ -4753,6 +5087,7 @@ SDL_DYNAPI_PROC(void, SDL_ResetAssertionReport, (void), ()
 )
 SDL_DYNAPI_PROC(bool, SDL_ResetHint, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_ResetHints, (void), ()
@@ -4766,17 +5101,21 @@ SDL_DYNAPI_PROC(void, SDL_ResetLogPriorities, (void), ()
 )
 SDL_DYNAPI_PROC(bool, SDL_RestoreWindow, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_ResumeAudioDevice, (SDL_AudioDeviceID a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_ResumeAudioStreamDevice, (SDL_AudioStream* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_ResumeHaptic, (SDL_Haptic* a), (a),
+
 
 return
 )
@@ -4872,6 +5211,7 @@ d
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_ScreenKeyboardShown, (SDL_Window* a), (a),
+
 
 return
 )
@@ -5073,13 +5413,16 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_SetClipboardText, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_SetCurrentThreadPriority, (SDL_ThreadPriority a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_SetCursor, (SDL_Cursor* a), (a),
+
 
 return
 )
@@ -5169,6 +5512,7 @@ b
 )
 SDL_DYNAPI_PROC(void, SDL_SetGamepadEventsEnabled, (bool a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_SetGamepadLED, (SDL_Gamepad* a, Uint8 b, Uint8 c, Uint8 d), (a
 ,
@@ -5241,6 +5585,7 @@ b
 ,
 )
 SDL_DYNAPI_PROC(void, SDL_SetJoystickEventsEnabled, (bool a), (a),
+
 
 )
 SDL_DYNAPI_PROC(bool, SDL_SetJoystickLED, (SDL_Joystick* a, Uint8 b, Uint8 c, Uint8 d), (a
@@ -5341,6 +5686,7 @@ b
 )
 SDL_DYNAPI_PROC(void, SDL_SetLogPriorities, (SDL_LogPriority a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_SetLogPriority, (int a, SDL_LogPriority b), (a
 ,
@@ -5371,6 +5717,7 @@ d
 return
 )
 SDL_DYNAPI_PROC(void, SDL_SetModState, (SDL_Keymod a), (a),
+
 
 )
 SDL_DYNAPI_PROC(bool, SDL_SetNumberProperty, (SDL_PropertiesID a, const char* b, Sint64 c), (a
@@ -5417,6 +5764,7 @@ e
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_SetPrimarySelectionText, (const char* a), (a),
+
 
 return
 )
@@ -5853,12 +6201,15 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_SetiOSEventPump, (bool a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_ShouldInit, (SDL_InitState* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_ShouldQuit, (SDL_InitState* a), (a),
+
 
 return
 )
@@ -5944,6 +6295,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_ShowWindow, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_ShowWindowSystemMenu, (SDL_Window* a, int b, int c), (a
@@ -5957,11 +6309,14 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_SignalCondition, (SDL_Condition* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_SignalSemaphore, (SDL_Semaphore* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_StartTextInput, (SDL_Window* a), (a),
+
 
 return
 )
@@ -5988,53 +6343,66 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_StopHapticEffects, (SDL_Haptic* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_StopHapticRumble, (SDL_Haptic* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_StopTextInput, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_StorageReady, (SDL_Storage* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_GUID, SDL_StringToGUID, (const char*a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_SubmitGPUCommandBuffer, (SDL_GPUCommandBuffer* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_GPUFence*, SDL_SubmitGPUCommandBufferAndAcquireFence, (SDL_GPUCommandBuffer* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_SurfaceHasAlternateImages, (SDL_Surface* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_SurfaceHasColorKey, (SDL_Surface* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_SurfaceHasRLE, (SDL_Surface* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_SyncWindow, (SDL_Window* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Sint64, SDL_TellIO, (SDL_IOStream * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_TextInputActive, (SDL_Window* a), (a),
+
 
 return
 )
@@ -6064,21 +6432,26 @@ c
 )
 SDL_DYNAPI_PROC(bool, SDL_TryLockMutex, (SDL_Mutex* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_TryLockRWLockForReading, (SDL_RWLock* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_TryLockRWLockForWriting, (SDL_RWLock* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_TryLockSpinlock, (SDL_SpinLock* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_TryWaitSemaphore, (SDL_Semaphore* a), (a),
+
 
 return
 )
@@ -6091,6 +6464,7 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_UnbindAudioStream, (SDL_AudioStream* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_UnbindAudioStreams, (SDL_AudioStream* const * a, int b), (a
 ,
@@ -6100,8 +6474,10 @@ b
 )
 SDL_DYNAPI_PROC(void, SDL_UnloadObject, (SDL_SharedObject* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_UnlockAudioStream, (SDL_AudioStream* a), (a),
+
 
 return
 )
@@ -6110,20 +6486,26 @@ SDL_DYNAPI_PROC(void, SDL_UnlockJoysticks, (void), ()
 )
 SDL_DYNAPI_PROC(void, SDL_UnlockMutex, (SDL_Mutex* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_UnlockProperties, (SDL_PropertiesID a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_UnlockRWLock, (SDL_RWLock* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_UnlockSpinlock, (SDL_SpinLock* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_UnlockSurface, (SDL_Surface* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(void, SDL_UnlockTexture, (SDL_Texture* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_UnmapGPUTransferBuffer, (SDL_GPUDevice* a, SDL_GPUTransferBuffer* b), (a
@@ -6188,6 +6570,7 @@ d
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_UpdateWindowSurface, (SDL_Window* a), (a),
+
 
 return
 )
@@ -6265,6 +6648,7 @@ c
 )
 SDL_DYNAPI_PROC(char const* const*, SDL_Vulkan_GetInstanceExtensions, (Uint32* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_Vulkan_GetPresentationSupport, (VkInstance a, VkPhysicalDevice b, Uint32 c), (a
@@ -6278,9 +6662,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_FunctionPointer, SDL_Vulkan_GetVkGetInstanceProcAddr, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_Vulkan_LoadLibrary, (const char* a), (a),
+
 
 return
 )
@@ -6304,6 +6690,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_WaitEvent, (SDL_Event* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_WaitEventTimeout, (SDL_Event* a, Sint32 b), (a
@@ -6326,6 +6713,7 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_WaitForGPUIdle, (SDL_GPUDevice* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_WaitProcess, (SDL_Process* a, bool b, int* c), (a
@@ -6338,6 +6726,7 @@ c
 return
 )
 SDL_DYNAPI_PROC(void, SDL_WaitSemaphore, (SDL_Semaphore* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(bool, SDL_WaitSemaphoreTimeout, (SDL_Semaphore* a, Sint32 b), (a
@@ -6370,9 +6759,11 @@ c
 )
 SDL_DYNAPI_PROC(SDL_InitFlags, SDL_WasInit, (SDL_InitFlags a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_WindowHasSurface, (SDL_Window* a), (a),
+
 
 return
 )
@@ -6549,13 +6940,16 @@ return
 )
 SDL_DYNAPI_PROC(int, SDL_abs, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(double, SDL_acos, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_acosf, (float a), (a),
+
 
 return
 )
@@ -6568,16 +6962,20 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_aligned_free, (void* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(double, SDL_asin, (double a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(float, SDL_asinf, (float a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(double, SDL_atan, (double a), (a),
+
 
 return
 )
@@ -6597,13 +6995,16 @@ return
 )
 SDL_DYNAPI_PROC(float, SDL_atanf, (float a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(double, SDL_atof, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_atoi, (const char* a), (a),
+
 
 return
 )
@@ -6645,9 +7046,11 @@ return
 )
 SDL_DYNAPI_PROC(double, SDL_ceil, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_ceilf, (float a), (a),
+
 
 return
 )
@@ -6667,9 +7070,11 @@ return
 )
 SDL_DYNAPI_PROC(double, SDL_cos, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_cosf, (float a), (a),
+
 
 return
 )
@@ -6693,25 +7098,31 @@ return
 )
 SDL_DYNAPI_PROC(double, SDL_exp, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_expf, (float a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(double, SDL_fabs, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_fabsf, (float a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(double, SDL_floor, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_floorf, (float a), (a),
+
 
 return
 )
@@ -6731,23 +7142,29 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_free, (void* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(const char*, SDL_getenv, (const char* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(const char*, SDL_getenv_unsafe, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_hid_ble_scan, (bool a), (a),
 
+
 )
 SDL_DYNAPI_PROC(int, SDL_hid_close, (SDL_hid_device* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(Uint32, SDL_hid_device_change_count, (void), (),
+
 
 return
 )
@@ -6764,8 +7181,10 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_hid_free_enumeration, (SDL_hid_device_info* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(SDL_hid_device_info*, SDL_hid_get_device_info, (SDL_hid_device* a), (a),
+
 
 return
 )
@@ -6849,6 +7268,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_hid_device*, SDL_hid_open_path, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_hid_read, (SDL_hid_device* a, unsigned char* b, size_t c), (a
@@ -6911,6 +7331,7 @@ return
 )
 SDL_DYNAPI_PROC(int, SDL_iconv_close, (SDL_iconv_t a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_iconv_t, SDL_iconv_open, (const char*a, const char *b), (a
@@ -6933,65 +7354,81 @@ return
 )
 SDL_DYNAPI_PROC(int, SDL_isalnum, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isalpha, (int a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isblank, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_iscntrl, (int a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isdigit, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isgraph, (int a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isinf, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isinff, (float a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_islower, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isnan, (double a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isnanf, (float a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isprint, (int a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_ispunct, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isspace, (int a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isupper, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_isxdigit, (int a), (a),
+
 
 return
 )
@@ -7015,25 +7452,31 @@ return
 )
 SDL_DYNAPI_PROC(double, SDL_log, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(double, SDL_log10, (double a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(float, SDL_log10f, (float a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_logf, (float a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(long, SDL_lround, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(long, SDL_lroundf, (float a), (a),
+
 
 return
 )
@@ -7047,6 +7490,7 @@ c
 return
 )
 SDL_DYNAPI_PROC(void*, SDL_malloc, (size_t a), (a),
+
 
 return
 )
@@ -7156,13 +7600,16 @@ e
 )
 SDL_DYNAPI_PROC(Sint32, SDL_rand, (Sint32 a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint32, SDL_rand_bits, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(Uint32, SDL_rand_bits_r, (Uint64 * a), (a),
+
 
 return
 )
@@ -7179,6 +7626,7 @@ return
 )
 SDL_DYNAPI_PROC(float, SDL_randf_r, (Uint64* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void*, SDL_realloc, (void* a, size_t b), (a
@@ -7190,9 +7638,11 @@ return
 )
 SDL_DYNAPI_PROC(double, SDL_round, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_roundf, (float a), (a),
+
 
 return
 )
@@ -7221,21 +7671,26 @@ return
 )
 SDL_DYNAPI_PROC(double, SDL_sin, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_sinf, (float a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(double, SDL_sqrt, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_sqrtf, (float a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_srand, (Uint64 a), (a),
+
 
 )
 SDL_DYNAPI_PROC(int, SDL_strcasecmp, (const char* a, const char* b), (a
@@ -7268,6 +7723,7 @@ return
 )
 SDL_DYNAPI_PROC(char*, SDL_strdup, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(size_t, SDL_strlcat, (SDL_INOUT_Z_CAP(c) char*a, const char *b, size_t c), (a
@@ -7290,9 +7746,11 @@ return
 )
 SDL_DYNAPI_PROC(size_t, SDL_strlen, (const char*a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(char*, SDL_strlwr, (char* a), (a),
+
 
 return
 )
@@ -7352,6 +7810,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(char*, SDL_strrev, (char* a), (a),
+
 
 return
 )
@@ -7416,29 +7875,36 @@ return
 )
 SDL_DYNAPI_PROC(char*, SDL_strupr, (char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(double, SDL_tan, (double a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(float, SDL_tanf, (float a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(int, SDL_tolower, (int a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(int, SDL_toupper, (int a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(double, SDL_trunc, (double a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_truncf, (float a), (a),
+
 
 return
 )
@@ -7471,6 +7937,7 @@ return
 )
 SDL_DYNAPI_PROC(int, SDL_unsetenv_unsafe, (const char* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(size_t, SDL_utf8strlcpy, (SDL_OUT_Z_CAP(c) char*a, const char *b, size_t c), (a
@@ -7483,6 +7950,7 @@ c
 return
 )
 SDL_DYNAPI_PROC(size_t, SDL_utf8strlen, (const char*a), (a),
+
 
 return
 )
@@ -7550,6 +8018,7 @@ return
 )
 SDL_DYNAPI_PROC(wchar_t*, SDL_wcsdup, (const wchar_t* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(size_t, SDL_wcslcat, (SDL_INOUT_Z_CAP(c) wchar_t*a, const wchar_t *b, size_t c), (a
@@ -7571,6 +8040,7 @@ c
 return
 )
 SDL_DYNAPI_PROC(size_t, SDL_wcslen, (const wchar_t*a), (a),
+
 
 return
 )
@@ -7633,6 +8103,7 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_DelayPrecise, (Uint64 a), (a),
 
+
 )
 SDL_DYNAPI_PROC(Uint32, SDL_CalculateGPUTextureFormatSize, (SDL_GPUTextureFormat a, Uint32 b, Uint32 c, Uint32 d), (a
 ,
@@ -7654,6 +8125,7 @@ return
 )
 SDL_DYNAPI_PROC(SDL_LogOutputFunction, SDL_GetDefaultLogOutputFunction, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_RenderDebugText, (SDL_Renderer* a, float b, float c, const char* d), (a
@@ -7669,9 +8141,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Sandbox, SDL_GetSandbox, (void), (),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_CancelGPUCommandBuffer, (SDL_GPUCommandBuffer* a), (a),
+
 
 return
 )
@@ -7701,9 +8175,11 @@ return
 )
 SDL_DYNAPI_PROC(bool, SDL_IsAudioDevicePhysical, (SDL_AudioDeviceID a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_IsAudioDevicePlayback, (SDL_AudioDeviceID a), (a),
+
 
 return
 )
@@ -7715,6 +8191,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(Sint64, SDL_GetAsyncIOSize, (SDL_AsyncIO * a), (a),
+
 
 return
 )
@@ -7765,6 +8242,7 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyAsyncIOQueue, (SDL_AsyncIOQueue* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_GetAsyncIOResult, (SDL_AsyncIOQueue* a, SDL_AsyncIOOutcome* b), (a
 ,
@@ -7783,6 +8261,7 @@ c
 return
 )
 SDL_DYNAPI_PROC(void, SDL_SignalAsyncIOQueue, (SDL_AsyncIOQueue* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(bool, SDL_LoadFileAsync, (const char* a, SDL_AsyncIOQueue* b, void* c), (a
@@ -7897,17 +8376,21 @@ b
 )
 SDL_DYNAPI_PROC(SDL_TrayMenu*, SDL_CreateTrayMenu, (SDL_Tray* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_TrayMenu*, SDL_CreateTraySubmenu, (SDL_TrayEntry* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_TrayMenu*, SDL_GetTrayMenu, (SDL_Tray* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_TrayMenu*, SDL_GetTraySubmenu, (SDL_TrayEntry* a), (a),
+
 
 return
 )
@@ -7919,6 +8402,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(void, SDL_RemoveTrayEntry, (SDL_TrayEntry* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(SDL_TrayEntry*, SDL_InsertTrayEntryAt, (SDL_TrayMenu* a, int b, const char* c, SDL_TrayEntryFlags d), (a
@@ -7940,6 +8424,7 @@ b
 )
 SDL_DYNAPI_PROC(const char*, SDL_GetTrayEntryLabel, (SDL_TrayEntry* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_SetTrayEntryChecked, (SDL_TrayEntry* a, bool b), (a
@@ -7950,6 +8435,7 @@ b
 )
 SDL_DYNAPI_PROC(bool, SDL_GetTrayEntryChecked, (SDL_TrayEntry* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_SetTrayEntryEnabled, (SDL_TrayEntry* a, bool b), (a
@@ -7959,6 +8445,7 @@ b
 ,
 )
 SDL_DYNAPI_PROC(bool, SDL_GetTrayEntryEnabled, (SDL_TrayEntry* a), (a),
+
 
 return
 )
@@ -7972,28 +8459,35 @@ c
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyTray, (SDL_Tray* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(SDL_TrayMenu*, SDL_GetTrayEntryParent, (SDL_TrayEntry* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_TrayEntry*, SDL_GetTrayMenuParentEntry, (SDL_TrayMenu* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_Tray*, SDL_GetTrayMenuParentTray, (SDL_TrayMenu* a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_ThreadState, SDL_GetThreadState, (SDL_Thread * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(bool, SDL_AudioStreamDevicePaused, (SDL_AudioStream* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(void, SDL_ClickTrayEntry, (SDL_TrayEntry* a), (a),
+
 
 )
 SDL_DYNAPI_PROC(void, SDL_UpdateTrays, (void), ()
@@ -8087,6 +8581,7 @@ return
 )
 SDL_DYNAPI_PROC(void, SDL_DestroyGPURenderState, (SDL_GPURenderState* a), (a),
 
+
 )
 SDL_DYNAPI_PROC(bool, SDL_SetWindowProgressState, (SDL_Window* a, SDL_ProgressState b), (a
 ,
@@ -8104,9 +8599,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_ProgressState, SDL_GetWindowProgressState, (SDL_Window * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(float, SDL_GetWindowProgressValue, (SDL_Window* a), (a),
+
 
 return
 )
@@ -8131,6 +8628,7 @@ c
 return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_GetGPUDeviceProperties, (SDL_GPUDevice * a), (a),
+
 
 return
 )
@@ -8184,17 +8682,21 @@ return
 )
 SDL_DYNAPI_PROC(SDL_PropertiesID, SDL_hid_get_properties, (SDL_hid_device * a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_PixelFormat, SDL_GetPixelFormatFromGPUTextureFormat, (SDL_GPUTextureFormat a), (a),
+
 
 return
 )
 SDL_DYNAPI_PROC(SDL_GPUTextureFormat, SDL_GetGPUTextureFormatFromPixelFormat, (SDL_PixelFormat a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(Sint32, JNI_OnLoad, (JavaVM * a, void * b), (a, b),
+
 
 return
 )
@@ -8207,9 +8709,11 @@ return
 )
 SDL_DYNAPI_PROC(SDL_Palette*, SDL_GetTexturePalette, (SDL_Texture* a), (a),
 
+
 return
 )
 SDL_DYNAPI_PROC(SDL_GPUDevice*, SDL_GetGPURendererDevice, (SDL_Renderer* a), (a),
+
 
 return
 )
@@ -8221,6 +8725,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(SDL_Surface*, SDL_LoadPNG, (const char* a), (a),
+
 
 return
 )
@@ -8245,6 +8750,7 @@ SDL_DYNAPI_PROC(int, SDL_GetSystemPageSize, (void), ()
 return
 )
 SDL_DYNAPI_PROC(SDL_PenDeviceType, SDL_GetPenDeviceType, (SDL_PenID a), (a),
+
 
 return
 )
@@ -8274,6 +8780,7 @@ b
 return
 )
 SDL_DYNAPI_PROC(SDL_Surface*, SDL_LoadSurface, (const char* a), (a),
+
 
 return
 )

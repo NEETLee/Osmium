@@ -14,8 +14,8 @@ namespace osmium
     {
         constexpr DWORD kPollMs = 150;
         constexpr uint64_t kHeartbeatMs = 1000;
-        // A field this tall (a whole editor pane) says nothing about where
-        // the caret is, so no rect is reported for it.
+
+
         constexpr float kMaxFieldHeight = 0.34f;
 
         template <typename T>
@@ -28,7 +28,7 @@ namespace osmium
             }
         }
 
-        // The first box of a text range, in physical screen pixels.
+
         bool RangeRect(IUIAutomationTextRange* range, RECT& out)
         {
             SAFEARRAY* boxes = nullptr;
@@ -41,7 +41,6 @@ namespace osmium
             double* d = nullptr;
             if (hi - lo + 1 >= 4 && SUCCEEDED(SafeArrayAccessData(boxes, reinterpret_cast<void**>(&d))))
             {
-                // left, top, width, height; a collapsed caret may be 0 wide.
                 if (d[3] > 0.0)
                 {
                     out.left = static_cast<LONG>(std::floor(d[0]));
@@ -72,8 +71,8 @@ namespace osmium
             IUIAutomationTextRange* range = CaretRange(el);
             if (!range) return false;
             bool ok = RangeRect(range, out);
-            // Some providers give a collapsed range no box; measure the
-            // character at the caret instead.
+
+
             if (!ok && SUCCEEDED(range->ExpandToEnclosingUnit(TextUnit_Character)))
             {
                 ok = RangeRect(range, out);
@@ -82,8 +81,7 @@ namespace osmium
             return ok;
         }
 
-        // -1 when the control exposes no text, else whether its text (at the
-        // caret, or over the document) is read-only.
+
         int TextReadOnly(IUIAutomationElement* el)
         {
             IUIAutomationTextRange* range = CaretRange(el);
@@ -127,15 +125,14 @@ namespace osmium
                 value->Release();
                 if (SUCCEEDED(hr)) return !readOnly;
             }
-            // A drop-down without a value pattern only picks from a list.
+
             if (type == UIA_ComboBoxControlTypeId) return false;
             const int readOnly = TextReadOnly(el);
             if (readOnly >= 0) return readOnly == 0;
             return type == UIA_EditControlTypeId;
         }
 
-        // The classic Win32 caret of the foreground thread, for windows UI
-        // Automation can't see (an elevated app, say).
+
         bool Win32Caret(RECT& out, bool& hasRect, HWND& focus)
         {
             hasRect = false;
@@ -147,7 +144,7 @@ namespace osmium
             if (!GetGUIThreadInfo(GetWindowThreadProcessId(fg, nullptr), &gti)) return false;
             focus = gti.hwndFocus;
             if (!gti.hwndCaret) return false;
-            // Caret coordinates are physical only for per-monitor aware windows.
+
             const DPI_AWARENESS awareness =
                 GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(gti.hwndCaret));
             if (awareness == DPI_AWARENESS_PER_MONITOR_AWARE)
@@ -227,8 +224,6 @@ namespace osmium
             IUIAutomation2* uia2 = nullptr;
             if (SUCCEEDED(uia->QueryInterface(IID_PPV_ARGS(&uia2))) && uia2)
             {
-                // A hung app answers late, and a late answer is worth less
-                // than the next poll.
                 uia2->put_ConnectionTimeout(1000);
                 uia2->put_TransactionTimeout(1000);
                 uia2->Release();

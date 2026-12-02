@@ -36,11 +36,11 @@ namespace osmium
             const uint8_t* redundantData = nullptr,
             int redundantLen = 0);
 
-        // Video-Master A/V sync hooks
+
         void NotifyVideoFrameRendered(uint64_t hostCaptureTimeUs, uint64_t clientRenderTimeUs);
         void RecordClockOffset(int64_t clockOffsetUs, uint32_t rttUs);
 
-        // Telemetry for AudioPing
+
         void GetAudioTelemetry(uint16_t& outLossPermille, uint16_t& outJitterMs, uint16_t& outBufferMs) const;
 
     private:
@@ -79,7 +79,7 @@ namespace osmium
         std::vector<float> m_PcmBuf;
         std::vector<float> m_FadeBuf;
 
-        // Jitter buffer state (guarded by m_QueueMutex)
+
         std::mutex m_QueueMutex;
         std::condition_variable m_QueueCv;
         std::map<uint32_t, JitterSlot> m_JitterMap;
@@ -92,7 +92,7 @@ namespace osmium
         int m_EmptyBridgePlc = 0;
         bool m_NeedFadeIn = true;
 
-        // Arrival jitter, peak excursion & loss stats (guarded by m_QueueMutex)
+
         bool m_HasLastArrival = false;
         uint64_t m_LastArrivalUs = 0;
         uint64_t m_LastCaptureUs = 0;
@@ -106,7 +106,7 @@ namespace osmium
         std::atomic<uint16_t> m_TelemetryJitterMs{6};
         std::atomic<uint16_t> m_TelemetryBufferMs{0};
 
-        // Video-Master A/V sync state (guarded by m_SyncMutex)
+
         mutable std::mutex m_SyncMutex;
         bool m_HasClockOffset = false;
         int64_t m_ClockOffsetUs = 0;

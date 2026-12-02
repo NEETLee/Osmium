@@ -116,7 +116,7 @@ typedef struct OsmiumClientStats
     char decoderName[64];
     char peerEndpoint[64];
     char localEndpoint[64];
-    int32_t linkSilentMs; // time since the last packet from the host (network interruption)
+    int32_t linkSilentMs;
 } OsmiumClientStats;
 
 typedef struct OsmiumHostStats
@@ -140,8 +140,8 @@ typedef struct OsmiumHostConfig
     int32_t displayIndex;
     int32_t maxWidth;
     int32_t maxHeight;
-    int32_t maxFps; // 0 uses the engine's supported range.
-    int32_t maxBitrateKbps; // 0 uses the engine's supported range.
+    int32_t maxFps;
+    int32_t maxBitrateKbps;
     int32_t codecPreference;
     int32_t encoderPreference;
     int32_t captureAudio;
@@ -239,7 +239,7 @@ OSMIUM_API int32_t Osmium_GetConnectedGamepads(OsmiumGamepadInfo* outGamepads, i
 OSMIUM_API int32_t Osmium_PollGamepadState(int32_t joystickIndex, OsmiumGamepadLiveState* outState);
 OSMIUM_API int32_t Osmium_AddGamepadMapping(const char* mappingString);
 
-// A null STUN host and zero port create a relay-only transport without UDP sockets.
+
 OSMIUM_API int32_t Osmium_CreateTransport(
     const char* stunHost,
     uint16_t stunPort,
@@ -247,9 +247,24 @@ OSMIUM_API int32_t Osmium_CreateTransport(
     char* outLocalCandidatesJson,
     int32_t jsonBufLen);
 
-// Bind UDP and collect interface candidates without querying public STUN servers.
+
 OSMIUM_API int32_t Osmium_CreateLocalTransport(
     void** outTransport, char* outLocalCandidatesJson, int32_t jsonBufLen);
+
+
+OSMIUM_API void Osmium_SetNatPunchConservative(int32_t enabled);
+
+
+OSMIUM_API void Osmium_ConfigureTransportP2pUpgrade(
+    void* transport, int32_t enabled, const char* stunHost, uint16_t stunPort,
+    int32_t initialDelayMs, int32_t intervalMs);
+
+
+OSMIUM_API int32_t Osmium_GetTransportRoute(void* transport);
+
+
+OSMIUM_API void Osmium_SetTransportPunchHint(
+    void* transport, int32_t punchDelayMs, int32_t samePublicNetwork);
 
 OSMIUM_API void Osmium_DestroyTransport(void* transport);
 
@@ -344,7 +359,7 @@ OSMIUM_API void Osmium_ClientSendKey(void* clientHandle, uint16_t vkCode, uint16
                                      int32_t isExtended);
 OSMIUM_API void Osmium_ClientSendMouseMove(void* clientHandle, int32_t isAbsolute, float xOrDeltaX, float yOrDeltaY);
 OSMIUM_API void Osmium_ClientSendMouseButton(void* clientHandle, uint8_t button, int32_t isDown);
-// Sends a release for every mouse button (and, with includeKeys, every key) this client still holds down.
+
 OSMIUM_API void Osmium_ClientReleaseHeldInput(void* clientHandle, int32_t includeKeys);
 OSMIUM_API void Osmium_ClientSendMouseWheel(void* clientHandle, int16_t deltaX, int16_t deltaY);
 OSMIUM_API void Osmium_ClientPollInput(void* clientHandle, int32_t windowFocused);

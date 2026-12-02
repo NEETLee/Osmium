@@ -9,11 +9,6 @@
 
 namespace osmium
 {
-    // Watches which control has keyboard focus on the interactive desktop and
-    // reports whether it takes text, with the caret normalized to the captured
-    // display, so a touch client can raise its keyboard and keep the caret in
-    // view. Runs on its own MTA thread: a hung app stalls UI Automation, never
-    // the video or input paths.
     class HostTextFocus
     {
     public:
@@ -36,8 +31,7 @@ namespace osmium
         HostTextFocus(const HostTextFocus&) = delete;
         HostTextFocus& operator=(const HostTextFocus&) = delete;
 
-        // Reports the current state at once, then on every change and once a
-        // second so a lost packet heals itself.
+
         void Start(Sink sink);
         void RequestStop();
         void Stop();

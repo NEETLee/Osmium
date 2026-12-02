@@ -32,22 +32,38 @@ class ConnectChallengeEvent {
   final int stunPort;
 }
 
-class VersionCheckResultEvent {
-  const VersionCheckResultEvent({
-    required this.sessionId,
-    required this.compatible,
-    required this.code,
-    required this.clientVersion,
-    required this.hostVersion,
-    required this.reason,
+class ServerAnnouncement {
+  const ServerAnnouncement({
+    required this.id,
+    required this.title,
+    required this.content,
+    required this.important,
+    required this.closeDelaySec,
+    this.createdAt = 0,
+    this.updatedAt = 0,
   });
 
-  final String sessionId;
-  final bool compatible;
-  final String code;
-  final String clientVersion;
-  final String hostVersion;
-  final String reason;
+  final String id;
+  final String title;
+  final String content;
+  final bool important;
+  final int closeDelaySec;
+  final int createdAt;
+  final int updatedAt;
+
+  factory ServerAnnouncement.fromJson(Map<String, dynamic> json) {
+    final important = json['important'] == true;
+    final rawDelay = (json['closeDelaySec'] as num?)?.toInt() ?? 0;
+    return ServerAnnouncement(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      content: (json['content'] ?? '').toString(),
+      important: important,
+      closeDelaySec: important ? rawDelay.clamp(1, 60) : 0,
+      createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
+      updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class BridgeReadyEvent {
@@ -63,6 +79,8 @@ class BridgeReadyEvent {
     this.audioRelayToken = '',
     this.audioRelayPath = '/relay-audio',
     this.kcpEnabled = false,
+    this.samePublicNetwork = false,
+    this.punchDelayMs = 0,
   });
 
   final String sessionId;
@@ -76,6 +94,8 @@ class BridgeReadyEvent {
   final String audioRelayToken;
   final String audioRelayPath;
   final bool kcpEnabled;
+  final bool samePublicNetwork;
+  final int punchDelayMs;
 }
 
 typedef RelayQueueStatus = ({String sessionId, String channel, int position, int total});
@@ -160,6 +180,7 @@ class SignalingClient {
   int _socketEpoch = 0;
   int _reconnectAttempt = 0;
   int _failures = 0;
+  int _lastSignalingRttMs = 0;
   DateTime _lastServerActivityAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastPingSentAt = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -184,9 +205,9 @@ class SignalingClient {
   final _devicesCtrl = StreamController<List<AccountDeviceDto>>.broadcast();
   final _challengeCtrl = StreamController<ConnectChallengeEvent>.broadcast();
   final _authVerifiedCtrl = StreamController<String>.broadcast();
-  final _versionResultCtrl =
-      StreamController<VersionCheckResultEvent>.broadcast();
   final _bridgeReadyCtrl = StreamController<BridgeReadyEvent>.broadcast();
+  final _announcementsCtrl =
+      StreamController<List<ServerAnnouncement>>.broadcast();
   final _relayBitrateCtrl = StreamController<String>.broadcast();
   Stream<String> get relayBitrateStream => _relayBitrateCtrl.stream;
   bool _guestControllerPolicy = false;
@@ -216,9 +237,9 @@ class SignalingClient {
   bool get isAccountAuthenticated => _registered && _accountAuthenticated;
   Stream<ConnectChallengeEvent> get challengeStream => _challengeCtrl.stream;
   Stream<String> get authVerifiedStream => _authVerifiedCtrl.stream;
-  Stream<VersionCheckResultEvent> get versionResultStream =>
-      _versionResultCtrl.stream;
   Stream<BridgeReadyEvent> get bridgeReadyStream => _bridgeReadyCtrl.stream;
+  Stream<List<ServerAnnouncement>> get announcementsStream =>
+      _announcementsCtrl.stream;
   Stream<RelayFallbackEvent> get relayFallbackStream =>
       _relayFallbackCtrl.stream;
   Stream<ConnectRejectEvent> get rejectStream => _rejectCtrl.stream;
@@ -536,7 +557,12 @@ class SignalingClient {
           _forceReconnectSocket(ws);
           return;
         }
-        if (sendJson({'type': 'ping'})) {
+        final pingPayload = <String, dynamic>{
+          'type': 'ping',
+          'clientTs': now.millisecondsSinceEpoch,
+          if (_lastSignalingRttMs > 0) 'rttMs': _lastSignalingRttMs,
+        };
+        if (sendJson(pingPayload)) {
           if (!_awaitingPong) {
             _awaitingPong = true;
             _lastPingSentAt = now;
@@ -630,6 +656,23 @@ class SignalingClient {
     final type = (root['type'] ?? '').toString();
     switch (type) {
       case 'pong':
+        final clientTs = (root['clientTs'] as num?)?.toInt();
+        if (clientTs != null && clientTs > 0) {
+          final sample = now.millisecondsSinceEpoch - clientTs;
+          if (sample >= 1 && sample <= 5000) _lastSignalingRttMs = sample;
+        }
+        break;
+
+      case 'announcement_push':
+        final rawList = root['announcements'];
+        if (rawList is List) {
+          final parsed = rawList
+              .whereType<Map<String, dynamic>>()
+              .map(ServerAnnouncement.fromJson)
+              .where((a) => a.id.isNotEmpty && a.title.isNotEmpty)
+              .toList();
+          if (parsed.isNotEmpty) _announcementsCtrl.add(parsed);
+        }
         break;
 
       case 'service_policy':
@@ -718,19 +761,6 @@ class SignalingClient {
         _authVerifiedCtrl.add((root['sessionId'] ?? '').toString());
         break;
 
-      case 'version_check_result':
-        _versionResultCtrl.add(
-          VersionCheckResultEvent(
-            sessionId: (root['sessionId'] ?? '').toString(),
-            compatible: root['compatible'] == true,
-            code: (root['code'] ?? '').toString(),
-            clientVersion: (root['clientVersion'] ?? '').toString(),
-            hostVersion: (root['hostVersion'] ?? '').toString(),
-            reason: (root['reason'] ?? '').toString(),
-          ),
-        );
-        break;
-
       case 'bridge_ready':
         final cands = root['candidates'];
         final audioCands = root['audioCandidates'];
@@ -756,6 +786,9 @@ class SignalingClient {
                 ? root['audioRelayPath'] as String
                 : '/relay-audio',
             kcpEnabled: root['kcpEnabled'] == true,
+            samePublicNetwork: root['samePublicNetwork'] == true,
+            punchDelayMs: ((root['punchDelayMs'] as num?)?.toInt() ?? 0)
+                .clamp(0, 300),
           ),
         );
         break;
@@ -943,21 +976,34 @@ class SignalingClient {
     required String sessionId,
     required String targetDeviceId,
     required String authTagBase64,
+    String? candidatesJson,
+    String? audioCandidatesJson,
   }) {
-    return sendJson({
+    final payload = <String, dynamic>{
       'type': 'connect_auth',
       'sessionId': sessionId,
       'targetDeviceId': DeviceIdentity.normalizeDeviceId(targetDeviceId),
       'authTag': authTagBase64,
-    });
-  }
-
-  bool sendVersionReport({required String sessionId}) {
-    return sendJson({
-      'type': 'session_version_report',
-      'sessionId': sessionId,
-      'version': OsmiumConstants.protocolVersion,
-    });
+    };
+    if (candidatesJson != null) {
+      dynamic parsed = const <dynamic>[];
+      try {
+        parsed = jsonDecode(candidatesJson);
+      } catch (_) {}
+      dynamic parsedAudio = const <dynamic>[];
+      try {
+        parsedAudio = jsonDecode(audioCandidatesJson ?? '[]');
+      } catch (_) {}
+      payload['candidates'] = parsed;
+      payload['audioCandidates'] = parsedAudio;
+      payload['transportCaps'] = const [
+        'kcp-v1',
+        'audio-sep-v2',
+        'community-relay-v2',
+        'community-relay-queue',
+      ];
+    }
+    return sendJson(payload);
   }
 
   void sendBridgeCandidates({
@@ -1207,8 +1253,8 @@ class SignalingClient {
     _devicesCtrl.close();
     _challengeCtrl.close();
     _authVerifiedCtrl.close();
-    _versionResultCtrl.close();
     _bridgeReadyCtrl.close();
+    _announcementsCtrl.close();
     _relayFallbackCtrl.close();
     _relayQueueCtrl.close();
     _relayBitrateCtrl.close();

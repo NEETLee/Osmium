@@ -1,4 +1,4 @@
-// Build: cl /nologo /O2 /std:c++20 /EHsc /I..\include FecSelfTest.cpp
+
 #include "OsmiumFec.h"
 
 #include <chrono>
@@ -54,7 +54,7 @@ int main()
             }
         }
 
-        // One erasure beyond the parity budget must be reported, not silently "recovered".
+        
         if (m > 0 && m < k)
         {
             std::vector<uint8_t> tooMany(k + m, 1);
@@ -67,7 +67,7 @@ int main()
         }
     }
 
-    // Throughput: a 137 KB WAN keyframe split into 2 blocks of 60 data + 15 parity shards.
+    
     const int k = 60, m = 15;
     const size_t len = 1152;
     std::vector<std::vector<uint8_t>> blk(k + m, std::vector<uint8_t>(len));

@@ -283,6 +283,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             float uvScaleFrac[2];
             float pad1[2];
         };
+
         static_assert((sizeof(CbYuvData) % 16) == 0, "CbYuvData must be 16-byte aligned");
 
         const std::vector<uint8_t>& GetYuvPsBytecode()
@@ -550,7 +551,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             return candidates;
         }
 
-        // Auto mode: prioritize system default hardware GPU first, then other compliant GPUs if needed.
+
         RenderDeviceCandidate sysDefault{};
         sysDefault.useDefaultAdapter = true;
         sysDefault.name = "System Default";
@@ -658,8 +659,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         m_ActiveRenderGpuId = cand.id;
         m_ActiveRenderGpuName = !resolvedName.empty() ? resolvedName : cand.name;
 
-        // Embedded WinUI3 sessions render OSD in XAML; skip creating D2D/DWrite factories
-        // and loading system fonts when running in Composition mode (~25-50ms faster startup).
+
         if (!m_IsComposition)
         {
             D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_D2DFactory.GetAddressOf());
@@ -1298,8 +1298,6 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                                                 targetFmt, 0);
         if (FAILED(hr) && wantHdr && m_IsComposition && m_Factory && m_Device && m_PanelUnk)
         {
-            // DirectComposition swapchains on some drivers reject cross-format ResizeBuffers (BGRA8 -> RGB10A2);
-            // recreate the composition swapchain in-place on the SwapChainPanel so native HDR10 PQ still activates.
             ComPtr<ISwapChainPanelNativeWinUI3> panelNative;
             if (SUCCEEDED(m_PanelUnk.As(&panelNative)) && panelNative)
             {
@@ -1441,8 +1439,6 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         if (SUCCEEDED(dev->CheckFormatSupport(DXGI_FORMAT_NV12, &nv12Supp)) &&
             (nv12Supp & D3D11_FORMAT_SUPPORT_SHADER_SAMPLE) != 0)
         {
-            // Allow zero-copy NV12/P010 shader sampling so rendering stays on a single
-            // 3D draw call without VideoProcessorBlt or cross-engine synchronization.
             d3dCtx->BindFlags = D3D11_BIND_DECODER | D3D11_BIND_SHADER_RESOURCE;
         }
 
@@ -1543,8 +1539,6 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             }
             else if (!isYuv444)
             {
-                // Primary GPU cannot hardware-decode this codec/bit-depth; automatically fall back
-                // to any other compliant GPU that supports D3D11VA decoding for this stream.
                 const auto compliantGpus = EnumerateCompliantGpus();
                 for (const auto& gpu : compliantGpus)
                 {
@@ -1644,9 +1638,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             return false;
         }
 
-        // After a decoder flush (or a stream change) the reference pictures
-        // are gone. Feeding dependent frames here is exactly what logs the
-        // repeating "Could not find ref with POC" warnings; wait for the IDR.
+
         if (m_NeedsKeyframe && !isKeyFrame)
         {
             m_DiagNeedsKeyframe.store(true, std::memory_order_relaxed);
@@ -1689,10 +1681,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             }
             return false;
         }
-        // The IDR is in the decoder now; dependent frames may follow even if
-        // this call returns without an output frame (EAGAIN / delayed output).
-        // Without this the decoder would keep rejecting P frames after a
-        // same-config recovery and only resume on the next keyframe.
+
+
         if (isKeyFrame)
         {
             m_NeedsKeyframe = false;
@@ -1783,8 +1773,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                     }
                     else if (hwFails <= 5 || (hwFails % 60) == 0)
                     {
-                        OSM_LOG_WARN("ClientVideoDecoder PresentD3D11Frame failed and hwframe_transfer failed (%d, hwFails=%u)",
-                                     xferErr, hwFails);
+                        OSM_LOG_WARN(
+                            "ClientVideoDecoder PresentD3D11Frame failed and hwframe_transfer failed (%d, hwFails=%u)",
+                            xferErr, hwFails);
                     }
                 }
             }
@@ -1822,8 +1813,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                 m_NeedsKeyframe = true;
                 m_DiagNeedsKeyframe.store(true, std::memory_order_relaxed);
                 const uint32_t fl = m_DiagFlushes.fetch_add(1, std::memory_order_relaxed) + 1;
-                OSM_LOG_WARN("ClientVideoDecoder flushed after 4x EAGAIN no-output (flushes=%u, eagainTotal=%u, key=%d, len=%zu)",
-                             fl, eag, isKeyFrame ? 1 : 0, len);
+                OSM_LOG_WARN(
+                    "ClientVideoDecoder flushed after 4x EAGAIN no-output (flushes=%u, eagainTotal=%u, key=%d, len=%zu)",
+                    fl, eag, isKeyFrame ? 1 : 0, len);
                 return false;
             }
             return true;
@@ -1880,7 +1872,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             uvDesc.Texture2DArray.ArraySize = 1;
 
             return SUCCEEDED(m_Device->CreateShaderResourceView(srcTex, &yDesc, &out.ySrv)) &&
-                   SUCCEEDED(m_Device->CreateShaderResourceView(srcTex, &uvDesc, &out.uvSrv));
+                SUCCEEDED(m_Device->CreateShaderResourceView(srcTex, &uvDesc, &out.uvSrv));
         };
 
         ID3D11ShaderResourceView* ySrvPtr = nullptr;
@@ -1930,7 +1922,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             vp.TopLeftX = (m_WindowWidth - vp.Width) * 0.5f;
         }
 
-        // Skip full-backbuffer ClearRenderTargetView when the quad already covers every pixel.
+
         const bool hasLetterbox =
             vp.TopLeftX > 0.5f || vp.TopLeftY > 0.5f ||
             vp.Width < static_cast<float>(m_WindowWidth) - 0.5f ||
@@ -2052,8 +2044,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         D3D11_TEXTURE2D_DESC srcDesc{};
         srcTex->GetDesc(&srcDesc);
 
-        // Fast path: direct NV12/P010 pixel shader (single 3D draw call, zero VideoProcessorBlt,
-        // avoids AMD RDNA2/3 VideoProcessor overhead and cross-engine synchronization).
+
         if (RenderYuvShaderLocked(srcTex, subresource, srcDesc, frameW, frameH, srcHdr, fullRange, syncInterval, stats))
         {
             return true;
@@ -2070,7 +2061,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             return false;
         }
 
-        auto acquireInputView = [&](ID3D11VideoProcessorInputView** outView, ComPtr<ID3D11VideoProcessorInputView>& tempHolder) -> bool
+        auto acquireInputView = [&](ID3D11VideoProcessorInputView** outView,
+                                    ComPtr<ID3D11VideoProcessorInputView>& tempHolder) -> bool
         {
             D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivDesc{};
             ivDesc.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
@@ -2260,8 +2252,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
 
         const bool fullRange = (frame->color_range == AVCOL_RANGE_JPEG);
         const uint64_t nowMs = NowMillis();
-        // Throttle resize-fallback snapshot copies to <=2 Hz and compare aligned texture dimensions
-        // (srcDesc.Width/Height) rather than logical frame dimensions so we never reallocate VRAM per frame.
+
+
         if (!m_HasLastFrame || !m_LastHwTex || (nowMs - m_LastHwSnapshotMs) >= 500ULL ||
             m_LastHwW != frame->width || m_LastHwH != frame->height)
         {

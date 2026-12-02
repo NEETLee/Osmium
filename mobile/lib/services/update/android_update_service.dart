@@ -35,7 +35,7 @@ class AndroidUpdateService {
     final version = release['version'];
     final versionCode = release['versionCode'];
     if (version is! String ||
-        !RegExp(r'^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$')
+        !RegExp(r'^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2,3}$')
             .hasMatch(version) ||
         versionCode is! int ||
         versionCode <= installedVersionCode ||
