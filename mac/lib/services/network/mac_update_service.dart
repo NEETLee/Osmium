@@ -82,6 +82,7 @@ class MacUpdate {
     final request = await client.getUrl(endpoint);
     request.followRedirects = false;
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    request.headers.set('X-Client-Version', OsmiumConstants.protocolVersion);
     final response = await request.close();
     if (response.statusCode != HttpStatus.ok) {
       throw const HttpException('Update check failed');

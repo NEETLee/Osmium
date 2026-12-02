@@ -32,7 +32,13 @@ internal static class UpdateService
 
     public static async Task<UpdateRelease?> CheckAsync(Uri endpoint, string currentVersion, CancellationToken token)
     {
-        using var response = await Client.GetAsync(endpoint, token).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+        if (!string.IsNullOrWhiteSpace(currentVersion))
+        {
+            request.Headers.TryAddWithoutValidation("X-Client-Version", currentVersion.Trim());
+        }
+
+        using var response = await Client.SendAsync(request, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var manifest = await response.Content.ReadFromJsonAsync<UpdateResponse>(cancellationToken: token)
             .ConfigureAwait(false);

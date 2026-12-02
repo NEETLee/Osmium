@@ -18,6 +18,7 @@ class AndroidUpdateService {
       connectTimeout: const Duration(seconds: 5),
       receiveTimeout: const Duration(seconds: 5),
       followRedirects: false,
+      headers: const {'X-Client-Version': OsmiumConstants.protocolVersion},
     ),
   );
 
