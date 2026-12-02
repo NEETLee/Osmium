@@ -581,6 +581,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     void ClientVideoDecoder::ResetD3DDeviceResources()
     {
         ClearHwViewCaches();
+        m_LastHwTex.Reset();
+        m_LastHwTexW = 0;
+        m_LastHwTexH = 0;
         m_YuvCb.Reset();
         m_YuvPS.Reset();
         m_BgBrush.Reset();
@@ -1437,14 +1440,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         dev->AddRef();
         d3dCtx->device_context = ctx;
         ctx->AddRef();
-        UINT nv12Supp = 0;
-        if (SUCCEEDED(dev->CheckFormatSupport(DXGI_FORMAT_NV12, &nv12Supp)) &&
-            (nv12Supp & D3D11_FORMAT_SUPPORT_SHADER_SAMPLE) != 0)
-        {
-            // Allow zero-copy NV12/P010 shader sampling so rendering stays on a single
-            // 3D draw call without VideoProcessorBlt or cross-engine synchronization.
-            d3dCtx->BindFlags = D3D11_BIND_DECODER | D3D11_BIND_SHADER_RESOURCE;
-        }
+        d3dCtx->BindFlags = D3D11_BIND_DECODER;
 
         if (av_hwdevice_ctx_init(hwDev) < 0)
         {
@@ -1846,7 +1842,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         {
             return false;
         }
-        if ((srcDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE) == 0)
+        if ((srcDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE) == 0 ||
+            (srcDesc.BindFlags & D3D11_BIND_DECODER) != 0)
         {
             return false;
         }
@@ -1883,32 +1880,27 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                    SUCCEEDED(m_Device->CreateShaderResourceView(srcTex, &uvDesc, &out.uvSrv));
         };
 
-        ID3D11ShaderResourceView* ySrvPtr = nullptr;
-        ID3D11ShaderResourceView* uvSrvPtr = nullptr;
-        YuvSliceSrvs tempSrvs;
-        if (srcTex != m_LastHwTex.Get())
+        if (m_CachedYuvTex != srcTex)
         {
-            if (m_CachedYuvTex != srcTex)
-            {
-                m_CachedYuvSrvs.clear();
-                m_CachedYuvTex = srcTex;
-            }
-            auto it = m_CachedYuvSrvs.find(subresource);
-            if (it == m_CachedYuvSrvs.end())
-            {
-                YuvSliceSrvs created;
-                if (!createSliceSrvs(created)) return false;
-                it = m_CachedYuvSrvs.emplace(subresource, std::move(created)).first;
-            }
-            ySrvPtr = it->second.ySrv.Get();
-            uvSrvPtr = it->second.uvSrv.Get();
+            m_CachedYuvSrvs.clear();
+            m_CachedYuvTex = srcTex;
         }
-        else
+        auto [views, inserted] = m_CachedYuvSrvs.try_emplace(subresource);
+        if (inserted)
         {
-            if (!createSliceSrvs(tempSrvs)) return false;
-            ySrvPtr = tempSrvs.ySrv.Get();
-            uvSrvPtr = tempSrvs.uvSrv.Get();
+            if (!createSliceSrvs(views->second))
+            {
+                views->second = {};
+                OSM_LOG_WARN("ClientVideoDecoder YUV shader views unavailable; falling back to video processor");
+            }
+            else if (srcTex == m_LastHwTex.Get())
+            {
+                OSM_LOG_INFO("ClientVideoDecoder presenting through reusable YUV shader texture");
+            }
         }
+        ID3D11ShaderResourceView* ySrvPtr = views->second.ySrv.Get();
+        ID3D11ShaderResourceView* uvSrvPtr = views->second.uvSrv.Get();
+        if (!ySrvPtr || !uvSrvPtr) return false;
 
         double srcAspect = static_cast<double>(frameW) / std::max(1, frameH);
         double dstAspect = static_cast<double>(m_WindowWidth) / std::max(1, m_WindowHeight);
@@ -2259,45 +2251,40 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         if (!srcTex) return false;
 
         const bool fullRange = (frame->color_range == AVCOL_RANGE_JPEG);
-        const uint64_t nowMs = NowMillis();
-        // Throttle resize-fallback snapshot copies to <=2 Hz and compare aligned texture dimensions
-        // (srcDesc.Width/Height) rather than logical frame dimensions so we never reallocate VRAM per frame.
-        if (!m_HasLastFrame || !m_LastHwTex || (nowMs - m_LastHwSnapshotMs) >= 500ULL ||
-            m_LastHwW != frame->width || m_LastHwH != frame->height)
+        D3D11_TEXTURE2D_DESC srcDesc{};
+        srcTex->GetDesc(&srcDesc);
+        const bool planar = srcDesc.Format == DXGI_FORMAT_NV12 || srcDesc.Format == DXGI_FORMAT_P010;
+        if (m_LastHwTexW != static_cast<int>(srcDesc.Width) ||
+            m_LastHwTexH != static_cast<int>(srcDesc.Height) || m_LastHwFmt != srcDesc.Format)
         {
-            D3D11_TEXTURE2D_DESC srcDesc{};
-            srcTex->GetDesc(&srcDesc);
-            if (!m_LastHwTex ||
-                m_LastHwTexW != static_cast<int>(srcDesc.Width) ||
-                m_LastHwTexH != static_cast<int>(srcDesc.Height) ||
-                m_LastHwFmt != srcDesc.Format)
-            {
-                m_LastHwTex.Reset();
-                m_LastHwTexW = 0;
-                m_LastHwTexH = 0;
-                D3D11_TEXTURE2D_DESC copyDesc = srcDesc;
-                copyDesc.ArraySize = 1;
-                copyDesc.MipLevels = 1;
-                copyDesc.Usage = D3D11_USAGE_DEFAULT;
-                copyDesc.CPUAccessFlags = 0;
-                copyDesc.MiscFlags = 0;
-                copyDesc.BindFlags = (srcDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE)
-                                         ? D3D11_BIND_SHADER_RESOURCE
-                                         : ((srcDesc.BindFlags & D3D11_BIND_DECODER)
-                                                ? D3D11_BIND_DECODER
-                                                : D3D11_BIND_SHADER_RESOURCE);
-                if (SUCCEEDED(m_Device->CreateTexture2D(&copyDesc, nullptr, &m_LastHwTex)))
-                {
-                    m_LastHwTexW = static_cast<int>(srcDesc.Width);
-                    m_LastHwTexH = static_cast<int>(srcDesc.Height);
-                    m_LastHwFmt = srcDesc.Format;
-                }
-            }
-            if (m_LastHwTex)
-            {
-                m_Context->CopySubresourceRegion(m_LastHwTex.Get(), 0, 0, 0, 0, srcTex, subresource, nullptr);
-                m_LastHwSnapshotMs = nowMs;
-            }
+            ClearHwViewCaches();
+            m_LastHwTex.Reset();
+            m_LastHwTexW = static_cast<int>(srcDesc.Width);
+            m_LastHwTexH = static_cast<int>(srcDesc.Height);
+            m_LastHwFmt = srcDesc.Format;
+            m_LastHwSnapshotMs = 0;
+
+            D3D11_TEXTURE2D_DESC copyDesc = srcDesc;
+            copyDesc.ArraySize = 1;
+            copyDesc.MipLevels = 1;
+            copyDesc.Usage = D3D11_USAGE_DEFAULT;
+            copyDesc.CPUAccessFlags = 0;
+            copyDesc.MiscFlags = 0;
+            copyDesc.BindFlags = planar ? D3D11_BIND_SHADER_RESOURCE : D3D11_BIND_DECODER;
+            m_Device->CreateTexture2D(&copyDesc, nullptr, &m_LastHwTex);
+        }
+
+        // Decoder-bound arrays cannot expose SRVs. Reuse a shader-readable copy as the resize snapshot.
+        const auto views = m_CachedYuvSrvs.find(0);
+        const bool shaderViewsFailed = m_CachedYuvTex == m_LastHwTex.Get() &&
+            views != m_CachedYuvSrvs.end() && !views->second.ySrv;
+        const bool canPresentCopy = m_LastHwTex && planar && m_YuvPS && m_YuvCb && !shaderViewsFailed;
+        const uint64_t nowMs = NowMillis();
+        if (m_LastHwTex && (canPresentCopy || m_LastHwSnapshotMs == 0 ||
+            (nowMs - m_LastHwSnapshotMs) >= 500ULL || m_LastHwW != frame->width || m_LastHwH != frame->height))
+        {
+            m_Context->CopySubresourceRegion(m_LastHwTex.Get(), 0, 0, 0, 0, srcTex, subresource, nullptr);
+            m_LastHwSnapshotMs = nowMs;
             m_LastHwW = frame->width;
             m_LastHwH = frame->height;
             m_LastHwHdr = srcHdr;
@@ -2305,7 +2292,15 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         }
 
         const UINT syncInterval = (forceImmediatePresent || !m_Vsync.load()) ? 0U : 1U;
-        if (!RenderHwSurfaceLocked(srcTex, subresource, frame->width, frame->height, srcHdr, fullRange,
+        bool presented = false;
+        if (canPresentCopy)
+        {
+            D3D11_TEXTURE2D_DESC copyDesc{};
+            m_LastHwTex->GetDesc(&copyDesc);
+            presented = RenderYuvShaderLocked(m_LastHwTex.Get(), 0, copyDesc, frame->width, frame->height, srcHdr,
+                                              fullRange, syncInterval, &stats);
+        }
+        if (!presented && !RenderHwSurfaceLocked(srcTex, subresource, frame->width, frame->height, srcHdr, fullRange,
                                    syncInterval, &stats))
         {
             return false;
