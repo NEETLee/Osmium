@@ -3611,6 +3611,7 @@ namespace
         uint64_t lastWaitKeyLogMs = 0;
         uint32_t diagPrevDecoded = 0;
         bool prevGateWaiting = true;
+        bool needsVideoAfterLinkGap = false;
 
         auto requestIdrBackoff = [&](uint64_t curMs, uint64_t curRttMs)
         {
@@ -3652,6 +3653,11 @@ namespace
             uint64_t nowMs = NowMillis();
             const uint64_t rttMs = ctx->transport->GetLastRttMs();
             const uint64_t reorderGraceMs = std::clamp<uint64_t>(rttMs / 2ULL + 25ULL, 25ULL, 140ULL);
+            const uint64_t lastRx = ctx->lastRecvAnyPktMs.load(std::memory_order_relaxed);
+            if (hasRenderedFirstFrame && lastRx != 0 && nowMs > lastRx && nowMs - lastRx >= 2000ULL)
+            {
+                needsVideoAfterLinkGap = true;
+            }
 
             AssembledVideoFrame nextFrame;
             bool hasFrame = false;
@@ -3723,7 +3729,8 @@ namespace
             if (!hasFrame)
             {
                 ctx->decoder.RepaintIfResized();
-                if (!hasRenderedFirstFrame || gateWaiting)
+                const bool linkIsBack = lastRx != 0 && lastRx <= nowMs && nowMs - lastRx < 1000ULL;
+                if (!hasRenderedFirstFrame || gateWaiting || (needsVideoAfterLinkGap && linkIsBack))
                 {
                     requestIdrBackoff(nowMs, rttMs);
                 }
@@ -3764,6 +3771,7 @@ namespace
                     {
                         ctx->decodeOkCount.fetch_add(1, std::memory_order_relaxed);
                         ctx->lastRenderOkMs.store(NowMillis(), std::memory_order_relaxed);
+                        needsVideoAfterLinkGap = false;
                         if (nextFrame.captureTimeUs > 0)
                         {
                             ctx->audioPlayer.NotifyVideoFrameRendered(nextFrame.captureTimeUs, NowMicros());

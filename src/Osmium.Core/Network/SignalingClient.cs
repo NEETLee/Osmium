@@ -1231,7 +1231,7 @@ public sealed partial class SignalingClient : IDisposable
     }
 
     private static readonly string[] LocalTransportCaps =
-        ["kcp-v1", "audio-sep-v2", "community-relay-v2", "community-relay-queue"];
+        ["kcp-v1", "audio-sep-v2", "community-relay-v2", "community-relay-queue", "community-relay-recovery"];
 
     public async Task<bool> SendConnectAuthAsync(
         string sessionId,
@@ -1317,7 +1317,8 @@ public sealed partial class SignalingClient : IDisposable
         }, ct);
     }
 
-    public async Task SendRelayFallbackAsync(string sessionId, string channel = "video")
+    public async Task SendRelayFallbackAsync(string sessionId, string channel = "video",
+        CancellationToken ct = default)
     {
         channel = channel == "audio" ? "audio" : "video";
         if (!HoldRelayChannel(sessionId, channel))
@@ -1332,7 +1333,7 @@ public sealed partial class SignalingClient : IDisposable
                 type = "relay_fallback",
                 sessionId,
                 channel
-            })) ReleaseRelayChannel(sessionId, channel);
+            }, ct)) ReleaseRelayChannel(sessionId, channel);
     }
 
     public int RelayBitrateLimitKbps(string sessionId) =>
@@ -1413,12 +1414,12 @@ public sealed partial class SignalingClient : IDisposable
         }
     }
 
-    internal Task SendRelayRouteStatusAsync(RelayFallbackEventArgs route, string status) =>
+    internal Task SendRelayRouteStatusAsync(RelayFallbackEventArgs route, string status, CancellationToken ct = default) =>
         SendJsonAsync(new
         {
             type = "relay_route_status", sessionId = route.SessionId, channel = route.Channel,
             routeId = route.RouteId, status
-        });
+        }, ct);
 
     internal async Task<bool> VerifyRelayProofAsync(RelayFallbackEventArgs route, string proof, CancellationToken ct)
     {

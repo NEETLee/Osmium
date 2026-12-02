@@ -18,6 +18,8 @@ public sealed record RelayConnectionInfo(string Endpoint, string Location, strin
 
 public sealed class CloudRelayTransport : IDisposable
 {
+    public const int RecoveryTimeoutSeconds = 30;
+
     private const int MaxPacketBytes = 32768;
     private const int MaxBatchPayloadBytes = 36864;
     private const int MaxQueuedVideoBytes = 512 * 1024;
@@ -64,6 +66,7 @@ public sealed class CloudRelayTransport : IDisposable
     private long _diagPushFails;
     private long _diagMaxSendMs;
     private long _diagLastLogMs;
+    private long _lastRelayReceiveMs;
 
     private OsmiumRelaySendDelegate? _sendDelegate;
     private Task? _sendTask;
@@ -220,14 +223,22 @@ public sealed class CloudRelayTransport : IDisposable
         }
 
         signaling.RelayFallbackReceived += OnRoute;
+        using var sessionLifetime = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        void OnSessionEnded(string sessionId, string _, string __)
+        {
+            if (!sessionId.Equals(first.SessionId, StringComparison.OrdinalIgnoreCase)) return;
+            try { sessionLifetime.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        signaling.SessionEnded += OnSessionEnded;
         try
         {
             using var initialCancellation = startup.Register(() => ready.TrySetResult(false));
             var seen = new HashSet<string>();
             var route = signaling.LatestRelayRoute(first);
-            while (!_cts.IsCancellationRequested && !route.Unavailable && seen.Add(route.RouteId))
+            bool wasConnected = false;
+            while (!sessionLifetime.IsCancellationRequested && !route.Unavailable && seen.Add(route.RouteId))
             {
-                using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+                using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(sessionLifetime.Token);
                 var path = route.Channel == "audio" ? route.AudioRelayPath : route.RelayPath;
                 var ticket = route.Channel == "audio" ? route.AudioRelayToken : route.RelayToken;
                 var next = NextRouteAsync(updates.Reader, seen, lifetime.Token);
@@ -241,9 +252,11 @@ public sealed class CloudRelayTransport : IDisposable
                         signaling, route, ticket);
                     if (await Task.WhenAny(opening, next) == opening && await opening)
                     {
+                        wasConnected = true;
                         ready.TrySetResult(true);
                         await ReportRouteAsync(signaling, route, "ready");
-                        await Task.WhenAny(_recvTask!, _sendTask!, next);
+                        Task watchdog = WaitForRelaySilenceAsync(lifetime.Token);
+                        await Task.WhenAny(_recvTask!, _sendTask!, next, watchdog);
                     }
 
                     lifetime.Cancel();
@@ -256,10 +269,14 @@ public sealed class CloudRelayTransport : IDisposable
 
                 lifetime.Cancel();
                 RelayFallbackEventArgs? queued = await next;
-                if (queued == null && !_cts.IsCancellationRequested)
+                if (wasConnected && (queued == null || queued.Unavailable) && !sessionLifetime.IsCancellationRequested)
+                {
+                    queued = await RecoverRelayAsync(signaling, route, updates.Reader, seen, sessionLifetime.Token);
+                }
+                else if (queued == null && !sessionLifetime.IsCancellationRequested)
                 {
                     await ReportRouteAsync(signaling, route, "failed");
-                    using var wait = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+                    using var wait = CancellationTokenSource.CreateLinkedTokenSource(sessionLifetime.Token);
                     try
                     {
                         queued = await signaling.WaitForRelayAllocationAsync(
@@ -287,10 +304,8 @@ public sealed class CloudRelayTransport : IDisposable
                 _lastAckMs = _lastAckBytes = 0;
                 _receivedAtRouteStart = Interlocked.Read(ref _diagRxBytes);
                 Interlocked.Exchange(ref _pendingAckBytes, 0);
+                DrainAndReturnPooledQueues();
                 route = queued;
-                while (updates.Reader.TryRead(out var newer))
-                    if (newer.Unavailable || !seen.Contains(newer.RouteId))
-                        route = newer;
             }
         }
         catch (OperationCanceledException)
@@ -299,18 +314,46 @@ public sealed class CloudRelayTransport : IDisposable
         finally
         {
             Volatile.Write(ref _connectionInfo, null);
+            signaling.SessionEnded -= OnSessionEnded;
             signaling.RelayFallbackReceived -= OnRoute;
             ready.TrySetResult(false);
         }
     }
 
+    private async Task WaitForRelaySilenceAsync(CancellationToken ct)
+    {
+        while (Environment.TickCount64 - Interlocked.Read(ref _lastRelayReceiveMs) < 4000)
+            await Task.Delay(500, ct);
+        _log.Warn($"Cloud relay is no longer receiving data ({_relayLabel}); requesting a replacement.");
+    }
+
+    private static async Task<RelayFallbackEventArgs?> RecoverRelayAsync(SignalingClient signaling,
+        RelayFallbackEventArgs failed, ChannelReader<RelayFallbackEventArgs> updates, HashSet<string> seen,
+        CancellationToken ct)
+    {
+        using var recovery = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        recovery.CancelAfter(TimeSpan.FromSeconds(RecoveryTimeoutSeconds));
+        var next = NextRouteAsync(updates, seen, recovery.Token, ignoreUnavailable: true);
+        while (!next.IsCompleted && !recovery.IsCancellationRequested)
+        {
+            if (signaling.State == SignalingConnectionState.Connected)
+            {
+                await signaling.SendRelayRouteStatusAsync(failed, "failed", recovery.Token);
+                if (!next.IsCompleted)
+                    await signaling.SendRelayFallbackAsync(failed.SessionId, failed.Channel, recovery.Token);
+            }
+            await Task.WhenAny(next, Task.Delay(2500, recovery.Token));
+        }
+        return await next;
+    }
+
     private static async Task<RelayFallbackEventArgs?> NextRouteAsync(ChannelReader<RelayFallbackEventArgs> updates,
-        HashSet<string> seen, CancellationToken ct)
+        HashSet<string> seen, CancellationToken ct, bool ignoreUnavailable = false)
     {
         try
         {
             while (await updates.WaitToReadAsync(ct))
-                if (updates.TryRead(out var route) && (route.Unavailable ||
+                if (updates.TryRead(out var route) && (route.Unavailable ? !ignoreUnavailable :
                                                        (!string.IsNullOrEmpty(route.RouteId) &&
                                                         !seen.Contains(route.RouteId))))
                     return route;
@@ -822,11 +865,13 @@ public sealed class CloudRelayTransport : IDisposable
     {
         byte[] recvBuf = new byte[65536];
         using var frameMs = new MemoryStream(65536);
+        Interlocked.Exchange(ref _lastRelayReceiveMs, Environment.TickCount64);
         try
         {
             while (!ct.IsCancellationRequested && _ws.State == WebSocketState.Open)
             {
                 WebSocketReceiveResult result = await _ws.ReceiveAsync(new ArraySegment<byte>(recvBuf), ct);
+                Interlocked.Exchange(ref _lastRelayReceiveMs, Environment.TickCount64);
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
                     _peerReadyTcs.TrySetResult(false);
@@ -872,6 +917,7 @@ public sealed class CloudRelayTransport : IDisposable
                 while (!result.EndOfMessage)
                 {
                     result = await _ws.ReceiveAsync(new ArraySegment<byte>(recvBuf), ct);
+                    Interlocked.Exchange(ref _lastRelayReceiveMs, Environment.TickCount64);
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
                         _peerReadyTcs.TrySetResult(false);

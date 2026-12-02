@@ -221,29 +221,38 @@ public sealed partial class RemoteSessionWindow : Window
     }
 
     private bool _linkInterrupted;
+    private long _linkInterruptedSince;
 
 
-    private void UpdateLinkInterruptionNotice(int silentMs)
+    private void UpdateLinkInterruptionNotice(int silentMs, int route, bool renderedNewFrame)
     {
-        if (silentMs >= 20000)
+        long now = Environment.TickCount64;
+        if (!_linkInterrupted)
         {
-            HandleRemoteSessionEnded(LocalizationService.GetString("Session_LinkLostReason"));
-            return;
+            if (silentMs < 2000) return;
+
+            _linkInterruptedSince = now - silentMs;
+            _linkInterrupted = true;
+            SyncKeyboardHookAndCursorCapture();
         }
 
-        if (silentMs >= 2000)
-        {
-            bool changed = !_linkInterrupted;
-            _linkInterrupted = true;
-            if (changed) SyncKeyboardHookAndCursorCapture();
-            ShowTopToast(LocalizationService.Format("Session_ToastLinkInterruptedFmt", silentMs / 1000));
-        }
-        else if (_linkInterrupted && silentMs < 1000)
+        if (silentMs < 1000 && renderedNewFrame)
         {
             _linkInterrupted = false;
             SyncKeyboardHookAndCursorCapture();
             ShowTopToast(LocalizationService.GetString("Session_ToastLinkRestored"));
+            return;
         }
+
+        long elapsedSeconds = (now - _linkInterruptedSince) / 1000;
+        int limitSeconds = route == 4 ? CloudRelayTransport.RecoveryTimeoutSeconds : 20;
+        if (elapsedSeconds >= limitSeconds)
+        {
+            HandleRemoteSessionEnded(LocalizationService.Format("Session_LinkLostReason", limitSeconds));
+            return;
+        }
+
+        ShowTopToast(LocalizationService.Format("Session_ToastLinkInterruptedFmt", elapsedSeconds));
     }
 
     private void ShowTopToast(string text)

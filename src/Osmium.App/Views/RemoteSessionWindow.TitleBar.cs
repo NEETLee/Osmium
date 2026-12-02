@@ -1004,6 +1004,7 @@ public sealed partial class RemoteSessionWindow : Window
         _gamepadTimer.Stop();
         _toastHideTimer.Stop();
         _fullscreenBarHideTimer.Stop();
+        if (_linkInterrupted) HideTopToastAnimated();
 
         ReleaseCursorCapture(manualPause: false);
         SetLowLevelKeyboardHook(false);

@@ -682,8 +682,11 @@ public sealed partial class RemoteSessionWindow : Window
                 }
 
                 _lastStatsSampleTime = sampleTime;
+                bool renderedNewFrame = copy.RenderedFrames != _latestStats.RenderedFrames;
                 _latestStats = copy;
-                UpdateLinkInterruptionNotice(copy.LinkSilentMs);
+                int route = copy.TransportRoute > 0 ? copy.TransportRoute : _launchArgs.TransportRoute;
+                UpdateLinkInterruptionNotice(copy.LinkSilentMs, route, renderedNewFrame);
+                if (_remoteSessionEnded) return;
                 if (copy.VideoWidth > 0 && copy.VideoHeight > 0)
                 {
                     _cachedStreamWidth = copy.VideoWidth;
