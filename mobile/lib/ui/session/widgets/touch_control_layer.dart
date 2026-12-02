@@ -65,6 +65,7 @@ class TouchControlLayer extends StatefulWidget {
     this.cursorScale = 1.0,
     required this.magnifierEnabled,
     this.showPrecisionDock = true,
+    this.precisionDockBoundsKey,
     this.pinchZoomEnabled = true,
     required this.enableHaptics,
     required this.onUserInteraction,
@@ -81,6 +82,7 @@ class TouchControlLayer extends StatefulWidget {
   final double cursorScale;
   final bool magnifierEnabled;
   final bool showPrecisionDock;
+  final GlobalKey? precisionDockBoundsKey;
   final bool pinchZoomEnabled;
   final bool enableHaptics;
   final VoidCallback onUserInteraction;
@@ -1492,6 +1494,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
                 right: 0,
                 child: Center(
                   child: _PrecisionMouseDock(
+                    key: widget.precisionDockBoundsKey,
                     dragging: _precisionDragging,
                     onLeftClick: () =>
                         _click(viewport, right: false, at: Offset.zero),
@@ -1516,6 +1519,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
 
 class _PrecisionMouseDock extends StatelessWidget {
   const _PrecisionMouseDock({
+    super.key,
     required this.dragging,
     required this.onLeftClick,
     required this.onToggleDrag,
