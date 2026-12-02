@@ -498,9 +498,6 @@ namespace osmium
         {
             while (natObs.size() < wantObs)
             {
-                if (wantObs > 1 && natObs.size() >= 2 &&
-                    natpunch::ClassifyNat(natObs).kind == natpunch::NatKind::Cone)
-                    break;
                 uint64_t nowMs = NowMillis();
                 if (nowMs >= waitDeadlineMs) break;
                 uint64_t remMs = waitDeadlineMs - nowMs;

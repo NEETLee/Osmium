@@ -95,7 +95,10 @@ namespace osmium::natpunch
         }
         if (sameIp && samePort)
         {
-            info.kind = NatKind::Cone;
+            if (std::any_of(obs.begin(), obs.end(), [&](const StunObservation& o)
+            {
+                return o.serverIp != obs.front().serverIp;
+            })) info.kind = NatKind::Cone;
             return info;
         }
         info.kind = NatKind::SymHard;
@@ -108,22 +111,18 @@ namespace osmium::natpunch
         }
         std::sort(seq.begin(), seq.end(),
                   [](const StunObservation& a, const StunObservation& b) { return a.sendSeq < b.sendSeq; });
-        if (seq.size() < 2) return info;
+        if (seq.size() < 3) return info;
 
-        int sumPorts = 0, sumSeq = 0, sign = 0;
+        int delta = 0;
         for (size_t i = 1; i < seq.size(); ++i)
         {
             const int dp = static_cast<int>(seq[i].mappedPort) - static_cast<int>(seq[i - 1].mappedPort);
             const int ds = seq[i].sendSeq - seq[i - 1].sendSeq;
-            if (dp == 0 || ds <= 0 || std::abs(dp) > kMaxEasyStep * ds) return info;
-            const int s = dp > 0 ? 1 : -1;
-            if (sign != 0 && s != sign) return info;
-            sign = s;
-            sumPorts += dp;
-            sumSeq += ds;
+            if (dp == 0 || ds <= 0 || dp % ds != 0) return info;
+            const int step = dp / ds;
+            if (std::abs(step) > kMaxEasyStep || (delta != 0 && step != delta)) return info;
+            delta = step;
         }
-        int delta = (sumPorts + sign * (sumSeq / 2)) / sumSeq;
-        if (delta == 0) delta = sign;
         info.kind = NatKind::SymEasy;
         info.delta = delta;
         return info;

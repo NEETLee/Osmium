@@ -401,9 +401,6 @@ namespace osmium::mobile
         {
             while (natObs.size() < wantObs)
             {
-                if (wantObs > 1 && natObs.size() >= 2 &&
-                    natpunch::ClassifyNat(natObs).kind == natpunch::NatKind::Cone)
-                    break;
                 uint64_t nowMs = NowMillis();
                 if (nowMs >= waitDeadlineMs) break;
                 int remMs = static_cast<int>(waitDeadlineMs - nowMs);

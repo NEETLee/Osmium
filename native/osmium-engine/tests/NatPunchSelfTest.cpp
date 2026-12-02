@@ -30,6 +30,7 @@ int main()
     CHECK(ClassifyNat({}).kind == NatKind::Unknown);
     CHECK(ClassifyNat({Obs(0, 1, ip, 5000)}).kind == NatKind::Unknown);
     CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 1, ip, 6000)}).kind == NatKind::Unknown); // same server twice
+    CHECK(ClassifyNat({Obs(0, 1, ip, 5000), {1, 1, 19302, ip, 5000}}).kind == NatKind::Unknown);
 
     auto cone = ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5000), Obs(2, 3, ip, 5000)});
     CHECK(cone.kind == NatKind::Cone);
@@ -38,13 +39,15 @@ int main()
     auto inc = ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5001), Obs(2, 3, ip, 5002)});
     CHECK(inc.kind == NatKind::SymEasy && inc.delta == 1 && inc.basePort == 5002);
 
-    auto gap = ClassifyNat({Obs(0, 1, ip, 5000), Obs(2, 3, ip, 5004)}); // middle server silent
+    CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(2, 3, ip, 5004)}).kind == NatKind::SymHard);
+    auto gap = ClassifyNat({Obs(0, 1, ip, 5000), Obs(2, 3, ip, 5004), Obs(3, 4, ip, 5006)});
     CHECK(gap.kind == NatKind::SymEasy && gap.delta == 2);
 
-    auto dec = ClassifyNat({Obs(1, 2, ip, 7998), Obs(0, 1, ip, 8000)});
-    CHECK(dec.kind == NatKind::SymEasy && dec.delta == -2 && dec.basePort == 7998);
+    auto dec = ClassifyNat({Obs(1, 2, ip, 7998), Obs(0, 1, ip, 8000), Obs(2, 3, ip, 7996)});
+    CHECK(dec.kind == NatKind::SymEasy && dec.delta == -2 && dec.basePort == 7996);
 
     CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 31000)}).kind == NatKind::SymHard);
+    CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5001), Obs(2, 3, ip, 5016)}).kind == NatKind::SymHard);
     CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip, 5003), Obs(2, 3, ip, 4999)}).kind == NatKind::SymHard);
     CHECK(ClassifyNat({Obs(0, 1, ip, 5000), Obs(1, 2, ip2, 5000)}).kind == NatKind::SymHard);
     CHECK(ClassifyNat({Obs(-1, 1, ip, 5000), Obs(-1, 2, ip, 5001)}).kind == NatKind::SymHard);
