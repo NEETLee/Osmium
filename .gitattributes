@@ -5,3 +5,7 @@
 # Working tree stays CRLF to match .editorconfig
 *.cs text eol=crlf
 *.vb text eol=crlf
+
+# The VDD catalog signs the exact LF bytes of its INF.
+native/osmium-vdd/OsmiumVdd.inf text eol=lf
+native/drivers/osmium_vdd/OsmiumVdd.inf text eol=lf

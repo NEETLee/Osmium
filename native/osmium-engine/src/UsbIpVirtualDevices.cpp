@@ -1304,7 +1304,8 @@ namespace osmium
                                 totalBytes = static_cast<uint32_t>(hdr.cmd_submit.transfer_buffer_length);
                             }
                             std::vector<uint8_t> inData(totalBytes, 0);
-                            if (altSetting.load() == 1 && !muted && totalBytes > 0)
+                            // UDE can start the input endpoint without forwarding SET_INTERFACE.
+                            if (!muted && totalBytes > 0)
                             {
                                 m_Ring.Read(inData.data(), inData.size(), true);
                             }
