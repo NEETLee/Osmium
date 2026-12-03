@@ -1021,9 +1021,9 @@
   <data name="Tray_OpenChat" xml:space="preserve"><value>Open Remote Chat</value></data>
   <data name="Session_MenuChat" xml:space="preserve"><value>Remote Chat</value></data>
   <data name="Session_MenuChatDisabled" xml:space="preserve"><value>Remote Chat (Disabled in Settings)</value></data>
-  <data name="Session_MenuChatUnsupported" xml:space="preserve"><value>Remote Chat (Windows Only)</value></data>
+  <data name="Session_MenuChatUnsupported" xml:space="preserve"><value>Remote Chat (Unavailable on Peer)</value></data>
   <data name="Set_RemoteChatTitle" xml:space="preserve"><value>Enable peer-to-peer remote chat</value></data>
-  <data name="Set_RemoteChatDesc" xml:space="preserve"><value>Allow ephemeral text, voice, file, and video messaging between Windows host and controller over a dedicated encrypted P2P link; destroyed immediately when the session ends</value></data>
+  <data name="Set_RemoteChatDesc" xml:space="preserve"><value>Send text, voice messages, images, videos, and files over a dedicated encrypted P2P connection. Temporary chat history is cleared when the remote session ends.</value></data>
   <data name="Chat_WindowTitle" xml:space="preserve"><value>Remote Chat</value></data>
   <data name="Chat_DefaultPeerName" xml:space="preserve"><value>Remote Peer</value></data>
   <data name="Chat_PeerRoleHost" xml:space="preserve"><value>Host</value></data>
@@ -1046,7 +1046,7 @@
   <data name="Chat_StatusConnectedFmt" xml:space="preserve"><value>Dedicated P2P Encrypted ({0})</value></data>
   <data name="Chat_StatusConnecting" xml:space="preserve"><value>Establishing dedicated P2P link...</value></data>
   <data name="Chat_StatusPeerDisabled" xml:space="preserve"><value>Peer has disabled remote chat in Settings</value></data>
-  <data name="Chat_StatusUnsupported" xml:space="preserve"><value>Peer platform unsupported (Windows only)</value></data>
+  <data name="Chat_StatusUnsupported" xml:space="preserve"><value>Remote chat unavailable on peer</value></data>
   <data name="Chat_StatusFailed" xml:space="preserve"><value>Dedicated P2P hole punch failed — click Reconnect</value></data>
   <data name="Chat_StatusIdle" xml:space="preserve"><value>Dedicated P2P chat channel not connected</value></data>
   <data name="Chat_StateSending" xml:space="preserve"><value>Sending</value></data>
@@ -1058,7 +1058,7 @@
   <data name="Chat_MicFailed" xml:space="preserve"><value>Unable to access microphone; check audio input permissions</value></data>
   <data name="Chat_FileTooLarge" xml:space="preserve"><value>File exceeds size limit (24 MB for images, 512 MB for files/videos)</value></data>
   <data name="Chat_ErrLocalDisabled" xml:space="preserve"><value>Remote chat is disabled in Settings; enable it first</value></data>
-  <data name="Chat_ErrUnsupportedPlatform" xml:space="preserve"><value>Remote chat is only available between Windows devices (unavailable on macOS and Android)</value></data>
+  <data name="Chat_ErrUnsupportedPlatform" xml:space="preserve"><value>The other device's client does not support remote chat in this session.</value></data>
   <data name="Chat_ErrNoSession" xml:space="preserve"><value>No active remote session</value></data>
   <data name="ExtDisplay_Title" xml:space="preserve"><value>Wireless Extended Displays</value></data>
   <data name="ExtDisplay_SubtitleEmpty" xml:space="preserve"><value>Extend your Windows desktop wirelessly onto same-account phones or tablets simultaneously</value></data>
