@@ -194,7 +194,7 @@ public sealed partial class SettingsPage : Page
         var fpsBox = new NumberBox
         {
             Header = $"FPS ({OsmiumSettings.MinStreamFps}–{OsmiumSettings.MaxStreamFps})",
-            Value = s.Fps,
+            Value = OsmiumSettings.ResolveStreamFps(s.Fps),
             Minimum = OsmiumSettings.MinStreamFps,
             Maximum = OsmiumSettings.MaxStreamFps
         };
@@ -213,7 +213,7 @@ public sealed partial class SettingsPage : Page
         if (await dlg.ShowAsync() == ContentDialogResult.Primary)
         {
             int fps = double.IsNaN(fpsBox.Value)
-                ? s.Fps
+                ? OsmiumSettings.ResolveStreamFps(s.Fps)
                 : Math.Clamp((int)fpsBox.Value,
                     OsmiumSettings.MinStreamFps, OsmiumSettings.MaxStreamFps);
             s.Fps = fps;
@@ -229,7 +229,7 @@ public sealed partial class SettingsPage : Page
     {
         var s = App.Engine.SettingsService.Settings;
         s.AutoAdjustBitrate = true;
-        s.BitrateKbps = OsmiumSettings.GetDefaultBitrateKbps(s.TargetWidth, s.TargetHeight, s.Fps, s.EnableYuv444);
+        s.BitrateKbps = GetRecommendedClientBitrate(s);
         _loading = true;
         AutoAdjustBitrateSwitch.IsOn = true;
         UpdateBitrateSliderBoundsAndValue();

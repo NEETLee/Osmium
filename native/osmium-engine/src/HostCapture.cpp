@@ -289,6 +289,19 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             const wchar_t* shortName = wcsrchr(gdiDeviceName, L'\\');
             return shortName ? (shortName + 1) : gdiDeviceName;
         }
+
+        int QueryDisplayRefreshRateHz(const wchar_t* gdiDeviceName)
+        {
+            if (!gdiDeviceName || !*gdiDeviceName) return 0;
+            DEVMODEW dm{};
+            dm.dmSize = sizeof(dm);
+            if (EnumDisplaySettingsExW(gdiDeviceName, ENUM_CURRENT_SETTINGS, &dm, 0) &&
+                dm.dmDisplayFrequency >= 24 && dm.dmDisplayFrequency <= 500)
+            {
+                return static_cast<int>(dm.dmDisplayFrequency);
+            }
+            return 0;
+        }
     }
 
     HostCapture::~HostCapture()
@@ -443,7 +456,9 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_LastDxgiFrameOrGdiProbeMs = 0;
         m_InitialHdrTimeouts = 0;
         m_ConsecutiveDuplFailures = 0;
+        m_TimeoutsSinceFrame = 0;
         m_GdiFallbackUntilMs = 0;
+        m_RefreshRateHz = 0;
     }
 
     bool HostCapture::EnsureCursorScratch(int minSize)
@@ -800,6 +815,9 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 };
                 m_Width = static_cast<int>(dm.dmPelsWidth);
                 m_Height = static_cast<int>(dm.dmPelsHeight);
+                m_RefreshRateHz = (dm.dmDisplayFrequency >= 24 && dm.dmDisplayFrequency <= 500)
+                                      ? static_cast<int>(dm.dmDisplayFrequency)
+                                      : 0;
                 return true;
             }
             return false;
@@ -814,6 +832,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                     m_DesktopRect = {d.left, d.top, d.left + d.width, d.top + d.height};
                     m_Width = d.width;
                     m_Height = d.height;
+                    m_RefreshRateHz = (d.refreshRate >= 24 && d.refreshRate <= 500) ? d.refreshRate : 0;
                     return true;
                 }
             }
@@ -824,6 +843,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             m_DesktopRect = {d.left, d.top, d.left + d.width, d.top + d.height};
             m_Width = d.width;
             m_Height = d.height;
+            m_RefreshRateHz = (d.refreshRate >= 24 && d.refreshRate <= 500) ? d.refreshRate : 0;
             return true;
         }
         int w = GetSystemMetrics(SM_CXSCREEN);
@@ -847,6 +867,20 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
         m_LastWhiteQueryMs = nowMs;
         QueryOutputHdrStateAndWhite(m_DeviceName.c_str(), m_OutputColorSpace, m_OutputIsHdr, m_SdrWhiteScale);
+    }
+
+    bool HostCapture::RefreshOutputRefreshRate()
+    {
+        const wchar_t* devName = !m_DeviceName.empty()
+                                     ? m_DeviceName.c_str()
+                                     : (!m_TargetDeviceName.empty() ? m_TargetDeviceName.c_str() : nullptr);
+        const int hz = QueryDisplayRefreshRateHz(devName);
+        if (hz >= 24 && hz != m_RefreshRateHz)
+        {
+            m_RefreshRateHz = hz;
+            return true;
+        }
+        return false;
     }
 
     void HostCapture::QueryOutputHdrStateAndWhite(
@@ -1241,12 +1275,15 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
 
         m_StagingFmt = DXGI_FORMAT_B8G8R8A8_UNORM;
+        m_RefreshRateHz = QueryDisplayRefreshRateHz(m_DeviceName.c_str());
         m_LastFrameIsHdr10Pq = false;
         m_HasLastFrame = false;
         m_LastDxgiFrameOrGdiProbeMs = 0;
         m_InitialHdrTimeouts = 0;
-        OSM_LOG_INFO("HostCapture DXGI duplication ready (%dx%d, cs=%d, hdr=%d, sdrWhite=%.2fx)",
-                     m_Width, m_Height, static_cast<int>(m_OutputColorSpace), m_OutputIsHdr ? 1 : 0, m_SdrWhiteScale);
+        m_TimeoutsSinceFrame = 0;
+        OSM_LOG_INFO("HostCapture DXGI duplication ready (%dx%d@%dHz, cs=%d, hdr=%d, sdrWhite=%.2fx)",
+                     m_Width, m_Height, m_RefreshRateHz, static_cast<int>(m_OutputColorSpace),
+                     m_OutputIsHdr ? 1 : 0, m_SdrWhiteScale);
         return true;
     }
 
@@ -1359,6 +1396,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         if (FAILED(m_Device->CreateTexture2D(&desc, nullptr, &nv12.readback2))) return false;
         nv12.readbackIndex = 0;
         nv12.readbackPending = false;
+        nv12.readbackHasUnflushed = false;
 
         if (FAILED(
                 videoDevice->CreateVideoProcessorOutputView(nv12.output.Get(), formats.Get(), &outView, &nv12.outputView
@@ -1775,6 +1813,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         }
         if (!keepOnGpu)
         {
+            nv12.readbackPending = false;
+            nv12.readbackHasUnflushed = false;
             m_Context->CopyResource(nv12.readback.Get(), nv12.output.Get());
             if (!ReadStagingPixels(nv12.readback.Get(), nv12.outputWidth,
                                    static_cast<size_t>(nv12.outputHeight) * 3 / 2))
@@ -1784,6 +1824,21 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             ++m_LastFrameRevision;
         }
         return true;
+    }
+
+    bool HostCapture::FlushPendingNv12Readback()
+    {
+        auto& nv12 = m_Nv12;
+        if (!m_LastFrameIsNv12 || m_LastFrameInGpu || !nv12.readback2 || !nv12.readbackHasUnflushed)
+        {
+            return false;
+        }
+        ID3D11Texture2D* pendingTex =
+            (nv12.readbackIndex == 0) ? nv12.readback2.Get() : nv12.readback.Get();
+        const size_t rows = static_cast<size_t>(nv12.outputHeight) * 3 / 2;
+        nv12.readbackHasUnflushed = false;
+        nv12.readbackPending = false;
+        return ReadStagingPixels(pendingTex, nv12.outputWidth, rows);
     }
 
     bool HostCapture::CaptureNv12(ID3D11Texture2D* source, bool keepOnGpu, bool captureCursor)
@@ -1823,7 +1878,7 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                 // [PATCH] 双缓冲读回。VideoProcessorBlt 之后立刻 Map 当前这块，会同步等
                 // GPU 把 blit 写完（实测 3~4ms，偶发 30ms 级尖峰）。改成两块 staging
                 // 轮转：这一帧的结果写进 writeTex，同时读上一帧已经写完的 readTex，
-                // Map 永远不会等待。代价是画面延迟一帧，远控场景可以接受。
+                // Map 永远不会等待。尾帧会在下一次超时时通过 FlushPendingNv12Readback 冲出。
                 ID3D11Texture2D* writeTex =
                     (nv12.readbackIndex == 0) ? nv12.readback.Get() : nv12.readback2.Get();
                 ID3D11Texture2D* readTex =
@@ -1834,12 +1889,22 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
                     // 第一帧没有可读的旧数据，阻塞读一次把流水线建立起来
                     m_Context->CopyResource(writeTex, nv12.output.Get());
                     ok = ReadStagingPixels(writeTex, nv12.outputWidth, rows);
-                    nv12.readbackPending = true;
+                    nv12.readbackPending = ok;
+                    nv12.readbackHasUnflushed = false;
                 }
                 else
                 {
                     ok = ReadStagingPixels(readTex, nv12.outputWidth, rows);
-                    if (ok) m_Context->CopyResource(writeTex, nv12.output.Get());
+                    if (ok)
+                    {
+                        m_Context->CopyResource(writeTex, nv12.output.Get());
+                        nv12.readbackHasUnflushed = true;
+                    }
+                    else
+                    {
+                        nv12.readbackPending = false;
+                        nv12.readbackHasUnflushed = false;
+                    }
                 }
                 nv12.readbackIndex ^= 1;
                 if (ok) return true;
@@ -1997,25 +2062,136 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         if (m_TimeoutsSinceFrame > 0)
         {
             const int steps = std::min<int>(static_cast<int>(m_TimeoutsSinceFrame), 3);
-            waitMs = std::min(33, std::max(waitMs, 4) << steps);
+            waitMs = std::max(waitMs, std::min(33, std::max(waitMs, 4) << steps));
         }
-        const UINT effectiveTimeout = static_cast<UINT>(waitMs);
         m_DiagLastWaitMs = waitMs;
 
+        const uint64_t waitDeadlineMs = NowMillis() + static_cast<uint64_t>(waitMs);
+        int pointerOnlyDrains = 0;
+        constexpr int kMaxPointerOnlyDrains = 32;
+        bool drainedPointerOnlyToDeadline = false;
         DXGI_OUTDUPL_FRAME_INFO frameInfo{};
         ComPtr<IDXGIResource> desktopRes;
-        // Let DXGI coalesce desktop updates while encoding and pacing the last frame.
-        if (m_DuplicationFrameHeld)
+        HRESULT hr = DXGI_ERROR_WAIT_TIMEOUT;
+
+        for (;;)
         {
-            m_Duplication->ReleaseFrame();
-            m_DuplicationFrameHeld = false;
+            UINT remainingMs = static_cast<UINT>(waitMs);
+            if (pointerOnlyDrains > 0)
+            {
+                const uint64_t curMs = NowMillis();
+                if (curMs >= waitDeadlineMs || pointerOnlyDrains >= kMaxPointerOnlyDrains)
+                {
+                    drainedPointerOnlyToDeadline = true;
+                    hr = DXGI_ERROR_WAIT_TIMEOUT;
+                    break;
+                }
+                remainingMs = static_cast<UINT>(waitDeadlineMs - curMs);
+            }
+
+            // Let DXGI coalesce desktop updates while encoding and pacing the last frame.
+            if (m_DuplicationFrameHeld)
+            {
+                m_Duplication->ReleaseFrame();
+                m_DuplicationFrameHeld = false;
+            }
+            desktopRes.Reset();
+            frameInfo = {};
+            hr = m_Duplication->AcquireNextFrame(remainingMs, &frameInfo, &desktopRes);
+            if (hr == DXGI_ERROR_WAIT_TIMEOUT || FAILED(hr))
+            {
+                break;
+            }
+
+            m_DuplicationFrameHeld = true;
+            m_LastDxgiFrameOrGdiProbeMs = NowMillis();
+            m_InitialHdrTimeouts = 0;
+
+            // Capture native DWM pointer updates (handles .ani frames & Accessibility oversized pointers)
+            // while the DXGI duplication frame is held, even for pointer-only updates.
+            UpdateDxgiPointer(frameInfo);
+
+            // A pointer-only update can reuse the desktop unless a previous readback failed.
+            if (frameInfo.LastPresentTime.QuadPart == 0 && hasUsableCache && m_ConsecutiveDuplFailures == 0)
+            {
+                ++m_DiagPointerOnly;
+                // [PATCH] DWM 的 pointer-only 更新（桌面内容没变、只有光标位置/形状变了）。
+                // 开着光标捕获时，光标位置变了就是用户可见的画面变化：刷进缓存并标记为 updated。
+                if (captureCursor)
+                {
+                    m_TimeoutsSinceFrame = 0;
+                    if (m_LastFrameIsNv12)
+                    {
+                        RefreshCachedNv12Cursor(m_LastFrameInGpu, captureCursor);
+                        ++m_LastFrameRevision;
+                    }
+                    return copyCachedFrame(true);
+                }
+
+                // If host cursor capture was just disabled while a cursor was still drawn on the cached frame,
+                // erase it immediately and emit an updated frame so the stale cursor does not linger.
+                if (m_LastFrameIsNv12 && m_Nv12.hasDrawnCursor)
+                {
+                    m_TimeoutsSinceFrame = 0;
+                    RefreshCachedNv12Cursor(m_LastFrameInGpu, false);
+                    ++m_LastFrameRevision;
+                    return copyCachedFrame(true);
+                }
+
+                // Flush any pipelined NV12 tail frame instead of holding it behind pointer-only events.
+                if (FlushPendingNv12Readback())
+                {
+                    desktopRes.Reset();
+                    m_Duplication->ReleaseFrame();
+                    m_DuplicationFrameHeld = false;
+                    m_TimeoutsSinceFrame = 0;
+                    ++m_LastFrameRevision;
+                    return copyCachedFrame(true);
+                }
+
+                // Host cursor is hidden (client draws local cursor); release this pointer-only update
+                // and keep waiting within the current timeout budget for a real desktop pixel Present.
+                desktopRes.Reset();
+                m_Duplication->ReleaseFrame();
+                m_DuplicationFrameHeld = false;
+                ++pointerOnlyDrains;
+                continue;
+            }
+
+            m_TimeoutsSinceFrame = 0;
+            break;
         }
-        HRESULT hr = m_Duplication->AcquireNextFrame(effectiveTimeout, &frameInfo, &desktopRes);
 
         if (hr == DXGI_ERROR_WAIT_TIMEOUT)
         {
+            if (hasUsableCache)
+            {
+                if (FlushPendingNv12Readback())
+                {
+                    ++m_LastFrameRevision;
+                    m_TimeoutsSinceFrame = 0;
+                    return copyCachedFrame(true);
+                }
+                if (m_LastFrameIsNv12 && !m_LastFrameInGpu)
+                {
+                    // Desktop went idle; reset double-buffered staging so the next discrete UI update
+                    // is read immediately instead of waiting behind an old staging slot.
+                    m_Nv12.readbackPending = false;
+                }
+                if (m_LastFrameIsNv12 && !captureCursor && m_Nv12.hasDrawnCursor)
+                {
+                    RefreshCachedNv12Cursor(m_LastFrameInGpu, false);
+                    ++m_LastFrameRevision;
+                    m_TimeoutsSinceFrame = 0;
+                    return copyCachedFrame(true);
+                }
+            }
+
             ++m_TimeoutsSinceFrame;
-            ++m_DiagTimeouts;
+            if (!drainedPointerOnlyToDeadline)
+            {
+                ++m_DiagTimeouts;
+            }
             if (hasUsableCache)
             {
                 // When DXGI Desktop Duplication is healthy and simply waiting because desktop
@@ -2070,34 +2246,6 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
             return false;
         }
 
-        m_DuplicationFrameHeld = true;
-        m_LastDxgiFrameOrGdiProbeMs = NowMillis();
-        m_InitialHdrTimeouts = 0;
-        m_TimeoutsSinceFrame = 0;
-
-        // Capture native DWM pointer updates (handles .ani frames & Accessibility oversized pointers)
-        // while the DXGI duplication frame is held, even for pointer-only updates.
-        UpdateDxgiPointer(frameInfo);
-
-        // A pointer-only update can reuse the desktop unless a previous readback failed.
-        if (frameInfo.LastPresentTime.QuadPart == 0 && hasUsableCache && m_ConsecutiveDuplFailures == 0)
-        {
-            // [PATCH] DWM 的 pointer-only 更新（桌面内容没变、只有光标位置/形状变了）。
-            // 原来无条件 copyCachedFrame(false) 当"没变化"丢掉；在 240Hz 高刷屏上拖动窗口
-            // 或移动鼠标时，绝大多数采样都会落进这个分支，于是 fresh fps 被压到个位数。
-            // 开着光标捕获时，光标位置变了就是用户可见的画面变化：刷进缓存并标记为 updated。
-            if (captureCursor)
-            {
-                ++m_DiagPointerOnly;
-                if (m_LastFrameIsNv12)
-                {
-                    RefreshCachedNv12Cursor(m_LastFrameInGpu, captureCursor);
-                    ++m_LastFrameRevision;
-                }
-                return copyCachedFrame(true);
-            }
-            return copyCachedFrame(false);
-        }
         if (frameInfo.LastPresentTime.QuadPart == 0 && !m_HasLastFrame)
         {
             return captureGdi(true);

@@ -43,7 +43,7 @@ VersionInfoDescription={#AppName} Installer
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-DisableDirPage=no
+DisableDirPage=auto
 DisableReadyPage=no
 ShowLanguageDialog=no
 
@@ -139,6 +139,7 @@ Type: dirifempty;     Name: "{app}"
 
 var
   GDesktopIconExists: Boolean;
+  GAutoStartTaskInitialized: Boolean;
   DownloadPage: TDownloadWizardPage;
 
 function GetWebView2Version(var Version: string): Boolean;
@@ -263,8 +264,6 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  UninstStr: string;
-  UninstKey: string;
   ResultCode: Integer;
   DesktopPath: string;
   ShortcutPath: string;
@@ -276,18 +275,6 @@ begin
 
   if GDesktopIconExists and (IsTaskSelected('desktopicon') = False) then
     WizardSelectTasks('desktopicon');
-
-  UninstKey := 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\' +
-               ExpandConstant('{#SetupSetting("AppId")}') + '_is1';
-
-  if not RegQueryStringValue(HKCU, UninstKey, 'UninstallString', UninstStr) then
-    RegQueryStringValue(HKLM, UninstKey, 'UninstallString', UninstStr);
-
-  if UninstStr <> '' then
-  begin
-    UninstStr := RemoveQuotes(UninstStr);
-    Exec(UninstStr, '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  end;
 
   if Exec(ExpandConstant('{sys}\sc.exe'), 'stop OsmiumSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
@@ -325,6 +312,33 @@ procedure InitializeWizard;
 begin
   DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), nil);
   ApplyCustomFontToControl(WizardForm);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  I: Integer;
+  Arg: string;
+begin
+  if (CurPageID <> wpSelectTasks) or GAutoStartTaskInitialized then Exit;
+  GAutoStartTaskInitialized := True;
+
+  for I := 1 to ParamCount do
+  begin
+    Arg := Uppercase(ParamStr(I));
+    if (Pos('/TASKS=', Arg) = 1) or (Pos('/MERGETASKS=', Arg) = 1) or
+       (Pos('/LOADINF=', Arg) = 1) then Exit;
+  end;
+
+  if RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#AppName}') then
+    WizardSelectTasks('autostart')
+  else
+    WizardSelectTasks('!autostart');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and GAutoStartTaskInitialized and (not IsTaskSelected('autostart')) then
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#AppName}');
 end;
 
 procedure InitializeUninstallProgressForm;

@@ -419,6 +419,7 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void RemoteSessionWindow_SizeChanged(object sender, WindowSizeChangedEventArgs args)
     {
+        CaptureRestoredWindowSize();
         ImmersiveWindowHelper.SyncContentBridges(this);
         UpdateVideoSwapChainSize();
         DispatcherQueue.TryEnqueue(() =>
@@ -739,6 +740,7 @@ public sealed partial class RemoteSessionWindow : Window
 
                 if (hwnd == win._hwnd)
                 {
+                    if (msg == WmSizing) win._hasRememberedWindowSize = true;
                     bool minimizingOrDeactivating =
                         (msg == WmSysCommand && (((uint)wParam.ToInt64()) & 0xFFF0U) == ScMinimize) ||
                         (msg == WmSize && (uint)wParam.ToInt64() == SizeMinimized) ||

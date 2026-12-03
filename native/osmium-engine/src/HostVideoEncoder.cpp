@@ -94,6 +94,67 @@ namespace osmium
             return frames;
         }
 
+        bool CreateQsvDerivedD3D11Frames(
+            ID3D11Device* device,
+            int width,
+            int height,
+            AVBufferRef** outQsvFrames,
+            AVBufferRef** outD3dFrames)
+        {
+            *outQsvFrames = nullptr;
+            *outD3dFrames = nullptr;
+
+            AVBufferRef* d3dDeviceRef = WrapD3D11Device(device);
+            if (!d3dDeviceRef) return false;
+
+            AVBufferRef* d3dFramesRef = av_hwframe_ctx_alloc(d3dDeviceRef);
+            if (!d3dFramesRef)
+            {
+                av_buffer_unref(&d3dDeviceRef);
+                return false;
+            }
+            auto* d3dFrames = reinterpret_cast<AVHWFramesContext*>(d3dFramesRef->data);
+            d3dFrames->format = AV_PIX_FMT_D3D11;
+            d3dFrames->sw_format = AV_PIX_FMT_NV12;
+            // QSV requires 16-aligned surface dimensions and a fixed-size D3D11 pool on legacy MFX runtimes.
+            d3dFrames->width = (width + 15) & ~15;
+            d3dFrames->height = (height + 15) & ~15;
+            d3dFrames->initial_pool_size = 8;
+            auto* d3dHw = static_cast<AVD3D11VAFramesContext*>(d3dFrames->hwctx);
+            d3dHw->BindFlags = D3D11_BIND_DECODER;
+            if (av_hwframe_ctx_init(d3dFramesRef) < 0)
+            {
+                av_buffer_unref(&d3dFramesRef);
+                av_buffer_unref(&d3dDeviceRef);
+                return false;
+            }
+
+            AVBufferRef* qsvDeviceRef = nullptr;
+            if (av_hwdevice_ctx_create_derived(&qsvDeviceRef, AV_HWDEVICE_TYPE_QSV, d3dDeviceRef, 0) < 0 ||
+                !qsvDeviceRef)
+            {
+                av_buffer_unref(&d3dFramesRef);
+                av_buffer_unref(&d3dDeviceRef);
+                return false;
+            }
+
+            AVBufferRef* qsvFramesRef = nullptr;
+            if (av_hwframe_ctx_create_derived(&qsvFramesRef, AV_PIX_FMT_QSV, qsvDeviceRef, d3dFramesRef, 0) < 0 ||
+                !qsvFramesRef)
+            {
+                av_buffer_unref(&qsvDeviceRef);
+                av_buffer_unref(&d3dFramesRef);
+                av_buffer_unref(&d3dDeviceRef);
+                return false;
+            }
+
+            av_buffer_unref(&qsvDeviceRef);
+            av_buffer_unref(&d3dDeviceRef);
+            *outQsvFrames = qsvFramesRef;
+            *outD3dFrames = d3dFramesRef;
+            return true;
+        }
+
         AVBufferRef* CreateDerivedEncoderDevice(ID3D11Device* d3dDevice, AVHWDeviceType targetType)
         {
             AVBufferRef* d3dRef = WrapD3D11Device(d3dDevice);
@@ -373,6 +434,8 @@ namespace osmium
             av_frame_free(&m_YuvFrame);
         }
         av_frame_free(&m_HardwareFrame);
+        av_frame_free(&m_D3dInputFrame);
+        av_buffer_unref(&m_D3dFramesCtx);
         if (m_CodecCtx)
         {
             avcodec_free_context(&m_CodecCtx);
@@ -518,7 +581,9 @@ namespace osmium
             }
             m_YuvFrame = av_frame_alloc();
             if (m_CodecCtx->hw_frames_ctx) m_HardwareFrame = av_frame_alloc();
-            if (!m_YuvFrame || (m_CodecCtx->hw_frames_ctx && !m_HardwareFrame))
+            if (m_D3dFramesCtx) m_D3dInputFrame = av_frame_alloc();
+            if (!m_YuvFrame || (m_CodecCtx->hw_frames_ctx && !m_HardwareFrame) ||
+                (m_D3dFramesCtx && !m_D3dInputFrame))
             {
                 Shutdown();
                 return false;
@@ -866,7 +931,7 @@ namespace osmium
         const enum AVPixelFormat* supportedFmts = nullptr;
         int numFmts = 0;
         bool supportsP010 = false, supportsYuv444 = false, supportsYuv444p10 = false;
-        bool hasNv12 = false, hasYuv420p = false, supportsD3D11 = false;
+        bool hasNv12 = false, hasYuv420p = false, supportsD3D11 = false, supportsQsv = false;
         if (avcodec_get_supported_config(ctx, codec, AV_CODEC_CONFIG_PIX_FORMAT, 0,
                                          reinterpret_cast<const void**>(&supportedFmts), &numFmts) >= 0 &&
             supportedFmts && numFmts > 0)
@@ -875,6 +940,7 @@ namespace osmium
             {
                 if (supportedFmts[i] == AV_PIX_FMT_NV12) hasNv12 = true;
                 if (supportedFmts[i] == AV_PIX_FMT_D3D11) supportsD3D11 = true;
+                if (supportedFmts[i] == AV_PIX_FMT_QSV) supportsQsv = true;
                 if (supportedFmts[i] == AV_PIX_FMT_YUV420P) hasYuv420p = true;
                 if (supportedFmts[i] == AV_PIX_FMT_P010LE) supportsP010 = true;
                 if (supportedFmts[i] == AV_PIX_FMT_YUV444P) supportsYuv444 = true;
@@ -980,20 +1046,34 @@ namespace osmium
 
         bool usedHwFrames = false;
         bool usedDerivedDevice = false;
+        AVBufferRef* pendingD3dFrames = nullptr;
         if (gpuTarget && gpuTarget->device)
         {
             const bool vendorMatches =
                 (isNvenc && gpuTarget->vendorId == 0x10DE) ||
                 (isAmf && gpuTarget->vendorId == 0x1002) ||
                 (isQsv && gpuTarget->vendorId == 0x8086);
-            if (vendorMatches && allowHardwareFrames && supportsD3D11 &&
-                chosenFmt == AV_PIX_FMT_NV12 && !wantHdr && !wantYuv444 && (isNvenc || isAmf))
+            if (vendorMatches && allowHardwareFrames && chosenFmt == AV_PIX_FMT_NV12 && !wantHdr && !wantYuv444)
             {
-                ctx->hw_frames_ctx = CreateD3D11Nv12Frames(gpuTarget->device, m_OutWidth, m_OutHeight);
-                if (ctx->hw_frames_ctx)
+                if (supportsD3D11 && (isNvenc || isAmf))
                 {
-                    ctx->pix_fmt = AV_PIX_FMT_D3D11;
-                    usedHwFrames = true;
+                    ctx->hw_frames_ctx = CreateD3D11Nv12Frames(gpuTarget->device, m_OutWidth, m_OutHeight);
+                    if (ctx->hw_frames_ctx)
+                    {
+                        ctx->pix_fmt = AV_PIX_FMT_D3D11;
+                        usedHwFrames = true;
+                    }
+                }
+                else if (isQsv && supportsQsv)
+                {
+                    AVBufferRef* qsvFrames = nullptr;
+                    if (CreateQsvDerivedD3D11Frames(gpuTarget->device, m_OutWidth, m_OutHeight,
+                                                    &qsvFrames, &pendingD3dFrames))
+                    {
+                        ctx->hw_frames_ctx = qsvFrames;
+                        ctx->pix_fmt = AV_PIX_FMT_QSV;
+                        usedHwFrames = true;
+                    }
                 }
             }
 
@@ -1027,6 +1107,7 @@ namespace osmium
                 (gpuTarget && !gpuTarget->gpuName.empty()) ? gpuTarget->gpuName.c_str() : "Auto",
                 m_OutWidth, m_OutHeight, wantHdr ? 1 : 0, wantYuv444 ? 1 : 0,
                 usedHwFrames ? 1 : 0, compatMode ? 1 : 0, errBuf, openErr);
+            av_buffer_unref(&pendingD3dFrames);
             avcodec_free_context(&ctx);
             if (isNvenc && !compatMode)
             {
@@ -1053,6 +1134,7 @@ namespace osmium
         }
 
         m_CodecCtx = ctx;
+        m_D3dFramesCtx = pendingD3dFrames;
         m_ActiveFps = std::max(1, fps);
         m_ActiveBitrateKbps = std::max(500, bitrateKbps);
         m_EncoderName = cand.ffmpegName;
@@ -1199,30 +1281,86 @@ namespace osmium
 
     ID3D11Device* HostVideoEncoder::GetD3dInputDevice() const
     {
-        if (!m_HardwareFrame) return nullptr;
-        auto* frames = reinterpret_cast<AVHWFramesContext*>(m_CodecCtx->hw_frames_ctx->data);
+        if (!m_HardwareFrame || !m_CodecCtx) return nullptr;
+        AVBufferRef* d3dFramesRef = m_D3dFramesCtx ? m_D3dFramesCtx : m_CodecCtx->hw_frames_ctx;
+        if (!d3dFramesRef) return nullptr;
+        auto* frames = reinterpret_cast<AVHWFramesContext*>(d3dFramesRef->data);
+        if (!frames || !frames->device_ctx || frames->device_ctx->type != AV_HWDEVICE_TYPE_D3D11VA)
+        {
+            return nullptr;
+        }
         return static_cast<AVD3D11VADeviceContext*>(frames->device_ctx->hwctx)->device;
     }
 
     bool HostVideoEncoder::PrepareHardwareFrame(ID3D11Texture2D* nv12Texture)
     {
-        av_frame_unref(m_HardwareFrame);
-        if (av_hwframe_get_buffer(m_CodecCtx->hw_frames_ctx, m_HardwareFrame, 0) < 0) return false;
-        if (nv12Texture)
+        auto copyTextureToD3dFrame = [&](AVBufferRef* d3dFramesRef, AVFrame* d3dFrame) -> bool
         {
-            auto* frames = reinterpret_cast<AVHWFramesContext*>(m_CodecCtx->hw_frames_ctx->data);
+            auto* frames = reinterpret_cast<AVHWFramesContext*>(d3dFramesRef->data);
             auto* d3d = static_cast<AVD3D11VADeviceContext*>(frames->device_ctx->hwctx);
             ID3D11Device* textureDevice = nullptr;
             nv12Texture->GetDevice(&textureDevice);
             const bool sameDevice = textureDevice == d3d->device;
-            textureDevice->Release();
+            if (textureDevice) textureDevice->Release();
             if (!sameDevice) return false;
-            auto* target = reinterpret_cast<ID3D11Texture2D*>(m_HardwareFrame->data[0]);
-            const auto slice = static_cast<UINT>(reinterpret_cast<intptr_t>(m_HardwareFrame->data[1]));
+
+            auto* target = reinterpret_cast<ID3D11Texture2D*>(d3dFrame->data[0]);
+            const auto slice = static_cast<UINT>(reinterpret_cast<intptr_t>(d3dFrame->data[1]));
+            D3D11_TEXTURE2D_DESC srcDesc{};
+            D3D11_TEXTURE2D_DESC dstDesc{};
+            nv12Texture->GetDesc(&srcDesc);
+            target->GetDesc(&dstDesc);
 
             d3d->lock(d3d->lock_ctx);
-            d3d->device_context->CopySubresourceRegion(target, slice, 0, 0, 0, nv12Texture, 0, nullptr);
+            if (srcDesc.Width == dstDesc.Width && srcDesc.Height == dstDesc.Height)
+            {
+                d3d->device_context->CopySubresourceRegion(target, slice, 0, 0, 0, nv12Texture, 0, nullptr);
+            }
+            else
+            {
+                const UINT copyW = std::min(srcDesc.Width, dstDesc.Width) & ~1U;
+                const UINT copyH = std::min(srcDesc.Height, dstDesc.Height) & ~1U;
+                D3D11_BOX srcBox{0, 0, 0, copyW, copyH, 1};
+                d3d->device_context->CopySubresourceRegion(target, slice, 0, 0, 0, nv12Texture, 0, &srcBox);
+            }
             d3d->unlock(d3d->lock_ctx);
+            return true;
+        };
+
+        if (m_D3dFramesCtx)
+        {
+            if (!m_D3dInputFrame) return false;
+            av_frame_unref(m_HardwareFrame);
+            av_frame_unref(m_D3dInputFrame);
+            if (av_hwframe_get_buffer(m_D3dFramesCtx, m_D3dInputFrame, 0) < 0) return false;
+            if (nv12Texture)
+            {
+                if (!copyTextureToD3dFrame(m_D3dFramesCtx, m_D3dInputFrame)) return false;
+            }
+            else if (av_hwframe_transfer_data(m_D3dInputFrame, m_YuvFrame, 0) < 0)
+            {
+                return false;
+            }
+
+            m_HardwareFrame->format = AV_PIX_FMT_QSV;
+            m_HardwareFrame->hw_frames_ctx = av_buffer_ref(m_CodecCtx->hw_frames_ctx);
+            if (!m_HardwareFrame->hw_frames_ctx ||
+                av_hwframe_map(m_HardwareFrame, m_D3dInputFrame, AV_HWFRAME_MAP_READ) < 0)
+            {
+                av_frame_unref(m_HardwareFrame);
+                av_frame_unref(m_D3dInputFrame);
+                return false;
+            }
+            m_HardwareFrame->width = m_OutWidth;
+            m_HardwareFrame->height = m_OutHeight;
+            return av_frame_copy_props(m_HardwareFrame, m_YuvFrame) >= 0;
+        }
+
+        av_frame_unref(m_HardwareFrame);
+        if (av_hwframe_get_buffer(m_CodecCtx->hw_frames_ctx, m_HardwareFrame, 0) < 0) return false;
+        if (nv12Texture)
+        {
+            if (!copyTextureToD3dFrame(m_CodecCtx->hw_frames_ctx, m_HardwareFrame)) return false;
         }
         else if (av_hwframe_transfer_data(m_HardwareFrame, m_YuvFrame, 0) < 0)
         {
@@ -1242,7 +1380,8 @@ namespace osmium
         outPackets.clear();
         if (!m_CodecCtx || !m_YuvFrame || (nv12Texture ? !m_HardwareFrame : !pixels)) return false;
 
-        if (pixelRevision == 0 || pixelRevision != m_ConvertedPixelRevision)
+        const bool pixelsChanged = (pixelRevision == 0 || pixelRevision != m_ConvertedPixelRevision);
+        if (pixelsChanged || (m_D3dFramesCtx && nv12Texture))
         {
             m_ConvertedPixelRevision = 0;
             if (!nv12Texture && av_frame_make_writable(m_YuvFrame) < 0) return false;
@@ -1292,6 +1431,11 @@ namespace osmium
             }
             if (m_HardwareFrame && !nv12Texture && !PrepareHardwareFrame(nullptr)) return false;
             m_ConvertedPixelRevision = pixelRevision;
+        }
+        else if (m_D3dFramesCtx && m_HardwareFrame)
+        {
+            // Keepalive re-encode on derived QSV pool: acquire a fresh unlocked surface slice.
+            if (!PrepareHardwareFrame(nullptr)) return false;
         }
 
         const bool forcedIdr = m_ForceIdr.exchange(false);

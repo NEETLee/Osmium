@@ -137,6 +137,8 @@ namespace osmium
         AVCodecContext* m_CodecCtx = nullptr;
         AVFrame* m_YuvFrame = nullptr;
         AVFrame* m_HardwareFrame = nullptr;
+        AVFrame* m_D3dInputFrame = nullptr;
+        AVBufferRef* m_D3dFramesCtx = nullptr;
         AVPacket* m_Pkt = nullptr;
         SwsContext* m_SwsCtx = nullptr;
         AVPixelFormat m_SwsSrcFmt = AV_PIX_FMT_NONE;

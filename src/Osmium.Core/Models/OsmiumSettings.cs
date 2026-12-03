@@ -205,11 +205,26 @@ public sealed class RemoteSessionProfile
     }
 }
 
+public sealed record RemoteSessionWindowSize(int Width, int Height);
+
 public sealed class OsmiumSettings
 {
     public const string FixedSignalingServerUrl = "wss://osmium.fufu.skin";
     public const int MinStreamFps = 10;
     public const int MaxStreamFps = 240;
+    public const int FollowHostFps = -1;
+    public const int LocalDisplayFps = -2;
+
+    public static int ResolveStreamFps(int preference, int localHz = 0, int hostHz = 0)
+    {
+        int fps = preference switch
+        {
+            FollowHostFps => hostHz,
+            LocalDisplayFps => hostHz > 0 ? Math.Min(localHz > 0 ? localHz : 60, hostHz) : localHz,
+            _ => preference
+        };
+        return Math.Clamp(fps > 0 ? fps : 60, MinStreamFps, MaxStreamFps);
+    }
 
     public string SignalingServerOverride
     {
@@ -902,6 +917,8 @@ public sealed class OsmiumSettings
         get;
         set;
     } = new(StringComparer.Ordinal);
+
+    public Dictionary<string, RemoteSessionWindowSize> RemoteSessionWindowSizes { get; set; } = new();
 
     public static int GetDefaultBitrateKbps(int width, int height, int fps, bool yuv444 = false)
     {

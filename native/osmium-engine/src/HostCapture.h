@@ -51,10 +51,12 @@ namespace osmium
                               const std::atomic<bool>* privacyScreenActive = nullptr);
         bool HasDesktopDuplication() const { return m_Duplication != nullptr; }
         void RefreshOutputHdrState();
+        bool RefreshOutputRefreshRate();
 
         int GetDisplayIndex() const { return m_DisplayIndex; }
         int GetWidth() const { return m_Width; }
         int GetHeight() const { return m_Height; }
+        int GetRefreshRate() const { return m_RefreshRateHz; }
         RECT GetDesktopRect() const { return m_DesktopRect; }
         bool IsOutputHdr() const { return m_OutputIsHdr && !m_OnSecureDesktop; }
         float GetSdrWhiteScale() const { return m_SdrWhiteScale; }
@@ -83,6 +85,7 @@ namespace osmium
                                     bool copyToStaging = true);
         bool PrepareNv12Conversion(int sourceWidth, int sourceHeight);
         bool CaptureNv12(ID3D11Texture2D* source, bool keepOnGpu, bool captureCursor);
+        bool FlushPendingNv12Readback();
         bool ReadStagingPixels(ID3D11Texture2D* texture, size_t rowBytes, size_t rows);
         void QueryOutputHdrStateAndWhite(const wchar_t* gdiDeviceName, DXGI_COLOR_SPACE_TYPE dxgiColorSpace,
                                          bool& outIsHdr, float& outSdrScale) const;
@@ -92,6 +95,7 @@ namespace osmium
         std::atomic<bool> m_CaptureCursor{true};
         int m_Width = 1920;
         int m_Height = 1080;
+        int m_RefreshRateHz = 0;
         RECT m_DesktopRect{0, 0, 1920, 1080};
         DXGI_MODE_ROTATION m_DuplicationRotation = DXGI_MODE_ROTATION_IDENTITY;
         std::wstring m_DeviceName;
@@ -195,6 +199,7 @@ namespace osmium
             Microsoft::WRL::ComPtr<ID3D11Texture2D> readback2;
             int readbackIndex = 0;
             bool readbackPending = false;
+            bool readbackHasUnflushed = false;
         } m_Nv12;
 
         HDC m_CursorScreenDc = nullptr;

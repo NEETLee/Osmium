@@ -452,9 +452,41 @@ public sealed partial class RemoteSessionWindow : Window
         UpdateDisplayMenuSelection();
     }
 
+    private bool RestoreRememberedWindowSize()
+    {
+        var remembered = App.Engine.SettingsService.GetSessionWindowSize(_launchArgs.TargetDeviceId);
+        if (_appWindow == null || remembered is not { Width: >= 360, Height: >= 320 }) return false;
+
+        var display = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary);
+        if (display == null) return false;
+        var workArea = display.WorkArea;
+        uint dpi = GetDpiForWindow(_hwnd);
+        double scale = dpi > 0 ? dpi / 96.0 : 1;
+        int width = (int)Math.Min(workArea.Width, Math.Round(remembered.Width * scale));
+        int height = (int)Math.Min(workArea.Height, Math.Round(remembered.Height * scale));
+        if (width <= 0 || height <= 0) return false;
+
+        _appWindow.Resize(new SizeInt32(width, height));
+        WindowManagerHelper.CenterWindowOnScreen(_appWindow, width, height);
+        return true;
+    }
+
+    private void CaptureRestoredWindowSize()
+    {
+        if (_isFullscreen || _appWindow?.Presenter is not OverlappedPresenter
+            { State: OverlappedPresenterState.Restored }) return;
+        var size = _appWindow.Size;
+        uint dpi = GetDpiForWindow(_hwnd);
+        double scale = dpi > 0 ? dpi / 96.0 : 1;
+        int width = (int)Math.Round(size.Width / scale);
+        int height = (int)Math.Round(size.Height / scale);
+        if (width >= 360 && height >= 320)
+            _lastRestoredWindowSize = new RemoteSessionWindowSize(width, height);
+    }
+
     private void TryAdaptWindowSizeToHostAspect(int hostW, int hostH, bool recenter, bool markAdapted)
     {
-        if (_isClosed || _appWindow == null || _isFullscreen || hostW < 64 || hostH < 64) return;
+        if (_isClosed || _appWindow == null || _hasRememberedWindowSize || _isFullscreen || hostW < 64 || hostH < 64) return;
 
         if (_appWindow.Presenter is OverlappedPresenter op && op.State != OverlappedPresenterState.Restored)
         {
@@ -611,17 +643,21 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void PopulateFpsMenu()
     {
-        int[] options = [30, 60, 90, 120, 144, 165, 240];
+        int[] options = [OsmiumSettings.FollowHostFps, OsmiumSettings.LocalDisplayFps, 30, 60, 90, 120, 144, 165, 240];
         MenuSubFps.Items.Clear();
-        bool matched = options.Contains(_currentFps);
-        foreach (int fps in options)
+        foreach (int fps in options.Append(_fpsPreference).Distinct())
         {
             var item = new RadioMenuFlyoutItem
             {
-                Text = $"{fps} FPS",
+                Text = fps switch
+                {
+                    OsmiumSettings.FollowHostFps => LocalizationService.GetString("Set_FpsFollowHost"),
+                    OsmiumSettings.LocalDisplayFps => LocalizationService.GetString("Set_FpsLocalDisplay"),
+                    _ => $"{fps} FPS"
+                },
                 GroupName = "FpsGroup",
                 Tag = fps,
-                IsChecked = matched ? fps == _currentFps : fps == 60
+                IsChecked = fps == _fpsPreference
             };
             item.Click += FpsMenuItem_Click;
             MenuSubFps.Items.Add(item);

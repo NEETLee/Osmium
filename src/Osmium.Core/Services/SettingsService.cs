@@ -388,6 +388,27 @@ public sealed class SettingsService
         }
     }
 
+    public RemoteSessionWindowSize? GetSessionWindowSize(string targetDeviceId)
+    {
+        lock (_lock)
+        {
+            return Settings.RemoteSessionWindowSizes?.GetValueOrDefault(DeviceIdentity.NormalizeDeviceId(targetDeviceId));
+        }
+    }
+
+    public void SaveSessionWindowSize(string targetDeviceId, RemoteSessionWindowSize size)
+    {
+        string deviceId = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
+        if (string.IsNullOrEmpty(deviceId)) return;
+        lock (_lock)
+        {
+            var sizes = Settings.RemoteSessionWindowSizes ??= new();
+            if (sizes.GetValueOrDefault(deviceId) == size) return;
+            sizes[deviceId] = size;
+            SaveSettings();
+        }
+    }
+
     public void RemoveRecentSession(string targetDeviceId)
     {
         lock (_lock)

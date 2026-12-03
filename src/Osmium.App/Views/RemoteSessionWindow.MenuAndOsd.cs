@@ -387,18 +387,27 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void UpdateOsdDisplay()
     {
-        if (OsdOverlayBorder.Visibility != Visibility.Visible) return;
-
         var s = _latestStats;
-        var elapsed = _sessionClock.Elapsed;
-        string elapsedStr = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
-
         int route = s.TransportRoute > 0 ? s.TransportRoute : _launchArgs.TransportRoute;
         string routeLabel = FormatTransportRouteLabel(route);
         if (route == 4 && _launchArgs.GetVideoRelayInfo?.Invoke() is { Location.Length: > 0 } relay)
         {
-            routeLabel = $"{routeLabel} · {relay.Location}";
+            routeLabel = $"{routeLabel} {relay.Location}";
         }
+        TitleNetworkPanel.Visibility = _remoteSessionEnded ? Visibility.Collapsed : Visibility.Visible;
+        if (!_remoteSessionEnded)
+        {
+            TitleLatencyText.Text = $"{s.RttMs} ms";
+            TitleBitrateText.Text = $"{s.BitrateMbps:F2} Mbps";
+            TitlePacketLossText.Text = LocalizationService.Format("Session_TitlePacketLossFmt", s.PacketLossPercent);
+            TitleFpsText.Text = $"{s.Fps:F1} FPS";
+            TitleRouteText.Text = routeLabel;
+        }
+
+        if (OsdOverlayBorder.Visibility != Visibility.Visible) return;
+
+        var elapsed = _sessionClock.Elapsed;
+        string elapsedStr = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
         int natW = s.NativeWidth > 0 ? s.NativeWidth : _hostStatus.NativeWidth;
         int natH = s.NativeHeight > 0 ? s.NativeHeight : _hostStatus.NativeHeight;
         int vidW = s.VideoWidth > 0 ? s.VideoWidth : natW;
@@ -529,6 +538,10 @@ public sealed partial class RemoteSessionWindow : Window
         return sb.ToString().TrimEnd();
     }
 
+    private RectInt32 _refreshRateDisplayBounds;
+    private long _refreshRateCacheUntil;
+    private int _cachedDisplayRefreshRate;
+
     private int GetSessionMonitorRefreshRate()
     {
         if (_appWindow == null) return 0;
@@ -536,16 +549,27 @@ public sealed partial class RemoteSessionWindow : Window
         if (area == null) return 0;
 
         var bounds = area.OuterBounds;
+        long now = Environment.TickCount64;
+        if (now < _refreshRateCacheUntil && _refreshRateDisplayBounds.Equals(bounds))
+            return _cachedDisplayRefreshRate;
+
         var displays = new OsmiumDisplayInfo[16];
         int count = NativeMethods.Osmium_EnumDisplays(displays, displays.Length);
-        for (int i = 0; i < count; i++)
+        int refreshRate = 0;
+        for (int i = 0; i < Math.Min(count, displays.Length); i++)
         {
             var d = displays[i];
             if (d.Left == bounds.X && d.Top == bounds.Y && d.Width == bounds.Width && d.Height == bounds.Height)
-                return d.RefreshRate;
+            {
+                refreshRate = d.RefreshRate;
+                break;
+            }
         }
 
-        return 0;
+        _refreshRateDisplayBounds = bounds;
+        _cachedDisplayRefreshRate = refreshRate;
+        _refreshRateCacheUntil = now + 2000;
+        return refreshRate;
     }
 
     private void ApplyOsdVisibilityAndDetailLayout()
@@ -636,11 +660,23 @@ public sealed partial class RemoteSessionWindow : Window
         if (_isUpdatingUi) return;
         if (sender is RadioMenuFlyoutItem { Tag: int fps })
         {
-            _currentFps = fps;
-            RefreshTargetMouseSamplingHz();
+            _hasSessionFpsOverride = true;
+            _fpsPreference = fps;
+            UpdateEffectiveFps();
             SaveSessionProfile();
-            SendUpdatedVideoParams();
         }
+    }
+
+    private void UpdateEffectiveFps()
+    {
+        int localHz = _fpsPreference == OsmiumSettings.LocalDisplayFps ? GetSessionMonitorRefreshRate() : 0;
+        int hostHz = _hostStatus.Displays?.FirstOrDefault(display =>
+            display.Index == _hostStatus.ActiveDisplayIndex)?.RefreshRate ?? 0;
+        int next = OsmiumSettings.ResolveStreamFps(_fpsPreference, localHz, hostHz);
+        if (next == _currentFps) return;
+        _currentFps = next;
+        RefreshTargetMouseSamplingHz();
+        SendUpdatedVideoParams();
     }
 
     private void HdrMenuItem_Click(object sender, RoutedEventArgs e)

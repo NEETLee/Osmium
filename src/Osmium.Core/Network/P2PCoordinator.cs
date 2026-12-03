@@ -1064,6 +1064,7 @@ public sealed partial class P2PCoordinator : IDisposable
             _signaling.ConnectRejected += OnReject;
 
             byte[]? aesKey = null;
+            byte[]? chatAesKey = null;
             byte[]? authTag = null;
             try
             {
@@ -1677,7 +1678,15 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 var s = _settings.Settings;
                 var profile = _settings.GetSessionProfile(normalizedTarget);
-                int fps = profile?.Fps > 0 ? profile.Fps : s.Fps;
+                int fpsPreference = profile is { Fps: not 0 } ? profile.Fps : s.Fps;
+                int localRefreshRate = 0;
+                if (fpsPreference == OsmiumSettings.LocalDisplayFps)
+                {
+                    var displays = new OsmiumDisplayInfo[16];
+                    NativeMethods.Osmium_EnumDisplays(displays, displays.Length);
+                    localRefreshRate = Array.Find(displays, display => display.IsPrimary != 0).RefreshRate;
+                }
+                int fps = OsmiumSettings.ResolveStreamFps(fpsPreference, localRefreshRate);
                 int bitrateKbps = profile?.BitrateKbps > 0 ? profile.BitrateKbps : s.BitrateKbps;
                 string micId = profile?.LocalMicDeviceId ?? s.PreferredLocalMicDeviceId;
                 var clientCfg = new OsmiumClientConfig
@@ -1685,7 +1694,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     WindowTitle = $"Osmium - {challenge.HostName} ({DeviceIdentity.FormatDeviceId(normalizedTarget)})",
                     TargetWidth = profile?.TargetWidth ?? s.TargetWidth,
                     TargetHeight = profile?.TargetHeight ?? s.TargetHeight,
-                    Fps = Math.Clamp(fps > 0 ? fps : 60, OsmiumSettings.MinStreamFps, OsmiumSettings.MaxStreamFps),
+                    Fps = fps,
                     BitrateKbps = transportRoute == 4
                         ? Math.Min(bitrateKbps, _signaling.RelayBitrateLimitKbps(sessionId))
                         : bitrateKbps,
@@ -1743,6 +1752,11 @@ public sealed partial class P2PCoordinator : IDisposable
                                 () => NativeMethods.Osmium_AuthenticateClient(transport, authTag, in clientCfg, 10000),
                                 ct);
                         }
+                    }
+
+                    if (authRes == 1 && bridge.ChatSupported)
+                    {
+                        chatAesKey = DeriveChatAesKey(aesKey);
                     }
                 }
                 finally
@@ -1854,32 +1868,34 @@ public sealed partial class P2PCoordinator : IDisposable
                         _activeClientDirectRoute = transportRoute != 4;
                     }
 
-                    if (aesKey != null)
-                    {
-                        var (chatStunHost, chatStunPort) = GetStunEndpoint();
-                        if (!string.IsNullOrWhiteSpace(bridge.StunHost) && bridge.StunPort > 0)
-                        {
-                            chatStunHost = bridge.StunHost;
-                            chatStunPort = bridge.StunPort;
-                        }
-
-                        SetActiveChatContext(new RemoteChatSessionContext
-                        {
-                            SessionId = sessionId,
-                            IsHost = false,
-                            PeerDeviceId = normalizedTarget,
-                            PeerName = hostWhom,
-                            ChatSupported = bridge.ChatSupported,
-                            ChatSessionToken16 = DeriveChatSessionToken(sessionToken),
-                            ChatAesKey32 = DeriveChatAesKey(aesKey),
-                            StunHost = chatStunHost ?? string.Empty,
-                            StunPort = chatStunPort,
-                            SamePublicNetwork = bridge.SamePublicNetwork
-                        });
-                    }
-
                     try
                     {
+                        if (chatAesKey != null)
+                        {
+                            var (chatStunHost, chatStunPort) = GetStunEndpoint();
+                            if (!string.IsNullOrWhiteSpace(bridge.StunHost) && bridge.StunPort > 0)
+                            {
+                                chatStunHost = bridge.StunHost;
+                                chatStunPort = bridge.StunPort;
+                            }
+
+                            var chatContext = new RemoteChatSessionContext
+                            {
+                                SessionId = sessionId,
+                                IsHost = false,
+                                PeerDeviceId = normalizedTarget,
+                                PeerName = hostWhom,
+                                ChatSupported = bridge.ChatSupported,
+                                ChatSessionToken16 = DeriveChatSessionToken(sessionToken),
+                                ChatAesKey32 = chatAesKey,
+                                StunHost = chatStunHost ?? string.Empty,
+                                StunPort = chatStunPort,
+                                SamePublicNetwork = bridge.SamePublicNetwork
+                            };
+                            chatAesKey = null;
+                            SetActiveChatContext(chatContext);
+                        }
+
                         ClientStreamStarted?.Invoke();
                         await LaunchRemoteSessionAsync(launchArgs);
                     }
@@ -1990,6 +2006,7 @@ public sealed partial class P2PCoordinator : IDisposable
             finally
             {
                 if (aesKey != null) CryptographicOperations.ZeroMemory(aesKey);
+                if (chatAesKey != null) CryptographicOperations.ZeroMemory(chatAesKey);
                 if (authTag != null) CryptographicOperations.ZeroMemory(authTag);
                 _signaling.ConnectChallengeReceived -= OnChallenge;
                 _signaling.BridgeReady -= OnBridgeReady;

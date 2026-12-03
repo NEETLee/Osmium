@@ -96,6 +96,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 : new byte[32];
             byte[] audioSessionToken = DeriveAudioSessionToken(sessionToken);
             byte[]? aesKey = null;
+            byte[]? chatAesKey = null;
             IntPtr transport = IntPtr.Zero;
             IntPtr audioTransport = IntPtr.Zero;
             Task<(IntPtr Handle, string CandidatesJson)>? preTransportTask = null;
@@ -825,6 +826,11 @@ public sealed partial class P2PCoordinator : IDisposable
                         }
                     }
 
+                    if (authOk == 1 && chatSupported)
+                    {
+                        chatAesKey = DeriveChatAesKey(aesKey);
+                    }
+
                     CryptographicOperations.ZeroMemory(aesKey);
                     aesKey = null;
 
@@ -1088,10 +1094,10 @@ public sealed partial class P2PCoordinator : IDisposable
                     ChatSupported = chatSupported
                 };
 
-                if (aesKey != null)
+                if (chatAesKey != null)
                 {
                     var (fallbackStunHost, fallbackStunPort) = GetStunEndpoint();
-                    SetActiveChatContext(new RemoteChatSessionContext
+                    var chatContext = new RemoteChatSessionContext
                     {
                         SessionId = args.SessionId,
                         IsHost = true,
@@ -1099,11 +1105,13 @@ public sealed partial class P2PCoordinator : IDisposable
                         PeerName = controllerDisplay,
                         ChatSupported = chatSupported,
                         ChatSessionToken16 = DeriveChatSessionToken(sessionToken),
-                        ChatAesKey32 = DeriveChatAesKey(aesKey),
+                        ChatAesKey32 = chatAesKey,
                         StunHost = !string.IsNullOrWhiteSpace(chatStunHost) ? chatStunHost : (fallbackStunHost ?? string.Empty),
                         StunPort = chatStunPort > 0 ? chatStunPort : fallbackStunPort,
                         SamePublicNetwork = chatSamePublicNetwork
-                    });
+                    };
+                    chatAesKey = null;
+                    SetActiveChatContext(chatContext);
                 }
 
                 startedHost = true;
@@ -1219,10 +1227,12 @@ public sealed partial class P2PCoordinator : IDisposable
                 _signaling.WebRtcOfferReceived -= OnWebRtcOffer;
                 _signaling.WebRtcIceReceived -= OnWebRtcIce;
                 if (aesKey != null) CryptographicOperations.ZeroMemory(aesKey);
+                if (chatAesKey != null) CryptographicOperations.ZeroMemory(chatAesKey);
                 CryptographicOperations.ZeroMemory(tempTag);
                 CryptographicOperations.ZeroMemory(fixedTag);
                 if (!startedHost)
                 {
+                    ClearActiveChatContext(args.SessionId);
                     if (bridgeReadyReached)
                     {
                         _ = _signaling.SendSessionEndAsync(args.SessionId, args.ClientDeviceId,

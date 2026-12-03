@@ -456,6 +456,21 @@ public sealed partial class RemoteSessionWindow : Window
         if (_isClosed) return;
         _isClosed = true;
         _remoteSessionEnded = true;
+        if (_lastRestoredWindowSize is { } size)
+        {
+            try
+            {
+                App.Engine.SettingsService.SaveSessionWindowSize(_launchArgs.TargetDeviceId, size);
+            }
+            catch (IOException ex)
+            {
+                App.Engine.Logging.Warn($"Could not save remote window size: {ex.Message}");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                App.Engine.Logging.Warn($"Could not save remote window size: {ex.Message}");
+            }
+        }
 
         _sessionClock.Stop();
         App.Engine.Coordinator.ClientSessionEstablished -= OnCoordinatorClientSessionEstablished;

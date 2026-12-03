@@ -53,6 +53,7 @@ public sealed partial class RemoteSessionWindow : Window
     private const uint SwpNoActivate = 0x0010;
     private const uint WmMouseMove = 0x0200;
     private const uint WmParentNotify = 0x0210;
+    private const uint WmSizing = 0x0214;
     private const uint WmPointerUpdate = 0x0245;
     private const uint WmPointerEnter = 0x0249;
     private const uint WmKeyDown = 0x0100;
@@ -235,6 +236,8 @@ public sealed partial class RemoteSessionWindow : Window
     private int _lastScaleNativeW = 1920;
     private int _lastScaleNativeH = 1080;
     private bool _hasAdaptedToStreamAspect;
+    private bool _hasRememberedWindowSize;
+    private RemoteSessionWindowSize? _lastRestoredWindowSize;
     private int _lastAutoSizedHostW;
     private int _lastAutoSizedHostH;
     private int _lastSwapChainPxW;
@@ -246,6 +249,8 @@ public sealed partial class RemoteSessionWindow : Window
     private int _targetCustomWidth;
     private int _targetCustomHeight;
     private int _currentFps;
+    private int _fpsPreference;
+    private bool _hasSessionFpsOverride;
     private readonly int _maxBitrateKbps;
     private int _requestedBitrateKbps;
     private bool _autoAdjustBitrate;
@@ -271,6 +276,8 @@ public sealed partial class RemoteSessionWindow : Window
 
         var s = App.Engine.SettingsService.Settings;
         _savedProfile = App.Engine.SettingsService.GetSessionProfile(launchArgs.TargetDeviceId);
+        _hasSessionFpsOverride = _savedProfile is { Fps: not 0 };
+        _fpsPreference = _savedProfile is { Fps: not 0 } ? _savedProfile.Fps : s.Fps;
         _currentFps = Math.Clamp(launchArgs.InitialConfig.Fps > 0 ? launchArgs.InitialConfig.Fps : 60,
             OsmiumSettings.MinStreamFps, OsmiumSettings.MaxStreamFps);
         RefreshTargetMouseSamplingHz();
@@ -350,6 +357,9 @@ public sealed partial class RemoteSessionWindow : Window
         VideoInputSurface.SizeChanged += (_, _) => UpdateCachedVideoSurfaceBounds();
         DisplayTabsPanel.SizeChanged += (_, _) => UpdateTitleBarPassthroughRegions();
         BrowserTabsArea.SizeChanged += (_, _) => UpdateTitleBarPassthroughRegions();
+        TitleBarCenter.SizeChanged += (_, args) => BrowserTabsArea.MaxWidth = args.NewSize.Width * 0.62;
+        TitleNetworkPanel.SizeChanged += (_, args) =>
+            TitleNetworkClip.Rect = new Rect(0, 0, args.NewSize.Width, args.NewSize.Height);
         RootSessionGrid.Loaded += RootSessionGrid_Loaded;
         RootSessionGrid.PreviewKeyDown += RootSessionGrid_PreviewKeyDown;
         RootSessionGrid.PreviewKeyUp += RootSessionGrid_PreviewKeyUp;
@@ -414,6 +424,9 @@ public sealed partial class RemoteSessionWindow : Window
                     SyncKeyboardHookAndCursorCapture();
                 });
             }
+
+            if (a.DidPositionChange && _fpsPreference == OsmiumSettings.LocalDisplayFps)
+                UpdateEffectiveFps();
         };
 
         string hostTitle = string.IsNullOrWhiteSpace(_launchArgs.HostName)
@@ -435,7 +448,10 @@ public sealed partial class RemoteSessionWindow : Window
 
         int initAspectW = _launchArgs.InitialConfig.TargetWidth > 0 ? _launchArgs.InitialConfig.TargetWidth : 1280;
         int initAspectH = _launchArgs.InitialConfig.TargetHeight > 0 ? _launchArgs.InitialConfig.TargetHeight : 720;
-        TryAdaptWindowSizeToHostAspect(initAspectW, initAspectH, recenter: true, markAdapted: false);
+        _hasRememberedWindowSize = RestoreRememberedWindowSize();
+        if (!_hasRememberedWindowSize)
+            TryAdaptWindowSizeToHostAspect(initAspectW, initAspectH, recenter: true, markAdapted: false);
+        CaptureRestoredWindowSize();
 
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "osmium.ico");
         if (File.Exists(iconPath))
@@ -778,6 +794,8 @@ public sealed partial class RemoteSessionWindow : Window
         };
         NativeMethods.Osmium_ClientSetCursorShapeCallback(handle, _cursorShapeDel);
         _launchArgs.OnClientHandleReady?.Invoke(handle);
+        if (_fpsPreference == OsmiumSettings.LocalDisplayFps)
+            UpdateEffectiveFps();
         StartAuxTransferAfterSessionReady();
         DispatcherQueue.TryEnqueue(UpdateVideoSwapChainSize);
         SyncKeyboardHookAndCursorCapture();
@@ -819,6 +837,8 @@ public sealed partial class RemoteSessionWindow : Window
             }
 
             _hostStatus = dto;
+            if (_fpsPreference is OsmiumSettings.FollowHostFps or OsmiumSettings.LocalDisplayFps)
+                UpdateEffectiveFps();
             if (dto.StreamWidth > 0 && dto.StreamHeight > 0 && _cachedStreamWidth <= 0)
             {
                 _cachedStreamWidth = dto.StreamWidth;
@@ -927,7 +947,7 @@ public sealed partial class RemoteSessionWindow : Window
             TargetWidth = _targetCustomWidth,
             TargetHeight = _targetCustomHeight,
             ScalePercent = _targetScalePercent,
-            Fps = _currentFps,
+            Fps = _hasSessionFpsOverride ? _fpsPreference : 0,
             AutoAdjustBitrate = _autoAdjustBitrate,
             BitrateKbps = _preferredBitrateKbps,
             EnableHdr = _enableHdr,

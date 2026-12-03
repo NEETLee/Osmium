@@ -959,6 +959,13 @@ namespace
             int maxW = settings.width;
             int maxH = settings.height;
             int outFps = settings.fps;
+            const int hostRefreshHz = ctx->capture.GetRefreshRate();
+            if (ctx->capture.HasDesktopDuplication() && hostRefreshHz >= 24 && outFps > hostRefreshHz)
+            {
+                OSM_LOG_INFO("Clamping host encode fps %d -> %d to match display refresh rate",
+                             outFps, hostRefreshHz);
+                outFps = hostRefreshHz;
+            }
             if (nextWanProfile < video::kWanFullProfile)
             {
                 const auto& profile = video::kWanVideoProfiles[nextWanProfile];
@@ -1504,6 +1511,28 @@ namespace
                     }
                 }
 
+                const bool refreshChanged = ctx->capture.RefreshOutputRefreshRate();
+                const int curHz = ctx->capture.GetRefreshRate();
+                if (refreshChanged || (ctx->capture.HasDesktopDuplication() && curHz >= 24))
+                {
+                    int reqFps = activeFps;
+                    {
+                        std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                        reqFps = ctx->videoSettings.fps;
+                    }
+                    int nextEffectiveFps = (ctx->capture.HasDesktopDuplication() && curHz >= 24)
+                                               ? std::min(reqFps, curHz)
+                                               : reqFps;
+                    if (activeWanProfile < video::kWanFullProfile)
+                    {
+                        nextEffectiveFps = std::min(nextEffectiveFps, video::kWanVideoProfiles[activeWanProfile].fps);
+                    }
+                    if (nextEffectiveFps != activeFps)
+                    {
+                        ctx->reconfigNeeded.store(true);
+                    }
+                }
+
                 if (mMode == 2)
                 {
                     bool nextSmart = HostSystemAgent::IsSmartFullscreenOrCursorLocked(ctx->capture.GetDesktopRect());
@@ -1558,8 +1587,10 @@ namespace
             const uint64_t frameIntervalUs = 1000000ULL / static_cast<uint64_t>(activeFps);
             const bool wantPqCapture = ctx->encoder.IsPqHdrActive();
 
-
-            const int initialCaptureWaitMs = std::clamp<int>(static_cast<int>(frameIntervalUs / 1000ULL) + 1, 4, 16);
+            // Cover one full frame interval plus scheduling jitter so AcquireNextFrame does not
+            // time out just before DWM's VSync Present (e.g. 60Hz = 16.67ms needs >= 19ms).
+            const int initialCaptureWaitMs = std::clamp<int>(
+                static_cast<int>((frameIntervalUs + 999ULL) / 1000ULL) + 2, 5, 36);
 
             const uint64_t captureStartUs = NowMicros();
             const bool captured = ctx->capture.CaptureNextFrame(capFrame, initialCaptureWaitMs, wantPqCapture,
@@ -1619,13 +1650,15 @@ namespace
                     drainSkipFrames--;
                     skipForQueueDrain = true;
                 }
-                if (!skipForQueueDrain && !lanRoute && !relayRoute && !capFrame.updated &&
+                if (!skipForQueueDrain && !capFrame.updated &&
                     !ctx->encoder.HasPendingForceKeyFrame() &&
                     !ctx->idrRecoveryPending.load(std::memory_order_relaxed))
                 {
                     const int32_t congForIdle = ctx->congestionLevel.load(std::memory_order_relaxed);
                     const uint64_t idleKeepaliveMs =
-                        (congForIdle >= 2) ? 250ULL : (congForIdle == 1 ? 125ULL : 80ULL);
+                        (lanRoute || relayRoute)
+                            ? 250ULL
+                            : ((congForIdle >= 2) ? 250ULL : (congForIdle == 1 ? 125ULL : 80ULL));
                     const uint64_t idleNowMs = NowMillis();
                     if (lastIdleEncodeMs != 0 && idleNowMs >= lastIdleEncodeMs &&
                         (idleNowMs - lastIdleEncodeMs) < idleKeepaliveMs)

@@ -476,7 +476,8 @@ public sealed partial class SettingsPage : Page
         EnableEncryptionSwitch.IsOn = s.EnableEncryption;
 
         PopulateResolutionCombo(s.TargetWidth, s.TargetHeight);
-        s.Fps = Math.Clamp(s.Fps > 0 ? s.Fps : 60, OsmiumSettings.MinStreamFps, OsmiumSettings.MaxStreamFps);
+        if (s.Fps is not (OsmiumSettings.FollowHostFps or OsmiumSettings.LocalDisplayFps))
+            s.Fps = OsmiumSettings.ResolveStreamFps(s.Fps);
         PopulateFpsCombo(s.Fps);
 
         UnlockBitrateSwitch.IsOn = s.UnlockBitrate;
@@ -983,14 +984,24 @@ public sealed partial class SettingsPage : Page
     private void PopulateFpsCombo(int currentFps)
     {
         ClientFpsCombo.Items.Clear();
-        var rates = new SortedSet<int> { 30, 60, 90, 120, 144, 165, OsmiumSettings.MaxStreamFps, currentFps };
+        ClientFpsCombo.Items.Add(new ComboBoxItem
+        {
+            Content = LocalizationService.GetString("Set_FpsFollowHost"),
+            Tag = OsmiumSettings.FollowHostFps.ToString()
+        });
+        ClientFpsCombo.Items.Add(new ComboBoxItem
+        {
+            Content = LocalizationService.GetString("Set_FpsLocalDisplay"),
+            Tag = OsmiumSettings.LocalDisplayFps.ToString()
+        });
+        var rates = new SortedSet<int> { 30, 60, 90, 120, 144, 165, OsmiumSettings.MaxStreamFps };
+        if (currentFps >= OsmiumSettings.MinStreamFps && currentFps <= OsmiumSettings.MaxStreamFps)
+            rates.Add(currentFps);
         foreach (var d in App.Engine.Displays)
         {
             if (d.RefreshRate is >= 24 and <= OsmiumSettings.MaxStreamFps) rates.Add(d.RefreshRate);
         }
 
-        int matchedIdx = 0;
-        int idx = 0;
         foreach (int r in rates)
         {
             bool isNative = App.Engine.Displays.Any(d => d.RefreshRate == r);
@@ -999,11 +1010,9 @@ public sealed partial class SettingsPage : Page
                 Content = isNative ? LocalizationService.Format("Set_FpsNativeLabel", r) : $"{r} FPS",
                 Tag = r.ToString()
             });
-            if (r == currentFps) matchedIdx = idx;
-            idx++;
         }
 
-        ClientFpsCombo.SelectedIndex = matchedIdx;
+        SelectByTag(ClientFpsCombo, currentFps.ToString());
     }
 
     private void PopulateGpuCombos()
@@ -1092,7 +1101,7 @@ public sealed partial class SettingsPage : Page
         s.BitrateKbps = Math.Clamp(s.BitrateKbps, 500, (int)ClientBitrateSlider.Maximum);
         ClientBitrateSlider.Value = s.BitrateKbps;
 
-        int rec = OsmiumSettings.GetDefaultBitrateKbps(s.TargetWidth, s.TargetHeight, s.Fps, s.EnableYuv444);
+        int rec = GetRecommendedClientBitrate(s);
         ClientBitrateLabel.Text = $"{s.BitrateKbps / 1000.0:F1} Mbps";
         ResetBitrateButton.Content = LocalizationService.Format("Set_ResetRec", $"{rec / 1000.0:F0}");
         ResetBitrateButton.Visibility = s.BitrateKbps != rec ? Visibility.Visible : Visibility.Collapsed;
@@ -1103,13 +1112,20 @@ public sealed partial class SettingsPage : Page
         var s = App.Engine.SettingsService.Settings;
         if (s.AutoAdjustBitrate)
         {
-            s.BitrateKbps = OsmiumSettings.GetDefaultBitrateKbps(s.TargetWidth, s.TargetHeight, s.Fps, s.EnableYuv444);
+            s.BitrateKbps = GetRecommendedClientBitrate(s);
         }
 
         bool prev = _loading;
         _loading = true;
         UpdateBitrateSliderBoundsAndValue();
         _loading = prev;
+    }
+
+    private static int GetRecommendedClientBitrate(OsmiumSettings settings)
+    {
+        int primaryHz = App.Engine.Displays.FirstOrDefault(display => display.IsPrimary != 0).RefreshRate;
+        int fps = OsmiumSettings.ResolveStreamFps(settings.Fps, primaryHz);
+        return OsmiumSettings.GetDefaultBitrateKbps(settings.TargetWidth, settings.TargetHeight, fps, settings.EnableYuv444);
     }
 
     private static void SelectByTag(ComboBox combo, string tagValue)
