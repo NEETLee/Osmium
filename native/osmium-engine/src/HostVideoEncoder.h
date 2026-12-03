@@ -63,6 +63,7 @@ namespace osmium
 
         void Shutdown();
         void ForceKeyFrame() { m_ForceIdr.store(true); }
+        bool HasPendingForceKeyFrame() const { return m_ForceIdr.load(std::memory_order_relaxed); }
         void UpdateBitrate(int bitrateKbps);
         int GetActiveBitrateKbps() const { return m_ActiveBitrateKbps; }
         void ExcludeEncoderForSession(const std::string& ffmpegName);

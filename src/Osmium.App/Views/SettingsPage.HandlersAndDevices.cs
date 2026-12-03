@@ -463,6 +463,22 @@ public sealed partial class SettingsPage : Page
         settings.SaveSettings();
     }
 
+    private void ConservativeNatPunchSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var settings = App.Engine.SettingsService;
+        settings.Settings.ConservativeNatPunch = ConservativeNatPunchSwitch.IsOn;
+        try
+        {
+            Osmium.Core.Interop.NativeMethods.Osmium_SetNatPunchConservative(
+                ConservativeNatPunchSwitch.IsOn ? 1 : 0);
+        }
+        catch (Exception)
+        {
+        }
+        settings.SaveSettings();
+    }
+
     private void SettingSwitch_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading) return;

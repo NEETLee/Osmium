@@ -248,9 +248,9 @@ namespace osmium
         if (isWanRoute)
         {
             const int64_t minFramesVbv = (bps * 3LL) / safeFps;
-            const int64_t windowVbv = (bps * 65LL) / 1000LL;
+            const int64_t windowVbv = (bps * 50LL) / 1000LL;
             return static_cast<int>(std::clamp<int64_t>(
-                std::max<int64_t>(minFramesVbv, windowVbv), 240000LL, 1100000LL));
+                std::max<int64_t>(minFramesVbv, windowVbv), 160000LL, 720000LL));
         }
 
 

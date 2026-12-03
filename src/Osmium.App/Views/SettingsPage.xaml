@@ -907,6 +907,12 @@
                                           Toggled="RelayOnlySwitch_Toggled" />
                         </controls:SettingsRowCard>
 
+                        <controls:SettingsRowCard x:Name="RowConservativeNatPunch" Glyph="&#xE83D;">
+                            <ToggleSwitch x:Name="ConservativeNatPunchSwitch"
+                                          Style="{StaticResource OsmiumCompactToggleStyle}"
+                                          Toggled="ConservativeNatPunchSwitch_Toggled" />
+                        </controls:SettingsRowCard>
+
                         <controls:SettingsRowCard x:Name="RowUdpPort" Glyph="&#xE99A;">
                             <NumberBox x:Name="StunPortBox" Style="{StaticResource OsmiumRowNumberBoxStyle}"
                                        Minimum="0" Maximum="65535" ValueChanged="NetworkNumberBox_ValueChanged" />

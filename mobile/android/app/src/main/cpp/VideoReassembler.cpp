@@ -335,9 +335,9 @@ namespace osmium::mobile
         // frames already overtook it), retry after about one RTT, at most 5 rounds; the key stale
         // timeout (rtt*4+350ms) bounds the whole repair.
         const uint64_t rtt = rttMs;
-        const uint64_t reorderTriggerMs = std::clamp<uint64_t>(rtt / 6ULL + 15ULL, 20ULL, 45ULL);
-        const uint64_t stallTriggerMs = std::clamp<uint64_t>(rtt / 3ULL + 50ULL, 70ULL, 160ULL);
-        const uint64_t nackRetryMs = std::clamp<uint64_t>(rtt + 60ULL, 100ULL, 350ULL);
+        const uint64_t reorderTriggerMs = std::clamp<uint64_t>(rtt / 5ULL + 20ULL, 25ULL, 55ULL);
+        const uint64_t stallTriggerMs = std::clamp<uint64_t>(rtt / 2ULL + 75ULL, 90ULL, 220ULL);
+        const uint64_t nackRetryMs = std::clamp<uint64_t>(rtt + 80ULL, 120ULL, 380ULL);
         outFirstAttempt = false;
 
         for (auto it = m_Pending.rbegin(); it != m_Pending.rend(); ++it)

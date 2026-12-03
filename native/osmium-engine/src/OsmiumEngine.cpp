@@ -754,12 +754,39 @@ namespace
     };
 
 
-    int ComputeFecPercent(bool isLanRoute, uint32_t lossPermille)
+    int ComputeFecPercent(bool isLanRoute, uint32_t lossPermille, bool isKeyFrame = true, int32_t congLevel = 0)
     {
         const int loss = static_cast<int>(std::min<uint32_t>(lossPermille, 1000U));
-        return isLanRoute
-                   ? std::clamp(10 + (loss * 2) / 10, 10, 40)
-                   : std::clamp(20 + (loss * 3) / 10, 20, 60);
+        if (isLanRoute)
+        {
+            return std::clamp(10 + (loss * 2) / 10, 10, 40);
+        }
+        if (isKeyFrame)
+        {
+            return std::clamp(20 + (loss * 25) / 100, 20, 45);
+        }
+        if (congLevel >= 2)
+        {
+            return std::clamp(12 + (loss * 8) / 100, 12, 20);
+        }
+        if (congLevel == 1)
+        {
+            return std::clamp(15 + (loss * 10) / 100, 15, 25);
+        }
+        return std::clamp(15 + (loss * 2) / 10, 15, 35);
+    }
+
+    uint64_t ComputeWanPacingRateKbps(int32_t effectiveBitrateKbps, int32_t congLevel)
+    {
+        if (congLevel >= 2)
+        {
+            return static_cast<uint64_t>(std::max<int32_t>(1000, effectiveBitrateKbps));
+        }
+        if (congLevel == 1)
+        {
+            return static_cast<uint64_t>(std::max<int32_t>(1800, (effectiveBitrateKbps * 12) / 10));
+        }
+        return static_cast<uint64_t>(std::max<int32_t>(2500, (effectiveBitrateKbps * 15) / 10));
     }
 
     void BuildFecParity(const std::vector<uint8_t>& frame, size_t totalChunks, size_t shardBytes, int percent,
@@ -823,6 +850,8 @@ namespace
         int32_t activeFps = 60;
         int32_t configuredBitrateKbps = 20000;
         int32_t effectiveBitrateKbps = 20000;
+        int32_t lastConfiguredBitrateKbps = 0;
+        bool pipelineInitialized = false;
         uint64_t lastFeedbackSeq = 0;
         uint32_t baselineRttMs = 0;
         uint32_t highRttMildStreak = 0;
@@ -832,6 +861,8 @@ namespace
         uint64_t lastBitrateBumpMs = 0;
         uint64_t lastBitrateReopenMs = 0;
         uint64_t lastDrainSkipMs = 0;
+        uint64_t lastIdleEncodeMs = 0;
+        uint64_t wanPacerNextSendUs = 0;
         int32_t drainSkipFrames = 0;
         bool lastPrivacyActivity = false;
         bool allowGpuEncoderInput = true;
@@ -900,9 +931,45 @@ namespace
 
 
             auto* captureDevice = !effectiveHdr ? ctx->capture.GetDevice() : nullptr;
+            const int32_t routeAtOpen = ctx->transport->GetTransportRoute();
             const bool isWanOrRelay =
-                (ctx->transport->GetTransportRoute() != static_cast<int32_t>(TransportRoute::LanIPv4));
-            const int32_t openBitrateKbps = bitrateOverrideKbps > 0 ? bitrateOverrideKbps : settings.bitrateKbps;
+                (routeAtOpen != static_cast<int32_t>(TransportRoute::LanIPv4));
+            const bool isWanP2p =
+                (routeAtOpen == static_cast<int32_t>(TransportRoute::P2pIPv4) ||
+                 routeAtOpen == static_cast<int32_t>(TransportRoute::PublicIPv6));
+            int32_t openBitrateKbps = settings.bitrateKbps;
+            bool preserveCongestion = false;
+            if (bitrateOverrideKbps > 0)
+            {
+                openBitrateKbps = bitrateOverrideKbps;
+                preserveCongestion = true;
+            }
+            else if (isWanP2p)
+            {
+                const int32_t slowStartCapKbps =
+                    (routeAtOpen == static_cast<int32_t>(TransportRoute::P2pIPv4)) ? 12000 : 20000;
+                if (!pipelineInitialized)
+                {
+                    openBitrateKbps = std::min(settings.bitrateKbps, slowStartCapKbps);
+                }
+                else if (settings.bitrateKbps == lastConfiguredBitrateKbps)
+                {
+                    openBitrateKbps = std::clamp(effectiveBitrateKbps, 600, settings.bitrateKbps);
+                    preserveCongestion = true;
+                }
+                else if (settings.bitrateKbps > lastConfiguredBitrateKbps)
+                {
+                    openBitrateKbps = std::min(settings.bitrateKbps,
+                                               std::max(effectiveBitrateKbps, slowStartCapKbps));
+                    preserveCongestion = (ctx->congestionLevel.load(std::memory_order_relaxed) > 0);
+                }
+                else
+                {
+                    openBitrateKbps = std::min(settings.bitrateKbps,
+                                               std::max(600, effectiveBitrateKbps));
+                    preserveCongestion = (ctx->congestionLevel.load(std::memory_order_relaxed) > 0);
+                }
+            }
             if (!ctx->encoder.Initialize(capW, capH, outW, outH, settings.fps, openBitrateKbps, codecPref,
                                          ctx->config.encoderPreference, effectiveHdr, settings.yuv444, captureDevice,
                                          ctx->preferredEncoderGpuId, allowGpuEncoderInput && !effectiveHdr,
@@ -918,8 +985,10 @@ namespace
                                            ctx->encoder.GetD3dInputDevice());
             activeFps = settings.fps;
             configuredBitrateKbps = settings.bitrateKbps;
+            lastConfiguredBitrateKbps = settings.bitrateKbps;
             effectiveBitrateKbps = openBitrateKbps;
-            if (bitrateOverrideKbps <= 0)
+            pipelineInitialized = true;
+            if (!preserveCongestion)
             {
                 ctx->congestionLevel.store(0, std::memory_order_relaxed);
                 cleanSinceMs = 0;
@@ -1046,6 +1115,40 @@ namespace
         NotifyHostStatusDirty(ctx, true, true);
         uint64_t nextFrameDeadlineUs = NowMicros();
 
+        auto paceWanPacket = [&](size_t appPayloadBytes, uint64_t paceRateKbps, uint64_t frameDeadlineCapUs)
+        {
+            const uint64_t nowU = NowMicros();
+            if (wanPacerNextSendUs == 0 || nowU > wanPacerNextSendUs + 2000ULL)
+            {
+                wanPacerNextSendUs = nowU;
+            }
+            else if (wanPacerNextSendUs > nowU)
+            {
+                uint64_t waitTarget = std::min(wanPacerNextSendUs, nowU + 12000ULL);
+                if (frameDeadlineCapUs > 0)
+                {
+                    waitTarget = std::min(waitTarget, frameDeadlineCapUs);
+                }
+                while (NowMicros() < waitTarget)
+                {
+                    const uint64_t curU = NowMicros();
+                    if (curU >= waitTarget) break;
+                    if (waitTarget - curU > 60ULL) SwitchToThread();
+                    else _mm_pause();
+                }
+            }
+            const uint64_t wireBytes = static_cast<uint64_t>(appPayloadBytes) + sizeof(proto::EncryptedFrameHeader) + 28ULL;
+            const uint64_t pktUs = std::clamp<uint64_t>(
+                (wireBytes * 8000ULL) / std::max<uint64_t>(800ULL, paceRateKbps),
+                80ULL, 10000ULL);
+            const uint64_t afterU = NowMicros();
+            wanPacerNextSendUs = std::max(wanPacerNextSendUs, afterU) + pktUs;
+            if (frameDeadlineCapUs > 0 && wanPacerNextSendUs > frameDeadlineCapUs)
+            {
+                wanPacerNextSendUs = frameDeadlineCapUs;
+            }
+        };
+
         while (!ctx->stopFlag.load())
         {
             uint64_t loopStartUs = NowMicros();
@@ -1110,32 +1213,40 @@ namespace
                     constexpr uint32_t kMaxRetxChunksPerKeyFrame = 256U;
                     const int32_t routeNow = ctx->transport->GetTransportRoute();
                     const bool isLanNow = (routeNow == static_cast<int32_t>(TransportRoute::LanIPv4));
+                    const bool isRelayNow = (routeNow == static_cast<int32_t>(TransportRoute::CloudRelay));
                     const int32_t congNow = ctx->congestionLevel.load(std::memory_order_relaxed);
-                    const uint64_t nackPaceUs = isLanNow
-                                                    ? 90ULL
-                                                    : (congNow >= 2 ? 420ULL : (congNow == 1 ? 280ULL : 190ULL));
+                    const uint32_t maxPerPass = isLanNow ? 64U : (congNow >= 2 ? 20U : 32U);
+                    const uint64_t nackRateKbps = ComputeWanPacingRateKbps(effectiveBitrateKbps, congNow);
+                    const uint64_t nackPassCapUs = (!isLanNow && !isRelayNow) ? (NowMicros() + 60000ULL) : 0ULL;
+                    std::vector<uint8_t> seenChunk(keySnap.totalChunks, 0);
                     uint32_t retxCount = 0;
-                    uint64_t nextSendUs = NowMicros();
+                    uint64_t nextLanSendUs = NowMicros();
                     for (const auto& req : nacksToServe)
                     {
                         if (req.frameId != keySnap.frameId || keySnap.totalChunks == 0) continue;
                         for (uint16_t ci : req.chunkIndices)
                         {
                             if (ctx->stopFlag.load(std::memory_order_relaxed)) break;
+                            if (retxCount >= maxPerPass) break;
                             if (keySnap.totalRetransmittedChunks + retxCount >= kMaxRetxChunksPerKeyFrame) break;
-                            if (ci >= keySnap.totalChunks) continue;
+                            if (ci >= keySnap.totalChunks || seenChunk[ci]) continue;
+                            seenChunk[ci] = 1;
                             const size_t offset = static_cast<size_t>(ci) * keySnap.maxChunkPayload;
                             if (offset >= keySnap.data.size()) continue;
                             const size_t sliceLen = std::min(keySnap.maxChunkPayload, keySnap.data.size() - offset);
 
-                            if (retxCount > 0)
+                            if (!isLanNow && !isRelayNow)
                             {
-                                nextSendUs += nackPaceUs;
+                                paceWanPacket(sizeof(proto::VideoChunkHeader) + sliceLen, nackRateKbps, nackPassCapUs);
+                            }
+                            else if (isLanNow && retxCount > 0)
+                            {
+                                nextLanSendUs += 90ULL;
                                 for (;;)
                                 {
                                     const uint64_t nowU = NowMicros();
-                                    if (nowU >= nextSendUs) break;
-                                    if (nextSendUs - nowU > 60ULL) SwitchToThread();
+                                    if (nowU >= nextLanSendUs) break;
+                                    if (nextLanSendUs - nowU > 60ULL) SwitchToThread();
                                     else _mm_pause();
                                 }
                             }
@@ -1161,6 +1272,7 @@ namespace
                             ++retxCount;
                             ++timingKeyNackRetx;
                         }
+                        if (retxCount >= maxPerPass) break;
                     }
                     if (retxCount > 0)
                     {
@@ -1175,17 +1287,18 @@ namespace
 
             const int32_t route = ctx->transport->GetTransportRoute();
             const bool relayRoute = route == static_cast<int32_t>(TransportRoute::CloudRelay);
+            const bool lanRoute = route == static_cast<int32_t>(TransportRoute::LanIPv4);
             const int32_t floorKbps = relayRoute
                                           ? 500
-                                          : std::clamp(configuredBitrateKbps / 8, 1000,
-                                                       route == static_cast<int32_t>(TransportRoute::LanIPv4)
-                                                           ? 6000
-                                                           : 2500);
+                                          : (lanRoute
+                                                 ? std::clamp(configuredBitrateKbps / 8, 2000, 6000)
+                                                 : std::clamp(configuredBitrateKbps / 16, 600, 1500));
 
 
             if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel))
             {
-                const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * 65) / 100);
+                const int32_t shrinkFactor = (!lanRoute && !relayRoute) ? 58 : 65;
+                const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * shrinkFactor) / 100);
                 if (nextKbps < effectiveBitrateKbps)
                 {
                     effectiveBitrateKbps = nextKbps;
@@ -1255,11 +1368,12 @@ namespace
                 {
                     cleanSinceMs = 0;
                     ctx->congestionLevel.store(2, std::memory_order_relaxed);
-                    const uint64_t severeCutGapMs = bitrateChangeForcesIdr ? 1200ULL : 800ULL;
+                    const uint64_t severeCutGapMs = bitrateChangeForcesIdr ? 1400ULL : 800ULL;
                     if (lastCongestionCutMs == 0 || (nowMs - lastCongestionCutMs) >= severeCutGapMs)
                     {
                         lastCongestionCutMs = nowMs;
-                        const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * 65) / 100);
+                        const int32_t cutFactor = (!lanRoute && !relayRoute && lossPermille >= 100U) ? 55 : 65;
+                        const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * cutFactor) / 100);
                         if (nextKbps < effectiveBitrateKbps)
                         {
                             effectiveBitrateKbps = nextKbps;
@@ -1304,8 +1418,14 @@ namespace
                     {
                         cleanSinceMs = nowMs;
                     }
-                    const uint64_t cleanHoldMs = bitrateChangeForcesIdr ? 6000ULL : 3500ULL;
-                    const uint64_t bumpIntervalMs = bitrateChangeForcesIdr ? 5000ULL : 2500ULL;
+                    const bool inWanSlowStart =
+                        !lanRoute && !relayRoute && effectiveBitrateKbps < std::min(configuredBitrateKbps, 20000);
+                    const uint64_t cleanHoldMs = inWanSlowStart
+                                                     ? 3500ULL
+                                                     : (bitrateChangeForcesIdr ? 6000ULL : 3500ULL);
+                    const uint64_t bumpIntervalMs = inWanSlowStart
+                                                        ? 3000ULL
+                                                        : (bitrateChangeForcesIdr ? 5000ULL : 2500ULL);
                     if (nowMs - cleanSinceMs >= cleanHoldMs)
                     {
                         ctx->congestionLevel.store(0, std::memory_order_relaxed);
@@ -1330,9 +1450,10 @@ namespace
 
 
             const int32_t activeKbps = ctx->encoder.GetActiveBitrateKbps();
+            const uint64_t reopenElapsedMs = (lastBitrateReopenMs == 0) ? UINT64_MAX : (nowMs - lastBitrateReopenMs);
+            const bool severeDropReady = (effectiveBitrateKbps * 10 <= activeKbps * 6) && (reopenElapsedMs >= 1400ULL);
             if (!ctx->encoder.SupportsRuntimeBitrate() && effectiveBitrateKbps != activeKbps &&
-                (effectiveBitrateKbps * 10 <= activeKbps * 6 || lastBitrateReopenMs == 0 ||
-                    nowMs - lastBitrateReopenMs >= 2000ULL))
+                (lastBitrateReopenMs == 0 || severeDropReady || reopenElapsedMs >= 2400ULL))
             {
                 lastBitrateReopenMs = nowMs;
                 OSM_LOG_INFO("Reopening %s for bitrate %d -> %d kbps",
@@ -1487,9 +1608,24 @@ namespace
                     drainSkipFrames--;
                     skipForQueueDrain = true;
                 }
+                if (!skipForQueueDrain && !lanRoute && !relayRoute && !capFrame.updated &&
+                    !ctx->encoder.HasPendingForceKeyFrame() &&
+                    !ctx->idrRecoveryPending.load(std::memory_order_relaxed))
+                {
+                    const int32_t congForIdle = ctx->congestionLevel.load(std::memory_order_relaxed);
+                    const uint64_t idleKeepaliveMs =
+                        (congForIdle >= 2) ? 250ULL : (congForIdle == 1 ? 125ULL : 80ULL);
+                    const uint64_t idleNowMs = NowMillis();
+                    if (lastIdleEncodeMs != 0 && idleNowMs >= lastIdleEncodeMs &&
+                        (idleNowMs - lastIdleEncodeMs) < idleKeepaliveMs)
+                    {
+                        skipForQueueDrain = true;
+                    }
+                }
 
                 if (!skipForQueueDrain)
                 {
+                    lastIdleEncodeMs = NowMillis();
                     uint64_t encStartUs = NowMicros();
                     const auto inputFormat = capFrame.isNv12
                                                  ? AV_PIX_FMT_NV12
@@ -1512,11 +1648,18 @@ namespace
                         const int32_t routeNow = ctx->transport->GetTransportRoute();
                         const bool isRelayRoute = (routeNow == static_cast<int32_t>(TransportRoute::CloudRelay));
                         const bool isLanRoute = (routeNow == static_cast<int32_t>(TransportRoute::LanIPv4));
+                        const int32_t congLevelNow = ctx->congestionLevel.load(std::memory_order_relaxed);
+                        const uint32_t lossPermilleNow =
+                            ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed);
+                        const size_t wanChunkPayload =
+                            (congLevelNow >= 2 && lossPermilleNow >= 80U)
+                                ? proto::kMaxWanCongestedVideoChunkPayload
+                                : proto::kMaxWanVideoChunkPayload;
                         const size_t maxChunkPayload = isRelayRoute
                                                            ? proto::kMaxRelayVideoChunkPayload
                                                            : (isLanRoute
                                                                   ? proto::kMaxLanVideoChunkPayload
-                                                                  : proto::kMaxWanVideoChunkPayload);
+                                                                  : wanChunkPayload);
 
                         bool sentAnyPacket = false;
                         for (const auto& ep : encodedPackets)
@@ -1530,22 +1673,40 @@ namespace
 
 
                             const bool useFec = !isRelayRoute && ctx->clientSupportsFec.load(std::memory_order_relaxed);
-                            if (useFec)
+                            const bool skipIdleCongestedFec =
+                                !isLanRoute && !ep.isKeyFrame && !capFrame.updated &&
+                                congLevel >= 2 && totalChunks == 1;
+                            if (useFec && !skipIdleCongestedFec)
                             {
                                 const uint32_t lossPermille =
                                     ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed);
-                                const int fecPercent = ComputeFecPercent(isLanRoute, lossPermille);
-                                const int minParity = (!isLanRoute && (ep.isKeyFrame || lossPermille >= 15U)) ? 2 : 1;
+                                const int fecPercent = ComputeFecPercent(isLanRoute, lossPermille, ep.isKeyFrame, congLevel);
+                                const int minParity =
+                                    (!isLanRoute && ep.isKeyFrame)
+                                        ? 2
+                                        : ((!isLanRoute && congLevel == 0 && lossPermille >= 15U) ? 2 : 1);
                                 const size_t shardBytes = (totalChunks == 1) ? ep.data.size() : maxChunkPayload;
                                 BuildFecParity(ep.data, totalChunks, shardBytes, fecPercent, minParity, fecPlan,
                                                fecPadScratch);
                                 timingFecParity += static_cast<uint32_t>(fecPlan.parityTotal);
                             }
-                            const size_t parityTotal = useFec ? fecPlan.parityTotal : 0;
-                            const size_t totalPackets = totalChunks + parityTotal;
+                            else
+                            {
+                                fecPlan.blocks.clear();
+                                fecPlan.parityTotal = 0;
+                            }
+                            const size_t parityTotal = (useFec && !skipIdleCongestedFec) ? fecPlan.parityTotal : 0;
 
 
-                            const bool paceUdpBurst = (!isRelayRoute && !isLanRoute && totalPackets >= 2);
+                            const bool paceWan = (!isRelayRoute && !isLanRoute);
+                            const uint64_t wanRateKbps = paceWan
+                                                             ? ComputeWanPacingRateKbps(effectiveBitrateKbps, congLevel)
+                                                             : 0ULL;
+                            const uint64_t wanFrameSpanCapUs =
+                                ep.isKeyFrame
+                                    ? (congLevel >= 2 ? 150000ULL : (congLevel == 1 ? 100000ULL : 70000ULL))
+                                    : (congLevel >= 2 ? 60000ULL : 35000ULL);
+                            const uint64_t wanFrameDeadlineCapUs = paceWan ? (NowMicros() + wanFrameSpanCapUs) : 0ULL;
 
 
                             const bool sendKeyRedundantPass = (!useFec && !isRelayRoute && ep.isKeyFrame &&
@@ -1557,77 +1718,18 @@ namespace
                             }
                             const int passCount = sendKeyRedundantPass ? 2 : 1;
 
-
-                            const uint64_t paceRateKbps =
-                                static_cast<uint64_t>(std::max<int32_t>(8000, effectiveBitrateKbps * 3));
-                            uint64_t perChunkUs = (static_cast<uint64_t>(maxChunkPayload) * 8000ULL) / paceRateKbps;
-                            if (!isLanRoute && !isRelayRoute)
-                            {
-                                perChunkUs = std::max<uint64_t>(perChunkUs, useFec ? 120ULL : 200ULL);
-                                if (congLevel == 1) perChunkUs = std::max<uint64_t>(perChunkUs, 300ULL);
-                                else if (congLevel >= 2) perChunkUs = std::max<uint64_t>(perChunkUs, 450ULL);
-                            }
-                            else
-                            {
-                                if (effectiveBitrateKbps <= 75000 || congLevel > 0)
-                                {
-                                    perChunkUs = std::max<uint64_t>(perChunkUs, 110ULL);
-                                }
-                                else
-                                {
-                                    perChunkUs = std::max<uint64_t>(perChunkUs, 45ULL);
-                                }
-                                if (congLevel == 1) perChunkUs = std::max<uint64_t>(perChunkUs, 155ULL);
-                                else if (congLevel >= 2) perChunkUs = std::max<uint64_t>(perChunkUs, 240ULL);
-                            }
-
-                            uint64_t maxSpanUs = ep.isKeyFrame
-                                                     ? std::min<uint64_t>(
-                                                         (frameIntervalUs * 85ULL) / 100ULL, 14000ULL)
-                                                     : std::min<uint64_t>(
-                                                         (frameIntervalUs * 72ULL) / 100ULL, 11000ULL);
-
-
-                            if (!isLanRoute && !isRelayRoute && (ep.isKeyFrame || totalPackets >= 24))
-                            {
-                                const uint64_t wanLargeCapUs = ep.isKeyFrame
-                                                                   ? (congLevel >= 2
-                                                                          ? 95000ULL
-                                                                          : (congLevel == 1 ? 75000ULL : 55000ULL))
-                                                                   : (congLevel >= 1 ? 40000ULL : 25000ULL);
-                                const uint64_t wanLargeTargetUs = static_cast<uint64_t>(totalPackets - 1) * perChunkUs;
-                                maxSpanUs = std::max(maxSpanUs, std::min(wanLargeTargetUs, wanLargeCapUs));
-                            }
-                            const uint64_t targetSpanUs = paceUdpBurst
-                                                              ? std::min<uint64_t>(
-                                                                  maxSpanUs,
-                                                                  static_cast<uint64_t>(totalPackets - 1) * perChunkUs)
-                                                              : 0ULL;
-
-                            auto waitUntilPaceUs = [](uint64_t deadlineUs)
-                            {
-                                for (;;)
-                                {
-                                    const uint64_t nowU = NowMicros();
-                                    if (nowU >= deadlineUs) break;
-                                    if (deadlineUs - nowU > 60ULL)
-                                    {
-                                        SwitchToThread();
-                                    }
-                                    else
-                                    {
-                                        _mm_pause();
-                                    }
-                                }
-                            };
-
                             for (int pass = 0; pass < passCount; ++pass)
                             {
-                                const uint64_t burstStartUs = paceUdpBurst ? NowMicros() : 0ULL;
                                 for (size_t ci = 0; ci < totalChunks; ++ci)
                                 {
                                     size_t offset = ci * maxChunkPayload;
                                     size_t sliceLen = std::min(maxChunkPayload, ep.data.size() - offset);
+
+                                    if (paceWan)
+                                    {
+                                        paceWanPacket(sizeof(proto::VideoChunkHeader) + sliceLen,
+                                                      wanRateKbps, wanFrameDeadlineCapUs);
+                                    }
 
                                     chunkBuf.resize(sizeof(proto::VideoChunkHeader) + sliceLen);
                                     auto* hdr = reinterpret_cast<proto::VideoChunkHeader*>(chunkBuf.data());
@@ -1647,13 +1749,6 @@ namespace
                                     ctx->transport->SendEncrypted(proto::AppPacketType::VideoChunk, chunkBuf.data(),
                                                                   chunkBuf.size());
                                     ctx->bytesSentWindow.fetch_add(chunkBuf.size());
-                                    if (paceUdpBurst && (ci + 1) < totalPackets)
-                                    {
-                                        const uint64_t targetUs = burstStartUs +
-                                        ((static_cast<uint64_t>(ci + 1) * targetSpanUs) /
-                                            static_cast<uint64_t>(totalPackets - 1));
-                                        waitUntilPaceUs(targetUs);
-                                    }
                                 }
 
                                 size_t pi = 0;
@@ -1663,6 +1758,12 @@ namespace
                                     for (uint8_t j = 0; j < blk.parityCount; ++j, ++pi)
                                     {
                                         const size_t shardBytes = fecPlan.shardBytes;
+                                        if (paceWan)
+                                        {
+                                            paceWanPacket(sizeof(proto::VideoFecHeader) + shardBytes,
+                                                          wanRateKbps, wanFrameDeadlineCapUs);
+                                        }
+
                                         chunkBuf.resize(sizeof(proto::VideoFecHeader) + shardBytes);
                                         auto* fh = reinterpret_cast<proto::VideoFecHeader*>(chunkBuf.data());
                                         memset(fh, 0, sizeof(*fh));
@@ -1686,19 +1787,15 @@ namespace
                                         ctx->transport->SendEncrypted(proto::AppPacketType::VideoFecChunk,
                                                                       chunkBuf.data(), chunkBuf.size());
                                         ctx->bytesSentWindow.fetch_add(chunkBuf.size());
-                                        const size_t sentIdx = totalChunks + pi;
-                                        if (paceUdpBurst && (sentIdx + 1) < totalPackets)
-                                        {
-                                            const uint64_t targetUs = burstStartUs +
-                                            ((static_cast<uint64_t>(sentIdx + 1) * targetSpanUs) /
-                                                static_cast<uint64_t>(totalPackets - 1));
-                                            waitUntilPaceUs(targetUs);
-                                        }
                                     }
                                 }
                                 if (pass + 1 < passCount)
                                 {
-                                    waitUntilPaceUs(NowMicros() + (isLanRoute ? 600ULL : 8000ULL));
+                                    const uint64_t passGapEndUs = NowMicros() + (isLanRoute ? 600ULL : 8000ULL);
+                                    while (NowMicros() < passGapEndUs)
+                                    {
+                                        SwitchToThread();
+                                    }
                                 }
                             }
 
@@ -3011,9 +3108,9 @@ namespace
         {
             return false;
         }
-        const uint64_t reorderTriggerMs = std::clamp<uint64_t>(rttMs / 6ULL + 15ULL, 20ULL, 45ULL);
-        const uint64_t stallTriggerMs = std::clamp<uint64_t>(rttMs / 3ULL + 50ULL, 70ULL, 160ULL);
-        const uint64_t nackRetryMs = std::clamp<uint64_t>(rttMs + 60ULL, 100ULL, 350ULL);
+        const uint64_t reorderTriggerMs = std::clamp<uint64_t>(rttMs / 5ULL + 20ULL, 25ULL, 55ULL);
+        const uint64_t stallTriggerMs = std::clamp<uint64_t>(rttMs / 2ULL + 75ULL, 90ULL, 220ULL);
+        const uint64_t nackRetryMs = std::clamp<uint64_t>(rttMs + 80ULL, 120ULL, 380ULL);
         bool sentAny = false;
 
         for (auto it = pending.rbegin(); it != pending.rend(); ++it)

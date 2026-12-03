@@ -200,8 +200,7 @@ namespace
         void RequestIdr(uint64_t minGapMs, bool useBackoff = true)
         {
             uint64_t nowMs = MobileTransport::NowMillis();
-            if (minGapMs > 0 && firstFrameRendered.load(std::memory_order_relaxed) &&
-                nowMs < activeKeyNackUntilMs.load(std::memory_order_relaxed))
+            if (minGapMs > 0 && nowMs < activeKeyNackUntilMs.load(std::memory_order_relaxed))
             {
                 return;
             }
@@ -774,10 +773,12 @@ namespace
                 const uint64_t nowMs = MobileTransport::NowMillis();
                 const uint64_t lastChunk = ctx->lastVideoChunkMs.load(std::memory_order_relaxed);
                 const uint64_t lastRender = ctx->lastRenderedMs.load(std::memory_order_relaxed);
-                if (lastChunk != 0 &&
+                const bool keyNackActive = nowMs < ctx->activeKeyNackUntilMs.load(std::memory_order_relaxed);
+                if (!keyNackActive &&
+                    lastChunk != 0 &&
                     (nowMs - lastChunk) < 1500ULL &&
-                    (nowMs - lastRender) >= 1800ULL &&
-                    (nowMs - lastWatchdogRecoverMs) >= 1800ULL)
+                    (nowMs - lastRender) >= 2400ULL &&
+                    (nowMs - lastWatchdogRecoverMs) >= 2400ULL)
                 {
                     lastWatchdogRecoverMs = nowMs;
                     watchdogRecoverCount++;

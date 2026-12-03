@@ -98,17 +98,27 @@ int main()
     CHECK(coneVsHard.mode == PunchMode::SymToCone_ConeSide && coneVsHard.extraSockets == 0 &&
           !coneVsHard.sprayPeerPorts && coneVsHard.sweepPorts &&
           coneVsHard.sweepPortsPerSocket == kSymToConeSweepPorts);
+    auto coneVsHardPba = PlanPunch(cone, NatKind::SymHard, 0, 62707, 62655);
+    CHECK(coneVsHardPba.mode == PunchMode::SymToCone_ConeSide && coneVsHardPba.extraSockets == 0 &&
+          coneVsHardPba.sweepPorts && coneVsHardPba.sweepPortsPerSocket == kSymToConeSweepPortsPba);
     NatInfo fullCone = cone;
     fullCone.filtering = NatFiltering::FullCone;
     CHECK(PlanPunch(fullCone, NatKind::SymHard, 0, 6000).sweepDelayMs > 0);
 
     
     auto symVsCone = PlanPunch(inc, NatKind::Cone, 0, 0);
-    CHECK(symVsCone.mode == PunchMode::SymToCone_SymSide && symVsCone.extraSockets == kSymToConeSockets &&
+    CHECK(symVsCone.mode == PunchMode::SymToCone_SymSide && symVsCone.extraSockets == kSymToConeSocketsPba &&
           !symVsCone.sweepPorts);
     auto hardVsUnknown = PlanPunch(NatInfo{NatKind::SymHard}, NatKind::Unknown, 0, 0);
     CHECK(hardVsUnknown.mode == PunchMode::SymToCone_SymSide && hardVsUnknown.extraSockets == kSymToConeSockets &&
           !hardVsUnknown.sweepPorts);
+    auto tightPbaVsCone = PlanPunch(NatInfo{NatKind::SymHard, NatFiltering::Unknown, 0, ip, 62707, 115},
+                                    NatKind::Cone, 0, 0);
+    CHECK(tightPbaVsCone.mode == PunchMode::SymToCone_SymSide &&
+          tightPbaVsCone.extraSockets == kSymToConeSocketsPba && !tightPbaVsCone.sweepPorts);
+    auto tightPbaVsConeCons = PlanPunch(NatInfo{NatKind::SymHard, NatFiltering::Unknown, 0, ip, 62707, 115},
+                                        NatKind::Cone, 0, 0, 0, PunchBudgetProfile::Conservative);
+    CHECK(tightPbaVsConeCons.extraSockets == kSymToConeSocketsPbaConservative);
 
     
     auto easyEasy = PlanPunch(inc, NatKind::SymEasy, 2, 6000);
@@ -205,6 +215,13 @@ int main()
     for (uint16_t p : batch1k)
     {
         CHECK(p >= 24576 && p <= 25599);
+    }
+    PortSweep pba256Sweep(62650, 62710);
+    std::vector<uint16_t> batch256;
+    pba256Sweep.Take(256, batch256);
+    for (uint16_t p : batch256)
+    {
+        CHECK(p >= 62464 && p <= 62719);
     }
     std::set<uint16_t> seenPba(batch.begin(), batch.end());
     for (int i = 1; i < 64512 / 512; ++i)

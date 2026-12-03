@@ -464,6 +464,7 @@ public sealed partial class SettingsPage : Page
         PacketSizeBox.Value = Math.Clamp(s.PacketSize, 512, 1460);
         BypassProxySwitch.IsOn = s.BypassLocalProxy;
         RelayOnlySwitch.IsOn = s.RelayOnly;
+        ConservativeNatPunchSwitch.IsOn = s.ConservativeNatPunch;
         EnableEncryptionSwitch.IsOn = s.EnableEncryption;
 
         PopulateResolutionCombo(s.TargetWidth, s.TargetHeight);
@@ -740,6 +741,8 @@ public sealed partial class SettingsPage : Page
         SignalingServerBox.PlaceholderText = OsmiumSettings.FixedSignalingServerUrl;
         RowBypassProxy.Title = LocalizationService.GetString("Set_BypassProxy");
         RowRelayOnly.Title = LocalizationService.GetString("Set_RelayOnly");
+        RowConservativeNatPunch.Title = LocalizationService.GetString("Set_ConservativeNatPunch");
+        RowConservativeNatPunch.Description = LocalizationService.GetString("Set_ConservativeNatPunchDesc");
         RowUdpPort.Title = LocalizationService.GetString("Set_UdpPort");
         RowUdpPort.Description = LocalizationService.GetString("Set_UdpPortDesc");
         RowPacketSize.Title = LocalizationService.GetString("Set_Mtu");

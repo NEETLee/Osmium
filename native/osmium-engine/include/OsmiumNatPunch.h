@@ -517,8 +517,12 @@ namespace osmium::natpunch
     
     constexpr int kSymToConeSockets = 96;
     constexpr int kSymToConeSocketsConservative = 64;
+    constexpr int kSymToConeSocketsPba = 32;
+    constexpr int kSymToConeSocketsPbaConservative = 20;
     constexpr int kSymToConeSweepPorts = 1800;
     constexpr int kSymToConeSweepPortsConservative = 1200;
+    constexpr int kSymToConeSweepPortsPba = 768;
+    constexpr int kSymToConeSweepPortsPbaConservative = 512;
     constexpr int kSymToConeSweepSpreadMs = 1800;
 
     constexpr int kBothEasySymSockets = 84;
@@ -681,8 +685,11 @@ namespace osmium::natpunch
             }
             if (!localPp && peerPp)
             {
+                const bool localTightPba = (local.portSpan > 0 && local.portSpan <= 1024);
                 plan.mode = PunchMode::SymToCone_SymSide;
-                plan.extraSockets = conservative ? kSymToConeSocketsConservative : kSymToConeSockets;
+                plan.extraSockets = localTightPba
+                                        ? (conservative ? kSymToConeSocketsPbaConservative : kSymToConeSocketsPba)
+                                        : (conservative ? kSymToConeSocketsConservative : kSymToConeSockets);
                 plan.sweepPorts = false;
                 plan.minTimeoutMs = 2400;
                 return plan;
@@ -691,10 +698,11 @@ namespace osmium::natpunch
 
         if (localSym && !peerSym)
         {
-            
-            
+            const bool localTightPba = (local.portSpan > 0 && local.portSpan <= 1024);
             plan.mode = PunchMode::SymToCone_SymSide;
-            plan.extraSockets = conservative ? kSymToConeSocketsConservative : kSymToConeSockets;
+            plan.extraSockets = localTightPba
+                                    ? (conservative ? kSymToConeSocketsPbaConservative : kSymToConeSocketsPba)
+                                    : (conservative ? kSymToConeSocketsConservative : kSymToConeSockets);
             plan.sweepPorts = false;
             plan.minTimeoutMs = 2400;
             return plan;
@@ -702,15 +710,16 @@ namespace osmium::natpunch
 
         if (!localSym && peerSym)
         {
-            
-            
-            
+            const PeerPortCluster peerCluster = ClassifyPortCluster(peerBasePort, peerAltPort);
+            const bool peerTightPba = (peerCluster == PeerPortCluster::TightPba1k);
             plan.mode = PunchMode::SymToCone_ConeSide;
             plan.extraSockets = 0;
             plan.sweepPorts = true;
-            plan.sweepPortsPerSocket = conservative ? kSymToConeSweepPortsConservative : kSymToConeSweepPorts;
+            plan.sweepPortsPerSocket = peerTightPba
+                                           ? (conservative ? kSymToConeSweepPortsPbaConservative : kSymToConeSweepPortsPba)
+                                           : (conservative ? kSymToConeSweepPortsConservative : kSymToConeSweepPorts);
             plan.sweepPortsPerSocketRetry = plan.sweepPortsPerSocket;
-            plan.sweepSpreadMs = conservative ? 2000 : kSymToConeSweepSpreadMs;
+            plan.sweepSpreadMs = (conservative || peerTightPba) ? 2000 : kSymToConeSweepSpreadMs;
             if (peerKind == NatKind::SymEasy && peerDelta != 0 && peerBasePort != 0)
             {
                 plan.peerPorts = PredictWindow(peerBasePort, peerDelta, conservative ? 200 : 320, 16);
@@ -722,6 +731,10 @@ namespace osmium::natpunch
             {
                 
                 plan.sweepDelayMs = 120;
+            }
+            else if (local.filtering == NatFiltering::PortRestricted)
+            {
+                plan.sweepDelayMs = 40;
             }
             plan.minTimeoutMs = 2400;
             return plan;
@@ -886,6 +899,11 @@ namespace osmium::natpunch
             if (hasH1 && hasH2)
             {
                 const int diff = std::abs(static_cast<int>(hintPort1) - static_cast<int>(hintPort2));
+                if (diff <= 256 && (hintPort1 >> 8) == (hintPort2 >> 8))
+                {
+                    const uint16_t blkLo = static_cast<uint16_t>(hintPort1 & ~255u);
+                    appendRange(blkLo, static_cast<uint16_t>(blkLo + 255u));
+                }
                 if (diff <= 512 && (hintPort1 >> 9) == (hintPort2 >> 9))
                 {
                     const uint16_t blkLo = static_cast<uint16_t>(hintPort1 & ~511u);

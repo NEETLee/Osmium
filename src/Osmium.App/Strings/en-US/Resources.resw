@@ -211,6 +211,8 @@
   <data name="Set_SignalingServer" xml:space="preserve"><value>Server address</value></data>
   <data name="Set_SignalingServerDesc" xml:space="preserve"><value>Leave empty for the official server. Takes effect immediately.</value></data>
   <data name="Set_RelayOnly" xml:space="preserve"><value>Cloud relay only</value></data>
+  <data name="Set_ConservativeNatPunch" xml:space="preserve"><value>Conservative NAT Punch</value></data>
+  <data name="Set_ConservativeNatPunchDesc" xml:space="preserve"><value>Lower local P2P probe concurrency if your router drops packets or stalls</value></data>
   <data name="Set_ConnWarn" xml:space="preserve"><value>Show Connection Warnings</value></data>
   <data name="Set_ConfWarn" xml:space="preserve"><value>Show Configuration Warnings</value></data>
   <data name="Set_AudioChannels" xml:space="preserve"><value>Audio Channels</value></data>
