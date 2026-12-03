@@ -9,6 +9,14 @@
             <Configuration>Release</Configuration>
             <Platform>x64</Platform>
         </ProjectConfiguration>
+        <ProjectConfiguration Include="Debug|ARM64">
+            <Configuration>Debug</Configuration>
+            <Platform>ARM64</Platform>
+        </ProjectConfiguration>
+        <ProjectConfiguration Include="Release|ARM64">
+            <Configuration>Release</Configuration>
+            <Platform>ARM64</Platform>
+        </ProjectConfiguration>
     </ItemGroup>
 
     <PropertyGroup Label="Globals">
@@ -37,6 +45,20 @@
         <CharacterSet>MultiByte</CharacterSet>
     </PropertyGroup>
 
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'" Label="Configuration">
+        <ConfigurationType>StaticLibrary</ConfigurationType>
+        <UseDebugLibraries>true</UseDebugLibraries>
+        <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+        <CharacterSet>MultiByte</CharacterSet>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+        <ConfigurationType>StaticLibrary</ConfigurationType>
+        <UseDebugLibraries>false</UseDebugLibraries>
+        <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+        <CharacterSet>MultiByte</CharacterSet>
+    </PropertyGroup>
+
     <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props"/>
     <ImportGroup Label="ExtensionSettings"/>
     <ImportGroup Label="Shared"/>
@@ -44,6 +66,12 @@
         <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform"/>
     </ImportGroup>
     <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+        <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform"/>
+    </ImportGroup>
+    <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'">
+        <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform"/>
+    </ImportGroup>
+    <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">
         <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform"/>
     </ImportGroup>
 
@@ -91,6 +119,44 @@
         </ClCompile>
         <Lib>
             <AdditionalOptions>/machine:x64 %(AdditionalOptions)</AdditionalOptions>
+        </Lib>
+    </ItemDefinitionGroup>
+    <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'">
+        <ClCompile>
+            <AdditionalIncludeDirectories>$(ProjectDir)include;$(ProjectDir)msbuild;$(ProjectDir).;$(ProjectDir)dnn;$(ProjectDir)celt;$(ProjectDir)silk;$(ProjectDir)silk\float;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+            <AdditionalOptions>/utf-8 /w44244 /w44305 /w44267 %(AdditionalOptions)</AdditionalOptions>
+            <LanguageStandard_C>stdc11</LanguageStandard_C>
+            <ObjectFileName>$(IntDir)%(RelativeDir)</ObjectFileName>
+            <WarningLevel>Level3</WarningLevel>
+            <MultiProcessorCompilation>true</MultiProcessorCompilation>
+            <Optimization>Disabled</Optimization>
+            <InlineFunctionExpansion>Disabled</InlineFunctionExpansion>
+            <ExceptionHandling></ExceptionHandling>
+            <PrecompiledHeader>NotUsing</PrecompiledHeader>
+            <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+            <PreprocessorDefinitions>_DEBUG;WIN32;_WINDOWS;OPUS_BUILD;ENABLE_HARDENING;DISABLE_DEBUG_FLOAT;USE_ALLOCA;HAVE_LRINT;HAVE_LRINTF;HAVE_CONFIG_H;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        </ClCompile>
+        <Lib>
+            <AdditionalOptions>/machine:ARM64 %(AdditionalOptions)</AdditionalOptions>
+        </Lib>
+    </ItemDefinitionGroup>
+    <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">
+        <ClCompile>
+            <AdditionalIncludeDirectories>$(ProjectDir)include;$(ProjectDir)msbuild;$(ProjectDir).;$(ProjectDir)dnn;$(ProjectDir)celt;$(ProjectDir)silk;$(ProjectDir)silk\float;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+            <AdditionalOptions>/utf-8 /w44244 /w44305 /w44267 %(AdditionalOptions)</AdditionalOptions>
+            <LanguageStandard_C>stdc11</LanguageStandard_C>
+            <ObjectFileName>$(IntDir)%(RelativeDir)</ObjectFileName>
+            <WarningLevel>Level3</WarningLevel>
+            <MultiProcessorCompilation>true</MultiProcessorCompilation>
+            <Optimization>MaxSpeed</Optimization>
+            <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+            <ExceptionHandling></ExceptionHandling>
+            <PrecompiledHeader>NotUsing</PrecompiledHeader>
+            <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+            <PreprocessorDefinitions>NDEBUG;WIN32;_WINDOWS;OPUS_BUILD;ENABLE_HARDENING;DISABLE_DEBUG_FLOAT;USE_ALLOCA;HAVE_LRINT;HAVE_LRINTF;HAVE_CONFIG_H;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        </ClCompile>
+        <Lib>
+            <AdditionalOptions>/machine:ARM64 %(AdditionalOptions)</AdditionalOptions>
         </Lib>
     </ItemDefinitionGroup>
 
@@ -338,6 +404,9 @@
         <ClCompile Include="silk\float\scale_vector_FLP.c"/>
         <ClCompile Include="silk\float\schur_FLP.c"/>
         <ClCompile Include="silk\float\sort_FLP.c"/>
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(Platform)'=='x64'">
         <ClCompile Include="celt\x86\x86cpu.c"/>
         <ClCompile Include="celt\x86\x86_celt_map.c"/>
         <ClCompile Include="silk\x86\x86_silk_map.c"/>

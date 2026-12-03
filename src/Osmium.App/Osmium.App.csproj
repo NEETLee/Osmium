@@ -14,8 +14,10 @@
         <SatelliteResourceLanguages>zh-CN;zh-Hans;en-US</SatelliteResourceLanguages>
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <ApplicationIcon>..\..\assets\osmium.ico</ApplicationIcon>
-        <Platforms>x64</Platforms>
-        <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+        <Platforms>x64;ARM64</Platforms>
+        <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+        <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+        <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
         <SelfContained>true</SelfContained>
         <UseWinUI>true</UseWinUI>
         <WindowsPackageType>None</WindowsPackageType>
@@ -26,7 +28,8 @@
         <PublishTrimmed>false</PublishTrimmed>
         <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
         <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
-        <PublishProfile>Properties\PublishProfiles\win-x64.pubxml</PublishProfile>
+        <PublishProfile Condition="'$(Platform)' == 'ARM64' or '$(RuntimeIdentifier)' == 'win-arm64'">Properties\PublishProfiles\win-arm64.pubxml</PublishProfile>
+        <PublishProfile Condition="'$(PublishProfile)' == ''">Properties\PublishProfiles\win-x64.pubxml</PublishProfile>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -132,9 +135,11 @@
 
     <Target Name="ResolveNativeRuntimeFiles" BeforeTargets="AssignTargetPaths">
         <PropertyGroup>
-            <OsmiumNativeBinDir Condition="Exists('..\..\native\bin\x64\$(Configuration)\OsmiumEngine.dll')">..\..\native\bin\x64\$(Configuration)</OsmiumNativeBinDir>
-            <OsmiumNativeBinDir Condition="'$(OsmiumNativeBinDir)' == '' and Exists('..\..\native\bin\x64\Release\OsmiumEngine.dll')">..\..\native\bin\x64\Release</OsmiumNativeBinDir>
-            <OsmiumNativeBinDir Condition="'$(OsmiumNativeBinDir)' == ''">..\..\native\build\bin\Release</OsmiumNativeBinDir>
+            <OsmiumNativePlatform Condition="'$(Platform)' == 'ARM64' or '$(RuntimeIdentifier)' == 'win-arm64'">ARM64</OsmiumNativePlatform>
+            <OsmiumNativePlatform Condition="'$(OsmiumNativePlatform)' == ''">x64</OsmiumNativePlatform>
+            <OsmiumNativeBinDir Condition="Exists('..\..\native\bin\$(OsmiumNativePlatform)\$(Configuration)\OsmiumEngine.dll')">..\..\native\bin\$(OsmiumNativePlatform)\$(Configuration)</OsmiumNativeBinDir>
+            <OsmiumNativeBinDir Condition="'$(OsmiumNativeBinDir)' == '' and Exists('..\..\native\bin\$(OsmiumNativePlatform)\Release\OsmiumEngine.dll')">..\..\native\bin\$(OsmiumNativePlatform)\Release</OsmiumNativeBinDir>
+            <OsmiumNativeBinDir Condition="'$(OsmiumNativeBinDir)' == '' and '$(OsmiumNativePlatform)' == 'x64'">..\..\native\build\bin\Release</OsmiumNativeBinDir>
         </PropertyGroup>
         <ItemGroup Condition="Exists('$(OsmiumNativeBinDir)\OsmiumEngine.dll')">
             <None Include="$(OsmiumNativeBinDir)\OsmiumEngine.dll"

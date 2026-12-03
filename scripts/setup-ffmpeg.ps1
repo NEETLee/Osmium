@@ -1,8 +1,10 @@
 [CmdletBinding()]
 param(
+    [ValidateSet("x64", "arm64")]
+    [string]$Arch = "x64",
     [string]$Repo = "OsmiumRemote/OsmiumFFmpeg",
     [string]$Tag = "n8.1.3-osmium.1",
-    [string]$Asset = "osmium-ffmpeg-n8.1-win64-lgpl-shared.zip",
+    [string]$Asset = "",
     [string]$Url = "",
     [switch]$SyncSdk,
     [switch]$Force,
@@ -13,8 +15,13 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+$archLower = $Arch.ToLowerInvariant()
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$ffmpegRoot = Join-Path $repoRoot "native\deps\ffmpeg"
+$ffmpegRoot = if ($archLower -eq "arm64") {
+    Join-Path $repoRoot "native\deps\ffmpeg-arm64"
+} else {
+    Join-Path $repoRoot "native\deps\ffmpeg"
+}
 $binDir = Join-Path $ffmpegRoot "bin"
 $incDir = Join-Path $ffmpegRoot "include"
 $libDir = Join-Path $ffmpegRoot "lib"
@@ -30,7 +37,26 @@ $requiredHeaders = @(
     "libswscale\swscale.h",
     "libswresample\swresample.h"
 )
-$btbnFallbackUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip"
+$defEntries = @(
+    @{ Name = "avcodec";    Dll = "avcodec-62.dll";   Def = "avcodec-62.def" },
+    @{ Name = "avutil";     Dll = "avutil-60.dll";    Def = "avutil-60.def" },
+    @{ Name = "swscale";    Dll = "swscale-9.dll";    Def = "swscale-9.def" },
+    @{ Name = "swresample"; Dll = "swresample-6.dll"; Def = "swresample-6.def" }
+)
+
+if ([string]::IsNullOrWhiteSpace($Asset)) {
+    $Asset = if ($archLower -eq "arm64") {
+        "osmium-ffmpeg-n8.1-winarm64-lgpl-shared.zip"
+    } else {
+        "osmium-ffmpeg-n8.1-win64-lgpl-shared.zip"
+    }
+}
+
+$btbnFallbackUrl = if ($archLower -eq "arm64") {
+    "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-winarm64-lgpl-shared-8.1.zip"
+} else {
+    "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip"
+}
 
 if ($FallbackBtbN) {
     $downloadUrl = $btbnFallbackUrl
@@ -44,6 +70,10 @@ elseif (-not [string]::IsNullOrWhiteSpace($Url)) {
         ""
     }
 }
+elseif ($archLower -eq "arm64") {
+    $downloadUrl = $btbnFallbackUrl
+    $checksumUrl = ""
+}
 elseif ($Tag -eq "latest") {
     $downloadUrl = "https://github.com/$Repo/releases/latest/download/$Asset"
     $checksumUrl = "$downloadUrl.sha256"
@@ -53,7 +83,7 @@ else {
     $checksumUrl = "$downloadUrl.sha256"
 }
 
-$expectedStamp = $downloadUrl
+$expectedStamp = "$archLower|$downloadUrl"
 
 function Set-FreshStampTimestamp {
     param([Parameter(Mandatory = $true)][string]$Path)
@@ -63,6 +93,32 @@ function Set-FreshStampTimestamp {
     $targetMtimeUtc = if ($scriptMtimeUtc -ge $nowUtc) { $scriptMtimeUtc.AddSeconds(1) } else { $nowUtc }
     (Get-Item -LiteralPath $Path).LastWriteTimeUtc = $targetMtimeUtc
     return $targetMtimeUtc
+}
+
+function Find-MsvcLibExe {
+    $cmd = Get-Command "lib.exe" -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $vswhere) {
+        $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null | Select-Object -First 1)
+        if ([string]::IsNullOrWhiteSpace($vsPath)) {
+            $vsPath = (& $vswhere -latest -products * -property installationPath 2>$null | Select-Object -First 1)
+        }
+        if (-not [string]::IsNullOrWhiteSpace($vsPath)) {
+            $msvcRoot = Join-Path $vsPath "VC\Tools\MSVC"
+            if (Test-Path $msvcRoot) {
+                $verDir = Get-ChildItem -Path $msvcRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1
+                if ($verDir) {
+                    foreach ($rel in @("bin\Hostx64\x64\lib.exe", "bin\Hostarm64\arm64\lib.exe", "bin\Hostx86\x86\lib.exe")) {
+                        $cand = Join-Path $verDir.FullName $rel
+                        if (Test-Path $cand) { return $cand }
+                    }
+                }
+            }
+        }
+    }
+    return $null
 }
 
 $missing = @()
@@ -84,9 +140,13 @@ if (Test-Path $stampPath) {
     }
 }
 
-if ($missing.Count -eq 0 -and $currentStamp -eq $expectedStamp -and -not $Force) {
+$legacyMatch = ($archLower -eq "x64" -and $currentStamp -eq $downloadUrl)
+if ($missing.Count -eq 0 -and ($currentStamp -eq $expectedStamp -or $legacyMatch) -and -not $Force) {
+    if ($legacyMatch) {
+        [System.IO.File]::WriteAllText($stampPath, $expectedStamp)
+    }
     Set-FreshStampTimestamp -Path $stampPath | Out-Null
-    Write-Host "FFmpeg SDK is already up to date in $ffmpegRoot ($expectedStamp)"
+    Write-Host "FFmpeg SDK ($archLower) is already up to date in $ffmpegRoot ($downloadUrl)"
     exit 0
 }
 
@@ -95,7 +155,7 @@ $tempBase = if (-not [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
 } else {
     [System.IO.Path]::GetTempPath()
 }
-$workDir = Join-Path $tempBase ("osmium-ffmpeg-setup-" + [Guid]::NewGuid().ToString("N"))
+$workDir = Join-Path $tempBase ("osmium-ffmpeg-setup-" + $archLower + "-" + [Guid]::NewGuid().ToString("N"))
 $zipPath = Join-Path $workDir "ffmpeg-shared.zip"
 $shaPath = Join-Path $workDir "ffmpeg-shared.zip.sha256"
 $extractDir = Join-Path $workDir "extracted"
@@ -157,7 +217,7 @@ function Invoke-DownloadFile {
 New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 
 try {
-    Write-Host "Downloading FFmpeg SDK archive from $downloadUrl"
+    Write-Host "Downloading FFmpeg SDK ($archLower) archive from $downloadUrl"
     Invoke-DownloadFile -SourceUrl $downloadUrl -DestinationPath $zipPath | Out-Null
 
     if (-not $SkipChecksum -and -not [string]::IsNullOrWhiteSpace($checksumUrl)) {
@@ -193,7 +253,6 @@ try {
     $srcLicensesDir = Join-Path $pkgRoot "licenses"
     $srcBuildInfo = Join-Path $pkgRoot "BUILD_INFO.txt"
 
-    # Validate archive contents completely before modifying native\deps\ffmpeg
     foreach ($dll in $requiredDlls) {
         if (-not (Test-Path (Join-Path $srcBin $dll))) {
             throw "Required FFmpeg runtime DLL '$dll' was not found in '$srcBin'"
@@ -231,6 +290,25 @@ try {
     Copy-Item -Path $srcLib -Destination $libDir -Recurse -Force
     Write-Host "Staged SDK import libraries -> $libDir"
 
+    if ($archLower -eq "arm64") {
+        $libExe = Find-MsvcLibExe
+        if ($libExe) {
+            foreach ($entry in $defEntries) {
+                $defPath = Join-Path $libDir $entry.Def
+                if (Test-Path $defPath) {
+                    $outLib = Join-Path $libDir "$($entry.Name).lib"
+                    $outExp = Join-Path $libDir "$($entry.Name).exp"
+                    & $libExe /nologo /machine:ARM64 "/def:$defPath" "/name:$($entry.Dll)" "/out:$outLib"
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "lib.exe failed generating ARM64 import library for $($entry.Def)"
+                    }
+                    if (Test-Path $outExp) { Remove-Item -Force $outExp }
+                    Write-Host "Regenerated MSVC ARM64 import library -> $outLib"
+                }
+            }
+        }
+    }
+
     if (Test-Path $srcLic) {
         Copy-Item -LiteralPath $srcLic -Destination (Join-Path $ffmpegRoot "LICENSE.txt") -Force
     }
@@ -248,7 +326,7 @@ try {
             $_.LastWriteTimeUtc = $freshUtc
         }
     }
-    Write-Host "FFmpeg SDK ready in $ffmpegRoot"
+    Write-Host "FFmpeg SDK ($archLower) ready in $ffmpegRoot"
 }
 finally {
     if (Test-Path $workDir) {

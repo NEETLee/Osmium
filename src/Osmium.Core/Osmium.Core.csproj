@@ -7,7 +7,7 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <Platforms>x64</Platforms>
+        <Platforms>x64;ARM64</Platforms>
         <RootNamespace>Osmium.Core</RootNamespace>
         <AssemblyName>Osmium.Core</AssemblyName>
         <Version>1.1.2</Version>

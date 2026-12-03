@@ -9,9 +9,12 @@ DriverVer=03/01/2026,1.3.1.0
 PnpLockdown=1
 
 [Manufacturer]
-%ManufacturerName%=Standard,NTamd64
+%ManufacturerName%=Standard,NTamd64,NTarm64
 
 [Standard.NTamd64]
+%DeviceName%=OsmiumVdd_Install,ROOT\OSMIUM\VDD
+
+[Standard.NTarm64]
 %DeviceName%=OsmiumVdd_Install,ROOT\OSMIUM\VDD
 
 [SourceDisksFiles]

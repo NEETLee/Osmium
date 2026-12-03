@@ -36,7 +36,6 @@ extern "C" {
 #include <condition_variable>
 #include <cstring>
 #include <deque>
-#include <intrin.h>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -114,7 +113,7 @@ namespace
 
             while (NowMicros() < targetUs)
             {
-                _mm_pause();
+                YieldProcessor();
             }
         }
 
@@ -1249,7 +1248,7 @@ namespace
                                     const uint64_t nowU = NowMicros();
                                     if (nowU >= nextLanSendUs) break;
                                     if (nextLanSendUs - nowU > 60ULL) SwitchToThread();
-                                    else _mm_pause();
+                                    else YieldProcessor();
                                 }
                             }
 
@@ -4382,8 +4381,11 @@ OSMIUM_API int32_t Osmium_GetDriverStatus(int32_t* outHasUsbIp, int32_t* outIsEl
 
 OSMIUM_API int32_t Osmium_InstallVirtualDrivers(void)
 {
-    bool usbOk = UsbIpVirtualDevices::EnsureDriverInstalled();
+    const std::wstring usbInf = DriverSetupHelper::GetDriversBaseDir() + L"\\usbip2_ude\\usbip2_ude.inf";
+    const bool hasUsbPkg = GetFileAttributesW(usbInf.c_str()) != INVALID_FILE_ATTRIBUTES;
+    bool usbOk = hasUsbPkg ? UsbIpVirtualDevices::EnsureDriverInstalled() : false;
     bool vddOk = VirtualDisplayManager::Instance().EnsureDriverInstalled();
+    if (!hasUsbPkg) return vddOk ? 1 : 0;
     return (usbOk && vddOk) ? 1 : (usbOk ? 1 : 0);
 }
 

@@ -494,7 +494,9 @@ native/build/
 native/bin/
 native/lib/
 native/deps/ffmpeg/
+native/deps/ffmpeg-arm64/
 native/osmium-engine/obj/
+native/osmium-vdd/obj/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake

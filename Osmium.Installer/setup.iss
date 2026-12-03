@@ -1,13 +1,33 @@
-﻿#define AppName       "Osmium"
+﻿#ifndef TargetArch
+  #define TargetArch "x64"
+#endif
+#if TargetArch == "arm64"
+  #define TargetPlatform "ARM64"
+  #define TargetRid "win-arm64"
+  #define AllowedArch "arm64"
+  #define Install64Arch "arm64"
+  #define OutputArchSuffix "_arm64"
+#else
+  #define TargetPlatform "x64"
+  #define TargetRid "win-x64"
+  #define AllowedArch "x64compatible"
+  #define Install64Arch "x64compatible"
+  #define OutputArchSuffix ""
+#endif
+#define AppName       "Osmium"
 #define AppVersion    "1.3.0.0"
 #define AppVersionNum "1.3.0.0"
 #define AppPublisher  "Osmium"
 #define AppExe        "Osmium.exe"
 #define AppId         "{{D84B93F2-6C1E-4A95-8B27-5E3C1094F6A2}"
-#define SrcDir        "..\src\Osmium.App\bin\x64\Release\net8.0-windows10.0.26100.0\win-x64"
+#ifndef SrcDir
+  #define SrcDir      "..\src\Osmium.App\bin\" + TargetPlatform + "\Release\net8.0-windows10.0.26100.0\" + TargetRid
+#endif
 #define IconFile      "..\assets\osmium.ico"
 #define FontName      "Microsoft YaHei UI"
-#define OutDir        "installer"
+#ifndef OutDir
+  #define OutDir      "installer"
+#endif
 
 [Setup]
 AppId={#AppId}
@@ -27,13 +47,13 @@ DisableDirPage=no
 DisableReadyPage=no
 ShowLanguageDialog=no
 
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed={#AllowedArch}
+ArchitecturesInstallIn64BitMode={#Install64Arch}
 PrivilegesRequired=admin
 MinVersion=10.0.19041
 
 OutputDir={#OutDir}
-OutputBaseFilename={#AppName}_Setup_v{#AppVersion}
+OutputBaseFilename={#AppName}_Setup_v{#AppVersion}{#OutputArchSuffix}
 Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
