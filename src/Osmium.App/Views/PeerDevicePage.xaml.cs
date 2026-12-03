@@ -1,6 +1,7 @@
 using System.Numerics;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
@@ -168,6 +169,8 @@ public sealed partial class PeerDevicePage : Page
     private void ApplyLocalization()
     {
         MenuConnectItem.Text = LocalizationService.GetString("Peer_ConnectAction");
+        AutomationProperties.SetName(WallpaperConnectBtn, MenuConnectItem.Text);
+        ToolTipService.SetToolTip(WallpaperConnectBtn, MenuConnectItem.Text);
         MenuViewOnlyItem.Text = LocalizationService.GetString("Peer_ViewOnlyAction");
         MenuRenameItem.Text = LocalizationService.GetString("Set_DeviceRenameTitle");
         MenuCopyIdItem.Text = LocalizationService.GetString("Peer_CopyIdAction");

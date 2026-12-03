@@ -81,11 +81,13 @@ class DeviceHero extends StatelessWidget {
     required this.wallpaper,
     required this.actions,
     required this.more,
+    this.wallpaperAction,
     this.overlayTitle,
     this.overlaySince,
   });
 
   final String? wallpaper;
+  final DockAction? wallpaperAction;
   final String? overlayTitle;
   final DateTime? overlaySince;
   final List<DockAction> actions;
@@ -95,6 +97,7 @@ class DeviceHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final brand = OsmiumMacTheme.brand(context);
     final divider = OsmiumMacTheme.divider(context);
+    final action = wallpaperAction;
     Widget vline() => Container(
       width: 1,
       margin: const EdgeInsets.symmetric(vertical: 10),
@@ -154,6 +157,26 @@ class DeviceHero extends StatelessWidget {
                         ),
                         _Elapsed(since: overlaySince ?? DateTime.now()),
                       ],
+                    ),
+                  ),
+                if (action != null && action.onPressed != null)
+                  Semantics(
+                    label: action.label,
+                    button: true,
+                    onTap: action.onPressed,
+                    child: GlassFocus(
+                      onActivate: action.onPressed,
+                      child: MacosTooltip(
+                        message: action.label,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            excludeFromSemantics: true,
+                            onTap: action.onPressed,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
               ],

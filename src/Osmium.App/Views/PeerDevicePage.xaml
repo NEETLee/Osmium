@@ -150,6 +150,12 @@
                                            HorizontalAlignment="Center" />
                             </StackPanel>
                         </Border>
+
+                        <Button x:Name="WallpaperConnectBtn"
+                                Style="{StaticResource OsmiumHeroDockButtonStyle}"
+                                Padding="0"
+                                IsEnabled="{Binding IsEnabled, ElementName=DockConnectBtn, Mode=OneWay}"
+                                Click="ConnectInteractive_Click" />
                     </Grid>
 
                     <Border Grid.Row="1"

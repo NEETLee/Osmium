@@ -1,8 +1,11 @@
 import 'dart:ffi' show Pointer, Void;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:macos_glass/macos_glass.dart';
+import 'package:macos_ui/macos_ui.dart';
 import 'package:osmium_mac/app.dart';
 import 'package:osmium_mac/core/input/hid_key_map.dart';
 import 'package:osmium_mac/core/models/host_status.dart';
@@ -16,6 +19,7 @@ import 'package:osmium_mac/services/signaling/signaling_client.dart';
 import 'package:osmium_mac/services/storage/secure_storage_service.dart';
 import 'package:osmium_mac/services/storage/settings_repository.dart';
 import 'package:osmium_mac/state/app_controller.dart';
+import 'package:osmium_mac/ui/devices/device_hero.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _WallpaperPicker extends PlatformBridge {
@@ -68,6 +72,54 @@ class _TestSession extends RemoteSessionController {
 }
 
 void main() {
+  testWidgets('device wallpaper activates only the enabled connect action', (
+    tester,
+  ) async {
+    var connections = 0;
+    var viewOnly = 0;
+    Future<void> showHero({required bool canConnect}) => tester.pumpWidget(
+      MacosApp(
+        home: GlassTheme(
+          data: GlassThemeData.light(),
+          child: Center(
+            child: SizedBox(
+              width: 400,
+              child: DeviceHero(
+                wallpaper: null,
+                wallpaperAction: DockAction(
+                  CupertinoIcons.desktopcomputer,
+                  '远程控制',
+                  canConnect ? () => connections++ : null,
+                ),
+                actions: [
+                  DockAction(CupertinoIcons.eye, '仅观看', () => viewOnly++),
+                ],
+                more: const [],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<void> tapWallpaper() {
+      final hero = tester.getRect(find.byType(DeviceHero));
+      return tester.tapAt(Offset(hero.center.dx, hero.top + 100));
+    }
+
+    await showHero(canConnect: true);
+    await tapWallpaper();
+    expect(connections, 1);
+
+    await tester.tap(find.text('仅观看'));
+    expect(viewOnly, 1);
+    expect(connections, 1);
+
+    await showHero(canConnect: false);
+    await tapWallpaper();
+    expect(connections, 1);
+  });
+
   test('privacy wallpaper only applies to an opted-in input session', () {
     const wallpaper = '/local/privacy-wallpaper.jpg';
     const settings = OsmiumSettings(
