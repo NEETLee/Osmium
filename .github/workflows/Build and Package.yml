@@ -64,13 +64,13 @@ jobs:
 
           case "${INPUT_ARCH}" in
             x64)
-              matrix='{"include":[{"arch":"x64","platform":"x64","rid":"win-x64","wdk_pkg":"microsoft.windows.wdk.x64"}]}'
+              matrix='{"rid":["win-x64"]}'
               ;;
             arm64)
-              matrix='{"include":[{"arch":"arm64","platform":"ARM64","rid":"win-arm64","wdk_pkg":"microsoft.windows.wdk.arm64"}]}'
+              matrix='{"rid":["win-arm64"]}'
               ;;
             *)
-              matrix='{"include":[{"arch":"x64","platform":"x64","rid":"win-x64","wdk_pkg":"microsoft.windows.wdk.x64"},{"arch":"arm64","platform":"ARM64","rid":"win-arm64","wdk_pkg":"microsoft.windows.wdk.arm64"}]}'
+              matrix='{"rid":["win-x64","win-arm64"]}'
               ;;
           esac
 
@@ -81,12 +81,17 @@ jobs:
           echo "::notice::Osmium commit: ${sha} (${short_sha}), version: v${version}, target: ${INPUT_ARCH}"
 
   build-native:
-    name: Build OsmiumEngine (${{ matrix.rid }})
+    name: Build OsmiumEngine
     needs: prepare
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    env:
+      TARGET_RID: ${{ matrix.rid }}
+      TARGET_ARCH: ${{ matrix.rid == 'win-arm64' && 'arm64' || 'x64' }}
+      TARGET_PLATFORM: ${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}
+      WDK_PKG: ${{ matrix.rid == 'win-arm64' && 'microsoft.windows.wdk.arm64' || 'microsoft.windows.wdk.x64' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -94,15 +99,15 @@ jobs:
       - name: Prepare FFmpeg SDK
         shell: pwsh
         run: |
-          & scripts/setup-ffmpeg.ps1 -Arch ${{ matrix.arch }}
+          & scripts/setup-ffmpeg.ps1 -Arch $env:TARGET_ARCH
 
       - name: Ensure WDK libraries for OsmiumVdd
         id: wdk
         shell: pwsh
         run: |
           $kitRoot = "C:\Program Files (x86)\Windows Kits\10"
-          $wdfLib = Join-Path $kitRoot "Lib\wdf\umdf\${{ matrix.arch }}\2.25\WdfDriverStubUm.lib"
-          $iddLib = Join-Path $kitRoot "Lib\10.0.26100.0\um\${{ matrix.arch }}\iddcx\1.4\iddcxstub.lib"
+          $wdfLib = Join-Path $kitRoot "Lib\wdf\umdf\$($env:TARGET_ARCH)\2.25\WdfDriverStubUm.lib"
+          $iddLib = Join-Path $kitRoot "Lib\10.0.26100.0\um\$($env:TARGET_ARCH)\iddcx\1.4\iddcxstub.lib"
           $inf2cat = Join-Path $kitRoot "bin\10.0.26100.0\x86\Inf2Cat.exe"
           if ((Test-Path $wdfLib) -and (Test-Path $iddLib) -and (Test-Path $inf2cat)) {
               Write-Output "Using preinstalled WDK at $kitRoot"
@@ -111,10 +116,10 @@ jobs:
           }
 
           $wdkVer = "10.0.26100.6584"
-          $pkg = "${{ matrix.wdk_pkg }}"
+          $pkg = $env:WDK_PKG
           $url = "https://api.nuget.org/v3-flatcontainer/$pkg/$wdkVer/$pkg.$wdkVer.nupkg"
-          $zipPath = Join-Path $env:RUNNER_TEMP "wdk-${{ matrix.arch }}.zip"
-          $extractDir = Join-Path $env:RUNNER_TEMP "wdk-${{ matrix.arch }}"
+          $zipPath = Join-Path $env:RUNNER_TEMP "wdk-$($env:TARGET_ARCH).zip"
+          $extractDir = Join-Path $env:RUNNER_TEMP "wdk-$($env:TARGET_ARCH)"
           Write-Output "Downloading WDK NuGet package from $url"
           curl.exe -fSL --retry 3 --retry-delay 5 -o $zipPath $url
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -129,15 +134,19 @@ jobs:
           msbuild-architecture: x64
 
       - name: Build OsmiumVdd
-        run: msbuild native\osmium-vdd\OsmiumVdd.vcxproj /m /p:Configuration=${{ env.BUILD_CONFIGURATION }} /p:Platform=${{ matrix.platform }} /p:WdkRoot="${{ steps.wdk.outputs.wdk_root }}"
+        shell: pwsh
+        run: msbuild native\osmium-vdd\OsmiumVdd.vcxproj /m /p:Configuration=$env:BUILD_CONFIGURATION /p:Platform=$env:TARGET_PLATFORM /p:WdkRoot="$($env:WDK_ROOT)"
+        env:
+          WDK_ROOT: ${{ steps.wdk.outputs.wdk_root }}
 
       - name: Build OsmiumEngine (SDL3 + Opus + Native Engine)
-        run: msbuild native\osmium-engine\OsmiumEngine.vcxproj /m /p:Configuration=${{ env.BUILD_CONFIGURATION }} /p:Platform=${{ matrix.platform }}
+        shell: pwsh
+        run: msbuild native\osmium-engine\OsmiumEngine.vcxproj /m /p:Configuration=$env:BUILD_CONFIGURATION /p:Platform=$env:TARGET_PLATFORM
 
       - name: Verify native runtime outputs
         shell: pwsh
         run: |
-          $outDir = "native\bin\${{ matrix.platform }}\${{ env.BUILD_CONFIGURATION }}"
+          $outDir = "native\bin\$($env:TARGET_PLATFORM)\$($env:BUILD_CONFIGURATION)"
           $requiredFiles = @(
               "OsmiumEngine.dll",
               "SDL3.dll",
@@ -150,7 +159,7 @@ jobs:
               "drivers\osmium_vdd\OsmiumVdd.inf",
               "drivers\osmium_vdd\osmiumvdd.cat"
           )
-          if ("${{ matrix.arch }}" -eq "x64") {
+          if ($env:TARGET_ARCH -eq "x64") {
               $requiredFiles += "drivers\usbip2_ude\usbip2_ude.sys"
           }
           foreach ($rel in $requiredFiles) {
@@ -162,7 +171,7 @@ jobs:
               Write-Output "Verified $full"
           }
 
-          $expectedMachine = if ("${{ matrix.arch }}" -eq "arm64") { 0xAA64 } else { 0x8664 }
+          $expectedMachine = if ($env:TARGET_ARCH -eq "arm64") { 0xAA64 } else { 0x8664 }
           foreach ($bin in @("OsmiumEngine.dll", "SDL3.dll", "avcodec-62.dll", "drivers\osmium_vdd\OsmiumVdd.dll")) {
               $full = Join-Path $outDir $bin
               $bytes = [System.IO.File]::ReadAllBytes($full)
@@ -179,18 +188,22 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: native-build-${{ matrix.rid }}
-          path: native/bin/${{ matrix.platform }}/${{ env.BUILD_CONFIGURATION }}
+          path: native/bin/${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}/${{ env.BUILD_CONFIGURATION }}
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
 
   build-app:
-    name: Build Osmium.App (${{ matrix.rid }})
+    name: Build Osmium.App
     needs: [prepare, build-native]
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    env:
+      TARGET_RID: ${{ matrix.rid }}
+      TARGET_ARCH: ${{ matrix.rid == 'win-arm64' && 'arm64' || 'x64' }}
+      TARGET_PLATFORM: ${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -199,7 +212,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: native-build-${{ matrix.rid }}
-          path: native/bin/${{ matrix.platform }}/${{ env.BUILD_CONFIGURATION }}
+          path: native/bin/${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}/${{ env.BUILD_CONFIGURATION }}
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -207,22 +220,23 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Build Osmium.App
-        run: dotnet build src\Osmium.App\Osmium.App.csproj -c ${{ env.BUILD_CONFIGURATION }} /p:Platform="${{ matrix.platform }}" /p:RuntimeIdentifier="${{ matrix.rid }}"
+        shell: pwsh
+        run: dotnet build src\Osmium.App\Osmium.App.csproj -c $env:BUILD_CONFIGURATION /p:Platform="$($env:TARGET_PLATFORM)" /p:RuntimeIdentifier="$($env:TARGET_RID)"
 
       - name: Locate and verify build output directory
         id: locate
         shell: pwsh
         run: |
-          $rootBin = "src\Osmium.App\bin\${{ matrix.platform }}\${{ env.BUILD_CONFIGURATION }}"
+          $rootBin = "src\Osmium.App\bin\$($env:TARGET_PLATFORM)\$($env:BUILD_CONFIGURATION)"
           $dir = Get-ChildItem -Path $rootBin -Recurse -Directory |
                  Where-Object {
                      $_.FullName -match "net8.0-windows" -and
-                     $_.FullName -match "${{ matrix.rid }}" -and
+                     $_.FullName -match [regex]::Escape($env:TARGET_RID) -and
                      (Test-Path (Join-Path $_.FullName "Osmium.exe"))
                  } |
                  Select-Object -First 1
           if (-not $dir) {
-              Write-Output "::error::Failed to locate Osmium.App build output directory for ${{ matrix.rid }} under $rootBin"
+              Write-Output "::error::Failed to locate Osmium.App build output directory for $($env:TARGET_RID) under $rootBin"
               exit 1
           }
 
@@ -239,7 +253,7 @@ jobs:
               "drivers\osmium_vdd\OsmiumVdd.inf",
               "drivers\osmium_vdd\osmiumvdd.cat"
           )
-          if ("${{ matrix.arch }}" -eq "x64") {
+          if ($env:TARGET_ARCH -eq "x64") {
               $requiredFiles += "drivers\usbip2_ude\usbip2_ude.sys"
           }
           foreach ($rel in $requiredFiles) {
@@ -250,7 +264,7 @@ jobs:
               }
           }
 
-          $expectedMachine = if ("${{ matrix.arch }}" -eq "arm64") { 0xAA64 } else { 0x8664 }
+          $expectedMachine = if ($env:TARGET_ARCH -eq "arm64") { 0xAA64 } else { 0x8664 }
           $exePath = Join-Path $dir.FullName "Osmium.exe"
           $bytes = [System.IO.File]::ReadAllBytes($exePath)
           $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
@@ -262,7 +276,7 @@ jobs:
 
           $relPath = [System.IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $dir.FullName).Replace('\', '/')
           "output_dir=$relPath" >> $env:GITHUB_OUTPUT
-          Write-Output "Build output directory (${{ matrix.rid }}): $relPath"
+          Write-Output "Build output directory ($($env:TARGET_RID)): $relPath"
 
       - name: Upload app build output
         uses: actions/upload-artifact@v4
@@ -274,12 +288,16 @@ jobs:
           retention-days: 1
 
   package-installer:
-    name: Package Installer (${{ matrix.rid }})
+    name: Package Installer
     needs: [prepare, build-app]
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    env:
+      TARGET_RID: ${{ matrix.rid }}
+      TARGET_ARCH: ${{ matrix.rid == 'win-arm64' && 'arm64' || 'x64' }}
+      TARGET_PLATFORM: ${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -288,7 +306,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: app-build-${{ matrix.rid }}
-          path: src/Osmium.App/bin/${{ matrix.platform }}/${{ env.BUILD_CONFIGURATION }}/net8.0-windows10.0.26100.0/${{ matrix.rid }}
+          path: src/Osmium.App/bin/${{ matrix.rid == 'win-arm64' && 'ARM64' || 'x64' }}/${{ env.BUILD_CONFIGURATION }}/net8.0-windows10.0.26100.0/${{ matrix.rid }}
 
       - name: Ensure Inno Setup is installed
         shell: pwsh
@@ -299,7 +317,7 @@ jobs:
 
       - name: Compile Inno Setup script
         shell: pwsh
-        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DTargetArch=${{ matrix.arch }} Osmium.Installer\setup.iss'
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DTargetArch=$($env:TARGET_ARCH)" Osmium.Installer\setup.iss'
 
       - name: Stage installer artifact
         id: meta
@@ -313,7 +331,7 @@ jobs:
 
           $shortSha = "${{ needs.prepare.outputs.short_sha }}"
           $version = "${{ needs.prepare.outputs.version }}"
-          $rid = "${{ matrix.rid }}"
+          $rid = $env:TARGET_RID
           $newExeName = "$($exeFile.BaseName)-${shortSha}.exe"
           $artifactName = "Osmium-Installer-${rid}-v${version}-${shortSha}"
 
@@ -337,7 +355,7 @@ jobs:
           if-no-files-found: error
 
   package-portable:
-    name: Package Portable ZIP (${{ matrix.rid }})
+    name: Package Portable ZIP
     needs: [prepare, build-app]
     runs-on: ubuntu-latest
     strategy:
@@ -353,6 +371,8 @@ jobs:
       - name: Clean debug symbols and create portable ZIP
         id: pack
         shell: bash
+        env:
+          TARGET_RID: ${{ matrix.rid }}
         run: |
           find portable -type f \( -name "*.pdb" -o -name "*.lib" -o -name "*.exp" -o -name "*.xml" \) -delete
           find portable -maxdepth 1 -name "BuildHost-*" -exec rm -rf {} +
@@ -360,7 +380,7 @@ jobs:
 
           version="${{ needs.prepare.outputs.version }}"
           short_sha="${{ needs.prepare.outputs.short_sha }}"
-          rid="${{ matrix.rid }}"
+          rid="${TARGET_RID}"
           zip_name="Osmium-Portable-${rid}-v${version}-${short_sha}.zip"
           artifact_name="Osmium-Portable-${rid}-v${version}-${short_sha}"
 

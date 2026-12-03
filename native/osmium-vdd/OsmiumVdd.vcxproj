@@ -194,7 +194,7 @@
         <MakeDir Directories="$(VddPkgDir);$(VddBinPkgDir)"/>
         <Copy SourceFiles="$(TargetPath);$(ProjectDir)OsmiumVdd.inf" DestinationFolder="$(VddPkgDir)"/>
         <Exec Condition="Exists('$(WdkSignTool)') and Exists('$(WdkInf2Cat)')"
-              Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -Command &quot;$c = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq 'CN=Osmium Virtual Display Driver' } | Select-Object -First 1; if (-not $c) { $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Osmium Virtual Display Driver' -CertStoreLocation 'Cert:\CurrentUser\My' -HashAlgorithm SHA256 -KeyLength 2048 -NotAfter (Get-Date).AddYears(15) }; &amp; '$(WdkSignTool)' sign /s My /sha1 $c.Thumbprint /fd SHA256 '$(VddPkgDir)\OsmiumVdd.dll'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; &amp; '$(WdkInf2Cat)' /driver:'$(VddPkgDir)' /os:$(VddInf2CatOs) /uselocaltime; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; &amp; '$(WdkSignTool)' sign /s My /sha1 $c.Thumbprint /fd SHA256 '$(VddPkgDir)\osmiumvdd.cat'; exit $LASTEXITCODE&quot;"/>
+              Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)..\..\scripts\sign-vdd.ps1&quot; -DriverDir &quot;$(VddPkgDir)&quot; -SignTool &quot;$(WdkSignTool)&quot; -Inf2Cat &quot;$(WdkInf2Cat)&quot; -Inf2CatOs &quot;$(VddInf2CatOs)&quot;"/>
         <Copy SourceFiles="$(VddPkgDir)\OsmiumVdd.dll;$(VddPkgDir)\OsmiumVdd.inf;$(VddPkgDir)\osmiumvdd.cat"
               Condition="Exists('$(VddPkgDir)\osmiumvdd.cat')"
               DestinationFolder="$(VddBinPkgDir)"/>
