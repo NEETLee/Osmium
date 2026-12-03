@@ -67,7 +67,10 @@ public sealed class AuxTransferChannel : IDisposable
     private const byte KindTransferCancel = 14;
 
     private const int ChunkPayloadSize = 1160;
-    private const int WindowSize = 64;
+    // ~300 KB in flight so WAN throughput is not capped by RTT (64 chunks ≈ 9 Mbps at 40 ms).
+    private const int WindowSize = 256;
+    // The ACK's SACK mask covers BaseSeq+1..BaseSeq+64; chunks past it are resent only once in range.
+    private const int SackRange = 64;
     private const int MaxManifestBytes = 4 * 1024 * 1024;
     private const int MaxDecompressedImageBytes = 64 * 1024 * 1024;
     private const int StartRetransmitMs = 180;
@@ -143,7 +146,7 @@ public sealed class AuxTransferChannel : IDisposable
         _log = log;
         _startRetransmitMs = reliableUnderlyingTransport ? 600 : StartRetransmitMs;
         _chunkRetransmitMs = reliableUnderlyingTransport ? 600 : ChunkRetransmitMs;
-        _maxBurst = reliableUnderlyingTransport ? 20 : 10;
+        _maxBurst = reliableUnderlyingTransport ? 20 : 24;
         _nextTransferSeq = isController ? 1 : 2;
 
         _pumpThread = new Thread(PumpLoop)
@@ -494,7 +497,8 @@ public sealed class AuxTransferChannel : IDisposable
                     uint windowEnd = (uint)Math.Min((long)tr.TotalChunks, (long)tr.BaseSeq + WindowSize);
 
 
-                    for (uint seq = tr.BaseSeq; seq < tr.NextReadSeq && sentInTick < maxBurst; seq++)
+                    uint retransmitEnd = (uint)Math.Min((long)tr.NextReadSeq, (long)tr.BaseSeq + SackRange + 1);
+                    for (uint seq = tr.BaseSeq; seq < retransmitEnd && sentInTick < maxBurst; seq++)
                     {
                         if (tr.InFlight.TryGetValue(seq, out var entry) && !entry.Acked &&
                             now - entry.LastSentMs >= _chunkRetransmitMs)

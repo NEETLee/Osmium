@@ -53,11 +53,6 @@ public sealed partial class PeerDevicePage : Page
         _appliedWallpaperIdentity = identity;
 
         ApplyHeroWallpaperWithTransition(src);
-
-        var blurred = isBlurred ? src : await WallpaperHelper.GetHeroWallpaperVariantAsync(
-            isDark, grayscale: isOffline, blur: true, preferSecondary: true, decodeWidth: 1280,
-            customImagePath: cachedPath);
-        if (version == _wallpaperVersion) WallpaperBlurImage.Source = blurred;
     }
 
     private void ApplyHeroWallpaperWithTransition(ImageSource targetSource)

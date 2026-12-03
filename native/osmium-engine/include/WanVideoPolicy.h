@@ -13,14 +13,12 @@ namespace osmium::video
         int fps;
     };
 
+    // WAN keeps the user's resolution; bitrate alone adapts to the path.
     inline constexpr WanVideoProfile kWanVideoProfiles[] = {
-        // Below the start bitrate only; at or above it the user's resolution is kept.
-        {250, 426, 240, 15},
-        {450, 640, 360, 24},
         {0, 0, 0, 0},
     };
-    inline constexpr int kWanFullProfile = 2;
-    inline constexpr int kWanMinBitrateKbps = 180;
+    inline constexpr int kWanFullProfile = 0;
+    inline constexpr int kWanMinBitrateKbps = 500;
     inline constexpr int kWanStartBitrateKbps = 500;
 
     constexpr int DecreaseWanBitrateKbps(int bitrateKbps, int percent)
@@ -50,7 +48,7 @@ namespace osmium::video
 
     constexpr uint64_t WanPacingRateKbps(int bitrateKbps, int congestionLevel)
     {
-        const auto rateKbps = static_cast<uint64_t>((std::max)(kWanMinBitrateKbps, bitrateKbps));
+        const auto rateKbps = static_cast<uint64_t>((std::max)(600, bitrateKbps));
         if (congestionLevel >= 2) return rateKbps;
         if (congestionLevel == 1) return rateKbps * 12 / 10;
         return rateKbps * 15 / 10;

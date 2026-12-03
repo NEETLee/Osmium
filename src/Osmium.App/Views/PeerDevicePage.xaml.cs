@@ -1,5 +1,4 @@
 using System.Numerics;
-using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -33,9 +32,6 @@ public sealed partial class PeerDevicePage : Page
     private readonly DispatcherTimer _durationTimer = new();
     private readonly DispatcherTimer _cooldownTimer = new();
     private readonly HeroCardShadowController _heroShadow = new();
-    private CompositionVisualSurface? _wallpaperGlassSurface;
-    private CompositionVisualSurface? _wallpaperGlassMask;
-    private SpriteVisual? _wallpaperGlassMaskVisual;
     private Action<string>? _activeStageSink;
     private Action? _activeStreamStartedSink;
 
@@ -143,10 +139,7 @@ public sealed partial class PeerDevicePage : Page
         => DispatcherQueue.TryEnqueue(() => _activeStreamStartedSink?.Invoke());
 
     private void HeroCardClipGrid_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        UpdateHeroRoundedClip();
-        if (_wallpaperGlassSurface != null) UpdateWallpaperGlass();
-    }
+        => UpdateHeroRoundedClip();
 
     private void UpdateHeroRoundedClip()
     {
@@ -208,9 +201,7 @@ public sealed partial class PeerDevicePage : Page
 
     private void WallpaperConnectBtn_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
-        if (!WallpaperConnectBtn.IsEnabled) return;
-        UpdateWallpaperGlass();
-        SetWallpaperHover(true);
+        if (WallpaperConnectBtn.IsEnabled) SetWallpaperHover(true);
     }
 
     private void WallpaperConnectBtn_PointerExited(object sender, PointerRoutedEventArgs e)
@@ -226,45 +217,6 @@ public sealed partial class PeerDevicePage : Page
     {
         WallpaperConnectPrompt.Opacity = hovered ? 1 : 0;
         WallpaperStatusLayer.Opacity = hovered ? 0 : 1;
-    }
-
-    private void UpdateWallpaperGlass()
-    {
-        var size = new Vector2((float)HeroWallpaperArea.ActualWidth, (float)HeroWallpaperArea.ActualHeight);
-        if (size.X <= 0 || size.Y <= 0) return;
-
-        if (_wallpaperGlassSurface == null)
-        {
-            // The visual surface samples the layer without its parent's zero opacity.
-            Visual source = ElementCompositionPreview.GetElementVisual(WallpaperGlassSource);
-            Compositor compositor = source.Compositor;
-
-            var fade = compositor.CreateLinearGradientBrush();
-            fade.StartPoint = new Vector2(0, 0);
-            fade.EndPoint = new Vector2(0, 1);
-            fade.ColorStops.Add(compositor.CreateColorGradientStop(0.5f, Colors.Transparent));
-            fade.ColorStops.Add(compositor.CreateColorGradientStop(0.78f, ColorHelper.FromArgb(200, 255, 255, 255)));
-            fade.ColorStops.Add(compositor.CreateColorGradientStop(1f, ColorHelper.FromArgb(240, 255, 255, 255)));
-
-            _wallpaperGlassMaskVisual = compositor.CreateSpriteVisual();
-            _wallpaperGlassMaskVisual.Brush = fade;
-            _wallpaperGlassMask = compositor.CreateVisualSurface();
-            _wallpaperGlassMask.SourceVisual = _wallpaperGlassMaskVisual;
-            _wallpaperGlassSurface = compositor.CreateVisualSurface();
-            _wallpaperGlassSurface.SourceVisual = source;
-
-            var glass = compositor.CreateMaskBrush();
-            glass.Mask = compositor.CreateSurfaceBrush(_wallpaperGlassMask);
-            glass.Source = compositor.CreateSurfaceBrush(_wallpaperGlassSurface);
-            var visual = compositor.CreateSpriteVisual();
-            visual.RelativeSizeAdjustment = Vector2.One;
-            visual.Brush = glass;
-            ElementCompositionPreview.SetElementChildVisual(WallpaperGlassHost, visual);
-        }
-
-        _wallpaperGlassMaskVisual!.Size = size;
-        _wallpaperGlassMask!.SourceSize = size;
-        _wallpaperGlassSurface.SourceSize = size;
     }
 
     private void UpdateDockCooldownState()
