@@ -1,5 +1,6 @@
 #include "VideoReassembler.h"
 #include "OsmiumFec.h"
+#include "VideoKeyframeRepair.h"
 
 #include <algorithm>
 #include <cstring>
@@ -55,10 +56,10 @@ namespace osmium::mobile
             pf.colorFlags = colorFlags;
             pf.captureTimeUs = captureTimeUs;
             pf.firstSeenMs = nowMs;
+            pf.lastChunkMs = nowMs;
             pf.receivedMask.assign(totalChunks, 0);
         }
         if (pf.totalChunks != totalChunks) return nullptr;
-        pf.lastChunkMs = nowMs;
         return &pf;
     }
 
@@ -236,6 +237,7 @@ namespace osmium::mobile
 
         pf.receivedMask[hdr->chunkIndex] = 1;
         pf.receivedCount++;
+        pf.lastChunkMs = nowMs;
 
         if (pf.receivedCount != pf.totalChunks)
         {
@@ -319,6 +321,7 @@ namespace osmium::mobile
         std::memcpy(blk->parity.data() + static_cast<size_t>(hdr->parityIndex) * stride, dataPtr, stride);
         blk->parityMask[hdr->parityIndex] = 1;
         blk->parityReceived++;
+        pf.lastChunkMs = nowMs;
 
         TryRecoverBlock(pf, *blk);
         if (pf.receivedCount != pf.totalChunks)
@@ -332,8 +335,7 @@ namespace osmium::mobile
                                                  proto::VideoKeyChunkNackPayload& out, bool& outFirstAttempt)
     {
         // Same timing as the desktop client: NACK once the keyframe goes idle (sooner when newer
-        // frames already overtook it), retry after about one RTT, at most 5 rounds; the key stale
-        // timeout (rtt*4+350ms) bounds the whole repair.
+        // frames already overtook it), retry after about one RTT, at most 5 rounds.
         const uint64_t rtt = rttMs;
         const uint64_t reorderTriggerMs = std::clamp<uint64_t>(rtt / 5ULL + 20ULL, 25ULL, 55ULL);
         const uint64_t stallTriggerMs = std::clamp<uint64_t>(rtt / 2ULL + 75ULL, 90ULL, 220ULL);
@@ -372,12 +374,14 @@ namespace osmium::mobile
     bool VideoReassembler::PurgeStale(uint64_t nowMs, uint32_t rttMs)
     {
         const uint64_t pTimeoutMs = std::clamp<uint64_t>(static_cast<uint64_t>(rttMs) * 3ULL + 100ULL, 150ULL, 650ULL);
-        const uint64_t keyTimeoutMs = std::clamp<uint64_t>(static_cast<uint64_t>(rttMs) * 4ULL + 350ULL, 500ULL, 1400ULL);
         bool purged = false;
         for (auto it = m_Pending.begin(); it != m_Pending.end();)
         {
-            const uint64_t timeoutMs = it->second.isKeyFrame ? keyTimeoutMs : pTimeoutMs;
-            if (nowMs > it->second.firstSeenMs && (nowMs - it->second.firstSeenMs) > timeoutMs)
+            const auto& frame = it->second;
+            const uint64_t deadlineMs = frame.isKeyFrame
+                ? video::KeyframeRepairDeadlineMs(frame.firstSeenMs, frame.lastChunkMs, frame.lastNackMs, rttMs)
+                : frame.firstSeenMs + pTimeoutMs;
+            if (nowMs > deadlineMs)
             {
                 it = m_Pending.erase(it);
                 purged = true;

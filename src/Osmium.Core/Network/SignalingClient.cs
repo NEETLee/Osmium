@@ -1335,7 +1335,7 @@ public sealed partial class SignalingClient : IDisposable
     }
 
     private static readonly string[] LocalTransportCaps =
-        ["kcp-v1", "audio-sep-v2", "community-relay-v2", "community-relay-queue", "community-relay-recovery"];
+        ["kcp-v1", "audio-sep-v2", "community-relay-v2", "community-relay-queue", "community-relay-recovery", "chat-v1"];
 
     public async Task<bool> SendConnectAuthAsync(
         string sessionId,

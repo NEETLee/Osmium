@@ -1220,6 +1220,7 @@ class SignalingClient {
         'audio-sep-v2',
         'community-relay-v2',
         'community-relay-queue',
+        'chat-v1',
       ];
     }
     return sendJson(payload);
@@ -1248,6 +1249,7 @@ class SignalingClient {
         'audio-sep-v2',
         'community-relay-v2',
         'community-relay-queue',
+        'chat-v1',
       ],
     });
   }

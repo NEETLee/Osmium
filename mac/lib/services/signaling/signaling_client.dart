@@ -1540,6 +1540,7 @@ class SignalingClient {
         'audio-sep-v2',
         'community-relay-v2',
         'community-relay-queue',
+        'chat-v1',
       ];
     }
     return sendJson(payload);
@@ -1573,6 +1574,7 @@ class SignalingClient {
         'kcp-v1',
         'community-relay-v2',
         'community-relay-queue',
+        'chat-v1',
         if (independentAudio) 'audio-sep-v2',
       ];
     }
@@ -1602,6 +1604,7 @@ class SignalingClient {
         'kcp-v1',
         'community-relay-v2',
         'community-relay-queue',
+        'chat-v1',
         if (independentAudio) 'audio-sep-v2',
       ],
     });

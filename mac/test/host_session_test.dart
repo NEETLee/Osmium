@@ -669,4 +669,42 @@ void main() {
     expect(captured[2]['action'], 'reject');
     expect(captured[2]['reason'], 'BUSY');
   });
+
+  test('controller and host advertise remote chat in the bridge handshake', () async {
+    final signaling = _Signaling();
+    addTearDown(signaling.dispose);
+    final captured = <Map<String, dynamic>>[];
+    final sub = signaling.sent.stream.listen(captured.add);
+    addTearDown(sub.cancel);
+
+    signaling.sendConnectAuth(
+      sessionId: 'ABCD',
+      targetDeviceId: '123456789',
+      authTagBase64: 'dGFn',
+      candidatesJson: '[]',
+    );
+    signaling.sendConnectAuthVerified(
+      sessionId: 'ABCD',
+      targetClientDeviceId: '123456789',
+      candidatesJson: '[]',
+      independentAudio: false,
+    );
+    signaling.sendBridgeCandidates(
+      sessionId: 'ABCD',
+      candidatesJson: '[]',
+      independentAudio: false,
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(captured.map((message) => message['type']), [
+      'connect_auth',
+      'connect_auth_verified',
+      'bridge_candidates',
+    ]);
+    for (final message in captured) {
+      expect(message['transportCaps'], contains('chat-v1'));
+    }
+    expect(captured[1]['transportCaps'], isNot(contains('audio-sep-v2')));
+    expect(captured[2]['transportCaps'], isNot(contains('audio-sep-v2')));
+  });
 }

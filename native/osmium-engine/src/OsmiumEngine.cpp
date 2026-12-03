@@ -3,6 +3,8 @@
 #include "AdvancedTuning.h"
 #include "OsmiumProtocol.h"
 #include "VideoDecodeGate.h"
+#include "VideoKeyframeRepair.h"
+#include "WanVideoPolicy.h"
 #include "OsmiumFec.h"
 #include "OsmiumTransport.h"
 #include "DriverSetupHelper.h"
@@ -777,19 +779,6 @@ namespace
         return std::clamp(15 + (loss * 2) / 10, 15, 35);
     }
 
-    uint64_t ComputeWanPacingRateKbps(int32_t effectiveBitrateKbps, int32_t congLevel)
-    {
-        if (congLevel >= 2)
-        {
-            return static_cast<uint64_t>(std::max<int32_t>(1000, effectiveBitrateKbps));
-        }
-        if (congLevel == 1)
-        {
-            return static_cast<uint64_t>(std::max<int32_t>(1800, (effectiveBitrateKbps * 12) / 10));
-        }
-        return static_cast<uint64_t>(std::max<int32_t>(2500, (effectiveBitrateKbps * 15) / 10));
-    }
-
     void BuildFecParity(const std::vector<uint8_t>& frame, size_t totalChunks, size_t shardBytes, int percent,
                         int minParity, FecFramePlan& plan, std::vector<uint8_t>& padScratch)
     {
@@ -863,7 +852,8 @@ namespace
         uint64_t lastBitrateReopenMs = 0;
         uint64_t lastDrainSkipMs = 0;
         uint64_t lastIdleEncodeMs = 0;
-        uint64_t wanPacerNextSendUs = 0;
+        video::WanPacketPacer wanPacer;
+        int activeWanProfile = video::kWanFullProfile;
         int32_t drainSkipFrames = 0;
         bool lastPrivacyActivity = false;
         bool allowGpuEncoderInput =
@@ -871,7 +861,8 @@ namespace
         std::string pipelineFailReason;
 
 
-        auto reconfigurePipeline = [&](bool forceInitCapture, int32_t bitrateOverrideKbps = 0) -> bool
+        auto reconfigurePipeline = [&](bool forceInitCapture, int32_t bitrateOverrideKbps = 0,
+                                       bool allowProfileIncrease = false) -> bool
         {
             pipelineFailReason.clear();
             int dispIdx = 0;
@@ -916,16 +907,6 @@ namespace
 
             int capW = ctx->capture.GetWidth();
             int capH = ctx->capture.GetHeight();
-
-            int outW = capW;
-            int outH = capH;
-            if (settings.width > 0 && settings.height > 0 && (capW > settings.width || capH > settings.height))
-            {
-                double scale = std::min(1.0, std::min(static_cast<double>(settings.width) / capW,
-                                                      static_cast<double>(settings.height) / capH));
-                outW = std::max(256, static_cast<int>(capW * scale) & ~1);
-                outH = std::max(144, static_cast<int>(capH * scale) & ~1);
-            }
 
             int codecPref = ctx->clientProfile.codecPreference != 0
                                 ? ctx->clientProfile.codecPreference
@@ -972,7 +953,31 @@ namespace
                     preserveCongestion = (ctx->congestionLevel.load(std::memory_order_relaxed) > 0);
                 }
             }
-            if (!ctx->encoder.Initialize(capW, capH, outW, outH, settings.fps, openBitrateKbps, codecPref,
+            const int nextWanProfile = isWanP2p
+                ? video::SelectWanVideoProfile(activeWanProfile, openBitrateKbps, allowProfileIncrease,
+                                               settings.bitrateKbps)
+                : video::kWanFullProfile;
+            int maxW = settings.width;
+            int maxH = settings.height;
+            int outFps = settings.fps;
+            if (nextWanProfile < video::kWanFullProfile)
+            {
+                const auto& profile = video::kWanVideoProfiles[nextWanProfile];
+                const bool hasRequestedSize = maxW > 0 && maxH > 0;
+                maxW = hasRequestedSize ? std::min(maxW, profile.width) : profile.width;
+                maxH = hasRequestedSize ? std::min(maxH, profile.height) : profile.height;
+                outFps = std::min(outFps, profile.fps);
+            }
+            int outW = capW;
+            int outH = capH;
+            if (maxW > 0 && maxH > 0 && (capW > maxW || capH > maxH))
+            {
+                const double scale = std::min(static_cast<double>(maxW) / capW,
+                                              static_cast<double>(maxH) / capH);
+                outW = std::max(256, static_cast<int>(capW * scale) & ~1);
+                outH = std::max(144, static_cast<int>(capH * scale) & ~1);
+            }
+            if (!ctx->encoder.Initialize(capW, capH, outW, outH, outFps, openBitrateKbps, codecPref,
                                          ctx->config.encoderPreference, effectiveHdr, settings.yuv444, captureDevice,
                                          ctx->preferredEncoderGpuId, allowGpuEncoderInput && !effectiveHdr,
                                          isWanOrRelay))
@@ -985,7 +990,13 @@ namespace
             ctx->capture.SetNv12OutputSize(acceptsNv12 ? ctx->encoder.GetOutWidth() : 0,
                                            acceptsNv12 ? ctx->encoder.GetOutHeight() : 0,
                                            ctx->encoder.GetD3dInputDevice());
-            activeFps = settings.fps;
+            if (isWanP2p && (!pipelineInitialized || nextWanProfile != activeWanProfile))
+            {
+                OSM_LOG_INFO("WAN stream profile: %dx%d @ %d fps, target %d kbps",
+                             ctx->encoder.GetOutWidth(), ctx->encoder.GetOutHeight(), outFps, openBitrateKbps);
+            }
+            activeWanProfile = nextWanProfile;
+            activeFps = outFps;
             configuredBitrateKbps = settings.bitrateKbps;
             lastConfiguredBitrateKbps = settings.bitrateKbps;
             effectiveBitrateKbps = openBitrateKbps;
@@ -1104,6 +1115,7 @@ namespace
         uint32_t lastTimingEncodedFrames = 0;
         uint32_t timingIdrCount = 0;
         uint32_t timingKeyNackRetx = 0;
+        uint32_t timingVideoSendFailures = 0;
         uint32_t timingFecParity = 0;
         size_t timingMaxFrameBytes = 0;
         size_t timingMaxKeyBytes = 0;
@@ -1117,38 +1129,23 @@ namespace
         NotifyHostStatusDirty(ctx, true, true);
         uint64_t nextFrameDeadlineUs = NowMicros();
 
-        auto paceWanPacket = [&](size_t appPayloadBytes, uint64_t paceRateKbps, uint64_t frameDeadlineCapUs)
+        auto paceWanPacket = [&](size_t appPayloadBytes, uint64_t paceRateKbps, bool ipv6)
         {
-            const uint64_t nowU = NowMicros();
-            if (wanPacerNextSendUs == 0 || nowU > wanPacerNextSendUs + 2000ULL)
+            hiResTimer.WaitUntilUs(wanPacer.nextSendUs);
+            const uint64_t ipUdpBytes = ipv6 ? 48ULL : 28ULL;
+            const uint64_t wireBytes = appPayloadBytes + sizeof(proto::EncryptedFrameHeader) + ipUdpBytes;
+            wanPacer.ScheduleNext(NowMicros(), wireBytes, paceRateKbps);
+        };
+
+        auto sendVideoPacket = [&](proto::AppPacketType type) -> bool
+        {
+            if (ctx->transport->SendEncrypted(type, chunkBuf.data(), chunkBuf.size()))
             {
-                wanPacerNextSendUs = nowU;
+                ctx->bytesSentWindow.fetch_add(chunkBuf.size());
+                return true;
             }
-            else if (wanPacerNextSendUs > nowU)
-            {
-                uint64_t waitTarget = std::min(wanPacerNextSendUs, nowU + 12000ULL);
-                if (frameDeadlineCapUs > 0)
-                {
-                    waitTarget = std::min(waitTarget, frameDeadlineCapUs);
-                }
-                while (NowMicros() < waitTarget)
-                {
-                    const uint64_t curU = NowMicros();
-                    if (curU >= waitTarget) break;
-                    if (waitTarget - curU > 60ULL) SwitchToThread();
-                    else _mm_pause();
-                }
-            }
-            const uint64_t wireBytes = static_cast<uint64_t>(appPayloadBytes) + sizeof(proto::EncryptedFrameHeader) + 28ULL;
-            const uint64_t pktUs = std::clamp<uint64_t>(
-                (wireBytes * 8000ULL) / std::max<uint64_t>(800ULL, paceRateKbps),
-                80ULL, 10000ULL);
-            const uint64_t afterU = NowMicros();
-            wanPacerNextSendUs = std::max(wanPacerNextSendUs, afterU) + pktUs;
-            if (frameDeadlineCapUs > 0 && wanPacerNextSendUs > frameDeadlineCapUs)
-            {
-                wanPacerNextSendUs = frameDeadlineCapUs;
-            }
+            ++timingVideoSendFailures;
+            return false;
         };
 
         while (!ctx->stopFlag.load())
@@ -1217,9 +1214,11 @@ namespace
                     const bool isLanNow = (routeNow == static_cast<int32_t>(TransportRoute::LanIPv4));
                     const bool isRelayNow = (routeNow == static_cast<int32_t>(TransportRoute::CloudRelay));
                     const int32_t congNow = ctx->congestionLevel.load(std::memory_order_relaxed);
+                    const bool paceNack = !isLanNow && !isRelayNow;
+                    const bool ipv6 = routeNow == static_cast<int32_t>(TransportRoute::PublicIPv6);
                     const uint32_t maxPerPass = isLanNow ? 64U : (congNow >= 2 ? 20U : 32U);
-                    const uint64_t nackRateKbps = ComputeWanPacingRateKbps(effectiveBitrateKbps, congNow);
-                    const uint64_t nackPassCapUs = (!isLanNow && !isRelayNow) ? (NowMicros() + 60000ULL) : 0ULL;
+                    const uint64_t nackRateKbps = video::WanPacingRateKbps(effectiveBitrateKbps, congNow);
+                    const uint64_t nackPassCapUs = NowMicros() + 60000ULL;
                     std::vector<uint8_t> seenChunk(keySnap.totalChunks, 0);
                     uint32_t retxCount = 0;
                     uint64_t nextLanSendUs = NowMicros();
@@ -1237,9 +1236,10 @@ namespace
                             if (offset >= keySnap.data.size()) continue;
                             const size_t sliceLen = std::min(keySnap.maxChunkPayload, keySnap.data.size() - offset);
 
-                            if (!isLanNow && !isRelayNow)
+                            if (paceNack)
                             {
-                                paceWanPacket(sizeof(proto::VideoChunkHeader) + sliceLen, nackRateKbps, nackPassCapUs);
+                                if (wanPacer.ReadyAt(NowMicros()) >= nackPassCapUs) break;
+                                paceWanPacket(sizeof(proto::VideoChunkHeader) + sliceLen, nackRateKbps, ipv6);
                             }
                             else if (isLanNow && retxCount > 0)
                             {
@@ -1268,11 +1268,8 @@ namespace
                             memcpy(chunkBuf.data() + sizeof(proto::VideoChunkHeader), keySnap.data.data() + offset,
                                    sliceLen);
 
-                            ctx->transport->SendEncrypted(proto::AppPacketType::VideoChunk, chunkBuf.data(),
-                                                          chunkBuf.size());
-                            ctx->bytesSentWindow.fetch_add(chunkBuf.size());
+                            if (sendVideoPacket(proto::AppPacketType::VideoChunk)) ++timingKeyNackRetx;
                             ++retxCount;
-                            ++timingKeyNackRetx;
                         }
                         if (retxCount >= maxPerPass) break;
                     }
@@ -1297,7 +1294,8 @@ namespace
                                                  : std::clamp(configuredBitrateKbps / 16, 600, 1500));
 
 
-            if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel))
+            if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel) &&
+                (relayRoute || (!lanRoute && lastFeedbackSeq == 0)))
             {
                 const int32_t shrinkFactor = (!lanRoute && !relayRoute) ? 58 : 65;
                 const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * shrinkFactor) / 100);
@@ -1456,15 +1454,25 @@ namespace
             const int32_t activeKbps = ctx->encoder.GetActiveBitrateKbps();
             const uint64_t reopenElapsedMs = (lastBitrateReopenMs == 0) ? UINT64_MAX : (nowMs - lastBitrateReopenMs);
             const bool severeDropReady = (effectiveBitrateKbps * 10 <= activeKbps * 6) && (reopenElapsedMs >= 1400ULL);
-            if (!ctx->encoder.SupportsRuntimeBitrate() && effectiveBitrateKbps != activeKbps &&
-                (lastBitrateReopenMs == 0 || severeDropReady || reopenElapsedMs >= 2400ULL))
+            const bool allowProfileIncrease = cleanSinceMs != 0 && nowMs - cleanSinceMs >= 6000ULL;
+            const int wantedWanProfile = (!lanRoute && !relayRoute)
+                ? video::SelectWanVideoProfile(activeWanProfile, effectiveBitrateKbps, allowProfileIncrease,
+                                               configuredBitrateKbps)
+                : video::kWanFullProfile;
+            const bool profileChanged = wantedWanProfile != activeWanProfile;
+            const bool bitrateReopen = !ctx->encoder.SupportsRuntimeBitrate() && effectiveBitrateKbps != activeKbps &&
+                (severeDropReady || reopenElapsedMs >= 2400ULL);
+            if ((profileChanged && reopenElapsedMs >= 1400ULL) || bitrateReopen)
             {
                 lastBitrateReopenMs = nowMs;
-                OSM_LOG_INFO("Reopening %s for bitrate %d -> %d kbps",
-                             ctx->encoder.GetEncoderName().c_str(), activeKbps, effectiveBitrateKbps);
-                if (!reconfigurePipeline(false, effectiveBitrateKbps))
+                if (bitrateReopen)
                 {
-                    OSM_LOG_WARN("Encoder bitrate reopen failed; restoring configured pipeline");
+                    OSM_LOG_INFO("Reopening %s for bitrate %d -> %d kbps",
+                                 ctx->encoder.GetEncoderName().c_str(), activeKbps, effectiveBitrateKbps);
+                }
+                if (!reconfigurePipeline(false, effectiveBitrateKbps, allowProfileIncrease))
+                {
+                    OSM_LOG_WARN("Adaptive encoder reopen failed; restoring configured pipeline");
                     reconfigurePipeline(false);
                 }
             }
@@ -1652,6 +1660,7 @@ namespace
                         const int32_t routeNow = ctx->transport->GetTransportRoute();
                         const bool isRelayRoute = (routeNow == static_cast<int32_t>(TransportRoute::CloudRelay));
                         const bool isLanRoute = (routeNow == static_cast<int32_t>(TransportRoute::LanIPv4));
+                        const bool ipv6 = routeNow == static_cast<int32_t>(TransportRoute::PublicIPv6);
                         const int32_t congLevelNow = ctx->congestionLevel.load(std::memory_order_relaxed);
                         const uint32_t lossPermilleNow =
                             ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed);
@@ -1668,6 +1677,7 @@ namespace
                         bool sentAnyPacket = false;
                         for (const auto& ep : encodedPackets)
                         {
+                            if (ctx->stopFlag.load(std::memory_order_relaxed)) break;
                             if (ep.data.empty()) continue;
                             uint32_t frameId = ctx->frameIdCounter.fetch_add(1);
                             size_t totalChunks = (ep.data.size() + maxChunkPayload - 1) / maxChunkPayload;
@@ -1706,15 +1716,8 @@ namespace
 
                             const bool paceWan = (!isRelayRoute && !isLanRoute);
                             const uint64_t wanRateKbps = paceWan
-                                                             ? ComputeWanPacingRateKbps(effectiveBitrateKbps, congLevel)
+                                                             ? video::WanPacingRateKbps(effectiveBitrateKbps, congLevel)
                                                              : 0ULL;
-                            const uint64_t wanFrameSpanCapUs =
-                                ep.isKeyFrame
-                                    ? (congLevel >= 2 ? 150000ULL : (congLevel == 1 ? 100000ULL : 70000ULL))
-                                    : (congLevel >= 2 ? 60000ULL : 35000ULL);
-                            const uint64_t wanFrameDeadlineCapUs = paceWan ? (NowMicros() + wanFrameSpanCapUs) : 0ULL;
-
-
                             const bool sendKeyRedundantPass = (!useFec && !isRelayRoute && ep.isKeyFrame &&
                                 totalChunks <= 36 && congLevel <= 1 &&
                                 ctx->idrRecoveryPending.exchange(false, std::memory_order_acq_rel));
@@ -1724,17 +1727,38 @@ namespace
                             }
                             const int passCount = sendKeyRedundantPass ? 2 : 1;
 
-                            for (int pass = 0; pass < passCount; ++pass)
+                            if (ep.isKeyFrame && !isRelayRoute)
+                            {
+                                // A NACK can arrive while the first pass is still being sent.
+                                std::lock_guard<std::mutex> kl(ctx->keyNackMutex);
+                                auto& key = ctx->lastKeyCache;
+                                key.frameId = frameId;
+                                key.codecId = ep.codecId;
+                                key.width = static_cast<uint16_t>(ctx->encoder.GetOutWidth());
+                                key.height = static_cast<uint16_t>(ctx->encoder.GetOutHeight());
+                                key.colorFlags = cFlags;
+                                key.captureTimeUs = capFrame.captureTimeUs;
+                                key.maxChunkPayload = maxChunkPayload;
+                                key.totalChunks = static_cast<uint16_t>(totalChunks);
+                                key.totalRetransmittedChunks = 0;
+                                if (totalChunks >= 2) key.data = ep.data;
+                                else key.data.clear();
+                                ctx->pendingKeyNacks.clear();
+                                ctx->lastKeyFrameEmitMs.store(NowMillis(), std::memory_order_relaxed);
+                            }
+
+                            for (int pass = 0; pass < passCount && !ctx->stopFlag.load(std::memory_order_relaxed); ++pass)
                             {
                                 for (size_t ci = 0; ci < totalChunks; ++ci)
                                 {
+                                    if (ctx->stopFlag.load(std::memory_order_relaxed)) break;
                                     size_t offset = ci * maxChunkPayload;
                                     size_t sliceLen = std::min(maxChunkPayload, ep.data.size() - offset);
 
                                     if (paceWan)
                                     {
                                         paceWanPacket(sizeof(proto::VideoChunkHeader) + sliceLen,
-                                                      wanRateKbps, wanFrameDeadlineCapUs);
+                                                      wanRateKbps, ipv6);
                                     }
 
                                     chunkBuf.resize(sizeof(proto::VideoChunkHeader) + sliceLen);
@@ -1752,22 +1776,21 @@ namespace
                                     memcpy(chunkBuf.data() + sizeof(proto::VideoChunkHeader), ep.data.data() + offset,
                                            sliceLen);
 
-                                    ctx->transport->SendEncrypted(proto::AppPacketType::VideoChunk, chunkBuf.data(),
-                                                                  chunkBuf.size());
-                                    ctx->bytesSentWindow.fetch_add(chunkBuf.size());
+                                    sendVideoPacket(proto::AppPacketType::VideoChunk);
                                 }
 
                                 size_t pi = 0;
                                 for (const auto& blk : fecPlan.blocks)
                                 {
-                                    if (pi >= parityTotal) break;
+                                    if (pi >= parityTotal || ctx->stopFlag.load(std::memory_order_relaxed)) break;
                                     for (uint8_t j = 0; j < blk.parityCount; ++j, ++pi)
                                     {
+                                        if (ctx->stopFlag.load(std::memory_order_relaxed)) break;
                                         const size_t shardBytes = fecPlan.shardBytes;
                                         if (paceWan)
                                         {
                                             paceWanPacket(sizeof(proto::VideoFecHeader) + shardBytes,
-                                                          wanRateKbps, wanFrameDeadlineCapUs);
+                                                          wanRateKbps, ipv6);
                                         }
 
                                         chunkBuf.resize(sizeof(proto::VideoFecHeader) + shardBytes);
@@ -1790,9 +1813,7 @@ namespace
                                         memcpy(chunkBuf.data() + sizeof(proto::VideoFecHeader),
                                                fecPlan.parity.data() + pi * shardBytes, shardBytes);
 
-                                        ctx->transport->SendEncrypted(proto::AppPacketType::VideoFecChunk,
-                                                                      chunkBuf.data(), chunkBuf.size());
-                                        ctx->bytesSentWindow.fetch_add(chunkBuf.size());
+                                        sendVideoPacket(proto::AppPacketType::VideoFecChunk);
                                     }
                                 }
                                 if (pass + 1 < passCount)
@@ -1813,21 +1834,6 @@ namespace
                                 ++timingIdrCount;
                                 timingMaxKeyBytes = std::max(timingMaxKeyBytes, ep.data.size());
                                 ctx->lastKeyFrameEmitMs.store(NowMillis(), std::memory_order_relaxed);
-                                if (!isRelayRoute && totalChunks >= 2)
-                                {
-                                    std::lock_guard<std::mutex> kl(ctx->keyNackMutex);
-                                    ctx->lastKeyCache.frameId = frameId;
-                                    ctx->lastKeyCache.codecId = ep.codecId;
-                                    ctx->lastKeyCache.width = static_cast<uint16_t>(ctx->encoder.GetOutWidth());
-                                    ctx->lastKeyCache.height = static_cast<uint16_t>(ctx->encoder.GetOutHeight());
-                                    ctx->lastKeyCache.colorFlags = cFlags;
-                                    ctx->lastKeyCache.captureTimeUs = capFrame.captureTimeUs;
-                                    ctx->lastKeyCache.maxChunkPayload = maxChunkPayload;
-                                    ctx->lastKeyCache.totalChunks = static_cast<uint16_t>(totalChunks);
-                                    ctx->lastKeyCache.totalRetransmittedChunks = 0;
-                                    ctx->lastKeyCache.data = ep.data;
-                                    ctx->pendingKeyNacks.clear();
-                                }
                             }
                             sentAnyPacket = true;
                         }
@@ -1883,11 +1889,11 @@ namespace
                 const uint32_t encoded = ctx->totalEncodedFrames.load();
                 OSM_LOG_INFO(
                     "Host video timing (%s, route=%d, eff=%dkbps, cong=%d): target=%d fps, fresh=%.1f fps, encoded=%.1f fps, "
-                    "idr=%u, nackRetx=%u, fec=%d/%u (on/parity), loss=%.1f%%, maxFrame=%zuB, maxKey=%zuB, capture=%.2f/%.2f ms, convert+encode=%.2f/%.2f ms, send=%.2f/%.2f ms (avg/max)",
+                    "idr=%u, nackRetx=%u, sendErrors=%u, fec=%d/%u (on/parity), loss=%.1f%%, maxFrame=%zuB, maxKey=%zuB, capture=%.2f/%.2f ms, convert+encode=%.2f/%.2f ms, send=%.2f/%.2f ms (avg/max)",
                     ctx->encoder.GetEncoderName().c_str(), ctx->transport->GetTransportRoute(),
                     effectiveBitrateKbps, ctx->congestionLevel.load(std::memory_order_relaxed),
                     activeFps, freshCaptureCount / seconds,
-                    (encoded - lastTimingEncodedFrames) / seconds, timingIdrCount, timingKeyNackRetx,
+                    (encoded - lastTimingEncodedFrames) / seconds, timingIdrCount, timingKeyNackRetx, timingVideoSendFailures,
                     ctx->clientSupportsFec.load(std::memory_order_relaxed) ? 1 : 0, timingFecParity,
                     ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed) / 10.0,
                     timingMaxFrameBytes, timingMaxKeyBytes, captureTiming.MeanMs(),
@@ -1898,6 +1904,7 @@ namespace
                 freshCaptureCount = 0;
                 timingIdrCount = 0;
                 timingKeyNackRetx = 0;
+                timingVideoSendFailures = 0;
                 timingFecParity = 0;
                 timingMaxFrameBytes = 0;
                 timingMaxKeyBytes = 0;
@@ -2105,7 +2112,7 @@ namespace
                     const uint64_t lastKeyMs = std::max(
                         ctx->lastKeyFrameEmitMs.load(std::memory_order_relaxed),
                         ctx->lastIdrReqAcceptedMs.load(std::memory_order_relaxed));
-                    if (lastKeyMs == 0 || (nowMs - lastKeyMs) >= cooldownMs)
+                    if (lastKeyMs == 0 || (nowMs >= lastKeyMs && nowMs - lastKeyMs >= cooldownMs))
                     {
                         ctx->lastIdrReqAcceptedMs.store(nowMs, std::memory_order_relaxed);
                         const uint64_t winStart = ctx->idrReqBurstWindowStartMs.load(std::memory_order_relaxed);
@@ -2119,8 +2126,10 @@ namespace
                         {
                             burstCount = ctx->idrReqBurstCount.fetch_add(1, std::memory_order_relaxed) + 1;
                         }
-                        if (burstCount >= 2 &&
-                            ctx->transport->GetTransportRoute() != static_cast<int32_t>(TransportRoute::LanIPv4))
+                        const auto route = static_cast<TransportRoute>(ctx->transport->GetTransportRoute());
+                        if ((route == TransportRoute::CloudRelay && burstCount >= 2) ||
+                            ((route == TransportRoute::P2pIPv4 || route == TransportRoute::PublicIPv6) &&
+                             burstCount == 2))
                         {
                             ctx->emergencyIdrShrinkPending.store(true, std::memory_order_release);
                         }
@@ -2141,7 +2150,8 @@ namespace
                         req.frameId = nack->frameId;
                         req.chunkIndices.assign(nack->missingIndices, nack->missingIndices + count);
                         std::lock_guard<std::mutex> kl(ctx->keyNackMutex);
-                        if (ctx->lastKeyCache.frameId == req.frameId && !ctx->lastKeyCache.data.empty())
+                        if (ctx->lastKeyCache.frameId == req.frameId &&
+                            ctx->lastKeyCache.totalChunks == nack->totalChunks && !ctx->lastKeyCache.data.empty())
                         {
                             if (ctx->pendingKeyNacks.size() >= 4)
                             {
@@ -3298,13 +3308,14 @@ namespace
                 const bool isRelay =
                     (ctx->transport->GetTransportRoute() == static_cast<int32_t>(TransportRoute::CloudRelay));
                 const uint64_t pStaleTimeoutMs = std::clamp<uint64_t>(rtt * 3ULL + 100ULL, 150ULL, 650ULL);
-                const uint64_t keyStaleTimeoutMs =
-                    isRelay ? pStaleTimeoutMs : std::clamp<uint64_t>(rtt * 4ULL + 350ULL, 500ULL, 1400ULL);
                 bool purged = false;
                 for (auto it = pending.begin(); it != pending.end();)
                 {
-                    const uint64_t itemTimeoutMs = it->second.isKeyFrame ? keyStaleTimeoutMs : pStaleTimeoutMs;
-                    if (nowMs - it->second.createdMs > itemTimeoutMs)
+                    const auto& frame = it->second;
+                    const uint64_t deadlineMs = frame.isKeyFrame && !isRelay
+                        ? video::KeyframeRepairDeadlineMs(frame.createdMs, frame.lastChunkMs, frame.lastNackMs, rtt)
+                        : frame.createdMs + pStaleTimeoutMs;
+                    if (nowMs > deadlineMs)
                     {
                         if (it->second.isKeyFrame)
                         {
@@ -3316,7 +3327,7 @@ namespace
                                     "Client reasm stale-purged IN-FLIGHT KEYFRAME frameId=%u (%u/%u chunks, nacks=%u, age=%llums, timeout=%llums, rtt=%llums, pending=%zu, spK=%u)",
                                     it->first, it->second.receivedCount, it->second.totalChunks,
                                     static_cast<unsigned>(it->second.nackAttempts),
-                                    nowMs - it->second.createdMs, itemTimeoutMs, rtt, pending.size(), spK);
+                                    nowMs - frame.createdMs, deadlineMs - frame.createdMs, rtt, pending.size(), spK);
                             }
                         }
                         else
@@ -3782,7 +3793,7 @@ namespace
 
         auto requestIdrBackoff = [&](uint64_t curMs, uint64_t curRttMs)
         {
-            if (hasRenderedFirstFrame && curMs < ctx->activeKeyNackUntilMs.load(std::memory_order_relaxed))
+            if (curMs < ctx->activeKeyNackUntilMs.load(std::memory_order_relaxed))
             {
                 return;
             }
@@ -3810,6 +3821,7 @@ namespace
             }
         };
 
+        lastIdrReqMs = NowMillis();
         ctx->idrReqSent.fetch_add(1, std::memory_order_relaxed);
         SendReliableIdrRequest(ctx->transport);
 
@@ -5830,13 +5842,14 @@ OSMIUM_API int32_t Osmium_RunClientSession(
                 const uint64_t rtt = t->GetLastRttMs();
                 const bool isRelay = (t->GetTransportRoute() == static_cast<int32_t>(TransportRoute::CloudRelay));
                 const uint64_t pStaleTimeoutMs = std::clamp<uint64_t>(rtt * 3ULL + 100ULL, 150ULL, 650ULL);
-                const uint64_t keyStaleTimeoutMs =
-                    isRelay ? pStaleTimeoutMs : std::clamp<uint64_t>(rtt * 4ULL + 350ULL, 500ULL, 1400ULL);
                 bool purged = false;
                 for (auto it = pending.begin(); it != pending.end();)
                 {
-                    const uint64_t itemTimeoutMs = it->second.isKeyFrame ? keyStaleTimeoutMs : pStaleTimeoutMs;
-                    if (nowMs - it->second.createdMs > itemTimeoutMs)
+                    const auto& frame = it->second;
+                    const uint64_t deadlineMs = frame.isKeyFrame && !isRelay
+                        ? video::KeyframeRepairDeadlineMs(frame.createdMs, frame.lastChunkMs, frame.lastNackMs, rtt)
+                        : frame.createdMs + pStaleTimeoutMs;
+                    if (nowMs > deadlineMs)
                     {
                         it = pending.erase(it);
                         purged = true;

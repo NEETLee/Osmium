@@ -1021,9 +1021,9 @@
   <data name="Tray_OpenChat" xml:space="preserve"><value>打开远程对话</value></data>
   <data name="Session_MenuChat" xml:space="preserve"><value>远程对话</value></data>
   <data name="Session_MenuChatDisabled" xml:space="preserve"><value>远程对话（设置中已关闭）</value></data>
-  <data name="Session_MenuChatUnsupported" xml:space="preserve"><value>远程对话（仅支持 Windows）</value></data>
+  <data name="Session_MenuChatUnsupported" xml:space="preserve"><value>远程对话（对方暂不支持）</value></data>
   <data name="Set_RemoteChatTitle" xml:space="preserve"><value>启用双端远程对话</value></data>
-  <data name="Set_RemoteChatDesc" xml:space="preserve"><value>允许在 Windows 主控与被控端之间通过独立 P2P 加密链路进行即时文字、语音、文件与视频对话；不保留记录，远程结束即刻销毁</value></data>
+  <data name="Set_RemoteChatDesc" xml:space="preserve"><value>主控与被控端可通过独立加密 P2P 连接发送文字、语音消息、图片、视频和文件。远控结束后清理临时对话记录。</value></data>
   <data name="Chat_WindowTitle" xml:space="preserve"><value>远程即时对话</value></data>
   <data name="Chat_DefaultPeerName" xml:space="preserve"><value>远程设备</value></data>
   <data name="Chat_PeerRoleHost" xml:space="preserve"><value>被控端</value></data>
@@ -1046,7 +1046,7 @@
   <data name="Chat_StatusConnectedFmt" xml:space="preserve"><value>独立 P2P 加密已连接（{0}）</value></data>
   <data name="Chat_StatusConnecting" xml:space="preserve"><value>正在建立独立 P2P 打洞连接...</value></data>
   <data name="Chat_StatusPeerDisabled" xml:space="preserve"><value>对方已在设置中关闭远程对话功能</value></data>
-  <data name="Chat_StatusUnsupported" xml:space="preserve"><value>对方平台不支持（仅支持 Windows 双端）</value></data>
+  <data name="Chat_StatusUnsupported" xml:space="preserve"><value>对方暂不支持远程对话</value></data>
   <data name="Chat_StatusFailed" xml:space="preserve"><value>独立 P2P 打洞连接失败，请点击重试</value></data>
   <data name="Chat_StatusIdle" xml:space="preserve"><value>尚未建立独立 P2P 对话链路</value></data>
   <data name="Chat_StateSending" xml:space="preserve"><value>发送中</value></data>
@@ -1058,7 +1058,7 @@
   <data name="Chat_MicFailed" xml:space="preserve"><value>无法打开麦克风录音，请检查麦克风权限</value></data>
   <data name="Chat_FileTooLarge" xml:space="preserve"><value>文件超过大小限制（图片最大 24 MB，文件/视频最大 512 MB）</value></data>
   <data name="Chat_ErrLocalDisabled" xml:space="preserve"><value>你已在设置中关闭远程对话功能，请先在设置页启用</value></data>
-  <data name="Chat_ErrUnsupportedPlatform" xml:space="preserve"><value>远程对话仅支持 Windows 双端使用，macOS 与安卓端不可用</value></data>
+  <data name="Chat_ErrUnsupportedPlatform" xml:space="preserve"><value>当前会话的对方客户端暂不支持远程对话</value></data>
   <data name="Chat_ErrNoSession" xml:space="preserve"><value>当前没有进行中的远程会话</value></data>
   <data name="ExtDisplay_Title" xml:space="preserve"><value>无线扩展显示器</value></data>
   <data name="ExtDisplay_SubtitleEmpty" xml:space="preserve"><value>可将同账号登录的手机或平板无线扩展为本机副屏，支持多台设备同时接入</value></data>
