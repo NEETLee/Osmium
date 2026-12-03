@@ -30,6 +30,9 @@ class ControlPanelSheet extends StatefulWidget {
     required this.onOpenKeyboard,
     required this.onClose,
     required this.onDisconnect,
+    this.onOpenChat,
+    this.chatUnreadCount = 0,
+    this.chatSupported = true,
     this.railInset = 0,
     this.visible = true,
   });
@@ -48,6 +51,9 @@ class ControlPanelSheet extends StatefulWidget {
   final ValueChanged<KeyboardOverlayMode> onOpenKeyboard;
   final VoidCallback onClose;
   final VoidCallback onDisconnect;
+  final VoidCallback? onOpenChat;
+  final int chatUnreadCount;
+  final bool chatSupported;
 
   @override
   State<ControlPanelSheet> createState() => _ControlPanelSheetState();
@@ -711,6 +717,18 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             ],
           ),
         ),
+        if (widget.onOpenChat != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _ChatLaunchButton(
+              enabled: widget.settings.enableRemoteChat && widget.chatSupported,
+              disabledHint: !widget.settings.enableRemoteChat
+                  ? '已在设置中关闭'
+                  : (!widget.chatSupported ? '对方暂不支持' : null),
+              unreadCount: widget.chatUnreadCount,
+              onTap: widget.onOpenChat!,
+            ),
+          ),
         ValueListenableBuilder<AuxTransferProgressEvent?>(
           valueListenable: widget.signals.transfer,
           builder: (context, progress, _) {
@@ -1526,6 +1544,100 @@ class _TransferProgress extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ChatLaunchButton extends StatelessWidget {
+  const _ChatLaunchButton({
+    required this.enabled,
+    required this.disabledHint,
+    required this.unreadCount,
+    required this.onTap,
+  });
+
+  final bool enabled;
+  final String? disabledHint;
+  final int unreadCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = enabled ? Colors.white : Colors.white.withValues(alpha: 0.42);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        OsmiumHaptics.selection();
+        onTap();
+      },
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: enabled
+              ? OsmiumColors.accentOnGlass.withValues(alpha: 0.14)
+              : Colors.white.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: enabled
+                ? OsmiumColors.accentOnGlass.withValues(alpha: 0.3)
+                : OsmiumColors.sessionGlassHairline,
+            width: 0.75,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.chat_bubble_outline_rounded,
+              size: 18,
+              color: enabled ? OsmiumColors.accentOnGlass : fg,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '远程聊天',
+              style: TextStyle(
+                fontFamily: OsmiumTheme.fontFamily,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: fg,
+              ),
+            ),
+            const Spacer(),
+            if (disabledHint != null)
+              Text(
+                disabledHint!,
+                style: TextStyle(
+                  fontFamily: OsmiumTheme.fontFamily,
+                  fontSize: 11,
+                  color: Colors.white.withValues(alpha: 0.45),
+                ),
+              )
+            else if (unreadCount > 0)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  unreadCount > 99 ? '99+' : '$unreadCount',
+                  style: const TextStyle(
+                    fontFamily: OsmiumTheme.fontFamily,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              )
+            else
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: Colors.white.withValues(alpha: 0.56),
+              ),
+          ],
+        ),
       ),
     );
   }

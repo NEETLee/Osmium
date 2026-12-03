@@ -54,6 +54,7 @@ class HostSessionStatusDto {
     this.screenLocked = false,
     this.allowPrivacyScreen = false,
     this.privacyScreenActive = false,
+    this.extendedDisplay = false,
     this.touchInput = false,
     this.lastAction = '',
     this.lastActionSeq = 0,
@@ -79,6 +80,7 @@ class HostSessionStatusDto {
   final bool screenLocked;
   final bool allowPrivacyScreen;
   final bool privacyScreenActive;
+  final bool extendedDisplay;
 
   /// The host injects Windows touch input (protocol `InputTouch`); older
   /// hosts only take mouse events.
@@ -117,6 +119,7 @@ class HostSessionStatusDto {
       screenLocked: json['screenLocked'] == true,
       allowPrivacyScreen: json['allowPrivacyScreen'] == true,
       privacyScreenActive: json['privacyScreenActive'] == true,
+      extendedDisplay: json['extendedDisplay'] == true,
       touchInput: json['touchInput'] == true,
       lastAction: (json['lastAction'] ?? '').toString(),
       lastActionSeq: (json['lastActionSeq'] as num?)?.toInt() ?? 0,

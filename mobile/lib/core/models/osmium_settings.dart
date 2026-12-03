@@ -79,6 +79,7 @@ class OsmiumSettings {
     this.themePreference = ThemePreference.system,
     this.sharedClipboardEnabled = true,
     this.fileTransferEnabled = true,
+    this.enableRemoteChat = true,
     this.keyboardOpacity = 0.78,
   });
 
@@ -174,6 +175,7 @@ class OsmiumSettings {
   final ThemePreference themePreference;
   final bool sharedClipboardEnabled;
   final bool fileTransferEnabled;
+  final bool enableRemoteChat;
   final double keyboardOpacity;
 
   OsmiumSettings copyWith({
@@ -204,6 +206,7 @@ class OsmiumSettings {
     ThemePreference? themePreference,
     bool? sharedClipboardEnabled,
     bool? fileTransferEnabled,
+    bool? enableRemoteChat,
     double? keyboardOpacity,
   }) {
     return OsmiumSettings(
@@ -238,6 +241,7 @@ class OsmiumSettings {
       sharedClipboardEnabled:
           sharedClipboardEnabled ?? this.sharedClipboardEnabled,
       fileTransferEnabled: fileTransferEnabled ?? this.fileTransferEnabled,
+      enableRemoteChat: enableRemoteChat ?? this.enableRemoteChat,
       keyboardOpacity: keyboardOpacity ?? this.keyboardOpacity,
     );
   }
@@ -270,6 +274,7 @@ class OsmiumSettings {
     'themePreference': themePreference.index,
     'sharedClipboardEnabled': sharedClipboardEnabled,
     'fileTransferEnabled': fileTransferEnabled,
+    'enableRemoteChat': enableRemoteChat,
     'keyboardOpacity': keyboardOpacity,
   };
 
@@ -329,6 +334,7 @@ class OsmiumSettings {
       ),
       sharedClipboardEnabled: json['sharedClipboardEnabled'] != false,
       fileTransferEnabled: json['fileTransferEnabled'] != false,
+      enableRemoteChat: json['enableRemoteChat'] != false,
       keyboardOpacity: (json['keyboardOpacity'] as num?)?.toDouble() ?? 0.78,
     );
   }

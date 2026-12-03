@@ -19,11 +19,69 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
+
+// Private CoreGraphics virtual display interfaces resolved dynamically at runtime via NSClassFromString.
+@interface CGVirtualDisplayMode : NSObject
+@property(readonly, nonatomic) unsigned int width;
+@property(readonly, nonatomic) unsigned int height;
+@property(readonly, nonatomic) double refreshRate;
+- (instancetype)initWithWidth:(unsigned int)width height:(unsigned int)height refreshRate:(double)refreshRate;
+@end
+
+@interface CGVirtualDisplaySettings : NSObject
+@property(nonatomic) unsigned int hiDPI;
+@property(retain, nonatomic) NSArray<CGVirtualDisplayMode*>* modes;
+@end
+
+@interface CGVirtualDisplayDescriptor : NSObject
+@property(retain, nonatomic) dispatch_queue_t queue;
+@property(retain, nonatomic) NSString* name;
+@property(nonatomic) unsigned int maxPixelsWide;
+@property(nonatomic) unsigned int maxPixelsHigh;
+@property(nonatomic) CGSize sizeInMillimeters;
+@property(nonatomic) unsigned int productID;
+@property(nonatomic) unsigned int vendorID;
+@property(nonatomic) unsigned int serialNum;
+@property(nonatomic) CGPoint redPrimary;
+@property(nonatomic) CGPoint greenPrimary;
+@property(nonatomic) CGPoint bluePrimary;
+@property(nonatomic) CGPoint whitePoint;
+@property(copy, nonatomic) void (^terminationHandler)(id, id);
+@end
+
+@interface CGVirtualDisplay : NSObject
+@property(readonly, nonatomic) CGDirectDisplayID displayID;
+- (instancetype)initWithDescriptor:(CGVirtualDisplayDescriptor*)descriptor;
+- (BOOL)applySettings:(CGVirtualDisplaySettings*)settings;
+@end
 
 using namespace osmium::mobile;
 namespace proto = osmium::proto;
 namespace {
 constexpr int64_t kRemoteInputTag = 0x4f534d49554d;
+constexpr uint32_t kMaxVirtualDisplaySlots = 8;
+
+struct VirtualDisplayRegistry {
+    std::mutex mutex;
+    std::unordered_map<uint32_t, CGVirtualDisplay*> slots;
+    std::unordered_set<CGDirectDisplayID> displayIds;
+};
+
+VirtualDisplayRegistry& VirtualDisplays() {
+    static VirtualDisplayRegistry registry;
+    return registry;
+}
+
+bool IsOsmiumVirtualDisplay(CGDirectDisplayID id) {
+    if (id == kCGNullDirectDisplay) return false;
+    auto& reg = VirtualDisplays();
+    std::lock_guard lock(reg.mutex);
+    return reg.displayIds.find(id) != reg.displayIds.end();
+}
 
 bool ScreenIsLocked() {
     CFDictionaryRef session = CGSessionCopyCurrentDictionary();
@@ -99,6 +157,7 @@ uint16_t QueryMacStandardCursorIdOnMain() {
 
 @implementation OsmiumPrivacyScreen {
     NSArray<NSPanel*>* _panels;
+    NSSet<NSNumber*>* _coveredDisplayIDs;
     NSStatusItem* _statusItem;
     id _globalMonitor;
     id _localMonitor;
@@ -112,7 +171,19 @@ uint16_t QueryMacStandardCursorIdOnMain() {
     NSArray<NSScreen*>* screens = NSScreen.screens;
     if (screens.count == 0) return NO;
 
+    auto* targetScreens = [NSMutableArray<NSScreen*> arrayWithCapacity:screens.count];
+    auto* coveredDisplays = [NSMutableSet<NSNumber*> setWithCapacity:screens.count];
+    for (NSScreen* screen in screens) {
+        NSNumber* num = screen.deviceDescription[@"NSScreenNumber"];
+        CGDirectDisplayID did = num ? static_cast<CGDirectDisplayID>(num.unsignedIntValue) : kCGNullDirectDisplay;
+        if (did != kCGNullDirectDisplay && IsOsmiumVirtualDisplay(did)) continue;
+        [targetScreens addObject:screen];
+        if (did != kCGNullDirectDisplay) [coveredDisplays addObject:@(did)];
+    }
+    if (targetScreens.count == 0) return NO;
+
     _stopSession = [stopSession copy];
+    _coveredDisplayIDs = [coveredDisplays copy];
     _statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     if (!_statusItem.button) {
         [self hide];
@@ -140,8 +211,28 @@ uint16_t QueryMacStandardCursorIdOnMain() {
         stopSession();
         return nil;
     }];
+    NSSet<NSNumber*>* expectedDisplays = _coveredDisplayIDs;
     _screenObserver = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification
-        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) { stopSession(); }];
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) {
+            auto* currentNonVirtual = [NSMutableSet<NSNumber*> set];
+            for (NSScreen* screen in NSScreen.screens) {
+                NSNumber* num = screen.deviceDescription[@"NSScreenNumber"];
+                if (!num) continue;
+                CGDirectDisplayID did = static_cast<CGDirectDisplayID>(num.unsignedIntValue);
+                if (IsOsmiumVirtualDisplay(did)) continue;
+                [currentNonVirtual addObject:@(did)];
+            }
+            bool allOnline = true;
+            for (NSNumber* num in expectedDisplays) {
+                if (!CGDisplayIsOnline(static_cast<CGDirectDisplayID>(num.unsignedIntValue))) {
+                    allOnline = false;
+                    break;
+                }
+            }
+            // Ignore screen parameter notifications caused solely by plugging/unplugging Osmium virtual displays.
+            if (allOnline && [currentNonVirtual isEqualToSet:expectedDisplays]) return;
+            stopSession();
+        }];
     auto* workspace = NSWorkspace.sharedWorkspace.notificationCenter;
     _sleepObserver = [workspace addObserverForName:NSWorkspaceWillSleepNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) { stopSession(); }];
@@ -149,9 +240,9 @@ uint16_t QueryMacStandardCursorIdOnMain() {
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification*) { stopSession(); }];
 
     NSImage* image = path.length ? [[NSImage alloc] initWithContentsOfFile:path] : nil;
-    auto* panels = [NSMutableArray<NSPanel*> arrayWithCapacity:screens.count];
-    auto* ids = [NSMutableSet<NSNumber*> setWithCapacity:screens.count];
-    for (NSScreen* screen in screens) {
+    auto* panels = [NSMutableArray<NSPanel*> arrayWithCapacity:targetScreens.count];
+    auto* ids = [NSMutableSet<NSNumber*> setWithCapacity:targetScreens.count];
+    for (NSScreen* screen in targetScreens) {
         auto* panel = [[NSPanel alloc] initWithContentRect:screen.frame
             styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
             backing:NSBackingStoreBuffered defer:NO];
@@ -187,6 +278,7 @@ uint16_t QueryMacStandardCursorIdOnMain() {
 - (void)hide {
     for (NSPanel* panel in _panels) [panel orderOut:nil];
     _panels = nil;
+    _coveredDisplayIDs = nil;
     if (_statusItem) [NSStatusBar.systemStatusBar removeStatusItem:_statusItem];
     _statusItem = nil;
     if (_globalMonitor) [NSEvent removeMonitor:_globalMonitor];
@@ -391,6 +483,8 @@ struct Host {
     const bool allowCursor;
     const bool captureAudio;
     const bool allowPrivacyScreen;
+    const bool isExtendedDisplay;
+    const CGDirectDisplayID targetDisplayId;
     NSString* const privacyWallpaper;
     bool privacyRequested = false;
     OsmiumPrivacyScreen* privacyScreen = nil;
@@ -440,10 +534,14 @@ struct Host {
     static constexpr size_t auxCapacity = 2048;
 
     Host(MobileTransport& t, bool view, bool cursor, bool audio, const proto::AuthRequestPayload& p,
-         CaptureConfig limits, bool allowPrivacy, NSString* wallpaper)
+         CaptureConfig limits, bool allowPrivacy, NSString* wallpaper,
+         bool extendedDisplay = false, CGDirectDisplayID targetDisplay = kCGNullDirectDisplay)
         : transport(t), viewOnly(view), relay(t.GetRoute() == static_cast<int>(TransportRoute::CloudRelay)),
-          config(limits), allowCursor(cursor), captureAudio(audio), allowPrivacyScreen(allowPrivacy && !view),
-          privacyWallpaper(wallpaper), showCursor(cursor), profile(p) {
+          config(limits), display(extendedDisplay ? targetDisplay : kCGNullDirectDisplay),
+          allowCursor(cursor), captureAudio(audio && !extendedDisplay),
+          allowPrivacyScreen(allowPrivacy && !view && !extendedDisplay),
+          isExtendedDisplay(extendedDisplay), targetDisplayId(targetDisplay),
+          privacyWallpaper(extendedDisplay ? nil : wallpaper), showCursor(cursor), profile(p) {
         keys.fill(-1);
     }
     ~Host() {
@@ -577,37 +675,67 @@ void Host::RunCapture() {
         };
         // Remove the local overlays before switching back to an unfiltered stream.
         if (!privacyRequested) HidePrivacyScreen();
-        auto ready = dispatch_semaphore_create(0);
         __block SCShareableContent* content = nil;
-        [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:!privacyRequested
-            completionHandler:^(SCShareableContent* result, NSError*) {
-                content = result;
-                dispatch_semaphore_signal(ready);
-            }];
-        if (!wait(ready) || !content.displays.count) {
-            if (!Stopping()) status.store(-2);
-            return;
-        }
-        displays.clear();
-        const auto primary = CGMainDisplayID();
-        for (SCDisplay* screen in content.displays) displays.push_back(screen.displayID);
-        std::sort(displays.begin(), displays.end(), [primary](auto a, auto b) {
-            if (a == b) return false;
-            if (a == primary || b == primary) return a == primary;
-            const auto lhs = CGDisplayBounds(a).origin, rhs = CGDisplayBounds(b).origin;
-            if (lhs.x != rhs.x) return lhs.x < rhs.x;
-            if (lhs.y != rhs.y) return lhs.y < rhs.y;
-            return a < b;
-        });
-        if (display == kCGNullDirectDisplay && config.displayIndex >= 0 &&
-            static_cast<size_t>(config.displayIndex) < displays.size()) {
-            display = displays[config.displayIndex];
-        }
-        if (std::find(displays.begin(), displays.end(), display) == displays.end()) display = displays.front();
         SCDisplay* selected = nil;
-        for (SCDisplay* screen in content.displays)
-            if (screen.displayID == display) { selected = screen; break; }
-        activeDisplay = static_cast<int>(std::find(displays.begin(), displays.end(), display) - displays.begin());
+        if (isExtendedDisplay && targetDisplayId != kCGNullDirectDisplay) {
+            for (int attempt = 0; attempt < 30 && !Stopping(); ++attempt) {
+                auto ready = dispatch_semaphore_create(0);
+                __block SCShareableContent* fetched = nil;
+                [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
+                    completionHandler:^(SCShareableContent* result, NSError*) {
+                        fetched = result;
+                        dispatch_semaphore_signal(ready);
+                    }];
+                if (!wait(ready)) break;
+                content = fetched;
+                for (SCDisplay* screen in content.displays) {
+                    if (screen.displayID == targetDisplayId) {
+                        selected = screen;
+                        break;
+                    }
+                }
+                if (selected) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            }
+            if (!selected) {
+                if (!Stopping()) status.store(-2);
+                return;
+            }
+            displays.clear();
+            displays.push_back(targetDisplayId);
+            display = targetDisplayId;
+            activeDisplay = 0;
+        } else {
+            auto ready = dispatch_semaphore_create(0);
+            [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:!privacyRequested
+                completionHandler:^(SCShareableContent* result, NSError*) {
+                    content = result;
+                    dispatch_semaphore_signal(ready);
+                }];
+            if (!wait(ready) || !content.displays.count) {
+                if (!Stopping()) status.store(-2);
+                return;
+            }
+            displays.clear();
+            const auto primary = CGMainDisplayID();
+            for (SCDisplay* screen in content.displays) displays.push_back(screen.displayID);
+            std::sort(displays.begin(), displays.end(), [primary](auto a, auto b) {
+                if (a == b) return false;
+                if (a == primary || b == primary) return a == primary;
+                const auto lhs = CGDisplayBounds(a).origin, rhs = CGDisplayBounds(b).origin;
+                if (lhs.x != rhs.x) return lhs.x < rhs.x;
+                if (lhs.y != rhs.y) return lhs.y < rhs.y;
+                return a < b;
+            });
+            if (display == kCGNullDirectDisplay && config.displayIndex >= 0 &&
+                static_cast<size_t>(config.displayIndex) < displays.size()) {
+                display = displays[config.displayIndex];
+            }
+            if (std::find(displays.begin(), displays.end(), display) == displays.end()) display = displays.front();
+            for (SCDisplay* screen in content.displays)
+                if (screen.displayID == display) { selected = screen; break; }
+            activeDisplay = static_cast<int>(std::find(displays.begin(), displays.end(), display) - displays.begin());
+        }
         bounds = CGDisplayBounds(display);
         __block bool displayHdr = false;
         const auto targetDisplay = display;
@@ -782,13 +910,14 @@ bool Host::SetupEncoder() {
     const auto cap = [](int setting, int minimum, int maximum) {
         return setting > 0 ? std::clamp(setting, minimum, maximum) : maximum;
     };
-    const auto maxWidth = cap(config.maxWidth, 320, relay ? 1920 : 3840);
-    const auto maxHeight = cap(config.maxHeight, 240, relay ? 1080 : 2160);
+    const auto maxWidth = cap(config.maxWidth, 320, relay ? 1920 : (isExtendedDisplay ? 7680 : 3840));
+    const auto maxHeight = cap(config.maxHeight, 240, relay ? 1080 : (isExtendedDisplay ? 4320 : 2160));
     const double scale = std::min({1.0, static_cast<double>(cap(profile.desiredWidth, 320, maxWidth)) / nativeW,
         static_cast<double>(cap(profile.desiredHeight, 240, maxHeight)) / nativeH});
     width = std::max(2, static_cast<int>(nativeW * scale) & ~1);
     height = std::max(2, static_cast<int>(nativeH * scale) & ~1);
-    fps = cap(profile.desiredFps > 0 ? profile.desiredFps : 60, 10, cap(config.maxFps, 10, relay ? 60 : 120));
+    fps = cap(profile.desiredFps > 0 ? profile.desiredFps : 60, 10,
+        cap(config.maxFps, 10, relay ? 60 : (isExtendedDisplay ? 144 : 120)));
     bitrate = cap(profile.desiredBitrateKbps > 0 ? profile.desiredBitrateKbps : 6000, 1000,
         cap(config.maxBitrate, 1000, relay ? 8000 : 60000));
     NSDictionary* specification = nil;
@@ -1015,27 +1144,42 @@ void Host::SendFrame(CMSampleBufferRef sample) {
 
 void Host::SendStatus() {
     speakerMute.Refresh(CanMuteSpeaker());
+    bounds = CGDisplayBounds(display);
     const auto nativeW = CGDisplayPixelsWide(display);
     const auto nativeH = CGDisplayPixelsHigh(display);
-    auto* screens = [NSMutableArray arrayWithCapacity:displays.size()];
     const auto primary = CGMainDisplayID();
-    for (size_t i = 0; i < displays.size(); ++i) {
-        const auto id = displays[i];
-        auto mode = CGDisplayCopyDisplayMode(id);
+    auto* screens = [NSMutableArray arrayWithCapacity:isExtendedDisplay ? 1 : displays.size()];
+    if (isExtendedDisplay) {
+        auto mode = CGDisplayCopyDisplayMode(display);
         const auto hz = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
         if (mode) CGDisplayModeRelease(mode);
-        [screens addObject:@{@"index": @(i), @"width": @(CGDisplayPixelsWide(id)),
-            @"height": @(CGDisplayPixelsHigh(id)), @"refreshRate": @(hz > 0 ? std::lround(hz) : 60),
-            @"isPrimary": @(id == primary)}];
+        [screens addObject:@{@"index": @(0), @"width": @(nativeW),
+            @"height": @(nativeH), @"refreshRate": @(hz > 0 ? std::lround(hz) : 60),
+            @"isPrimary": @(display == primary)}];
+    } else {
+        for (size_t i = 0; i < displays.size(); ++i) {
+            const auto id = displays[i];
+            auto mode = CGDisplayCopyDisplayMode(id);
+            const auto hz = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+            if (mode) CGDisplayModeRelease(mode);
+            [screens addObject:@{@"index": @(i), @"width": @(CGDisplayPixelsWide(id)),
+                @"height": @(CGDisplayPixelsHigh(id)), @"refreshRate": @(hz > 0 ? std::lround(hz) : 60),
+                @"isPrimary": @(id == primary)}];
+        }
     }
     auto* json = [NSJSONSerialization dataWithJSONObject:@{
-        @"platform": @"macos", @"inputAllowed": @(!viewOnly), @"activeDisplayIndex": @(activeDisplay), @"nativeWidth": @(nativeW), @"nativeHeight": @(nativeH),
+        @"platform": @"macos", @"inputAllowed": @(!viewOnly),
+        @"activeDisplayIndex": @(isExtendedDisplay ? 0 : activeDisplay),
+        @"nativeWidth": @(nativeW), @"nativeHeight": @(nativeH),
         @"streamWidth": @(width), @"streamHeight": @(height), @"fps": @(fps),
         @"bitrateKbps": @(bitrate), @"displays": screens,
+        @"extendedDisplay": @(isExtendedDisplay),
         @"hostHdrEnabled": @(hostHdrEnabled), @"hdr": @(hdrActive),
-        @"micPlayback": @(!viewOnly && ((audioTransport.load() != nullptr) || transport.IsConnected())),
-        @"speakerMuteSupported": @(speakerMute.supported()), @"virtualSpeakerActive": @(speakerMute.active()),
-        @"allowPrivacyScreen": @(allowPrivacyScreen), @"privacyScreenActive": @(privacyScreen != nil),
+        @"micPlayback": @(!viewOnly && !isExtendedDisplay && ((audioTransport.load() != nullptr) || transport.IsConnected())),
+        @"speakerMuteSupported": @(!isExtendedDisplay && speakerMute.supported()),
+        @"virtualSpeakerActive": @(!isExtendedDisplay && speakerMute.active()),
+        @"allowPrivacyScreen": @(allowPrivacyScreen && !isExtendedDisplay),
+        @"privacyScreenActive": @(privacyScreen != nil),
         @"screenLocked": @(screenLocked.load()),
     } options:0 error:nullptr];
     if (!json.length) return;
@@ -1074,6 +1218,7 @@ void Host::SendTextFocus() {
     proto::HostTextFocusPayload packet{};
     packet.active = text != nullptr;
     packet.serial = focusSerial;
+    if (text) bounds = CGDisplayBounds(display);
     if (text && !CGRectIsEmpty(bounds)) {
         auto position = read(text, kAXPositionAttribute);
         auto size = read(text, kAXSizeAttribute);
@@ -1137,7 +1282,7 @@ void Host::Process(const std::vector<uint8_t>& packet) {
     const auto type = static_cast<Type>(hdr->type);
     const size_t len = packet.size();
     if (type == Type::AudioPing || type == Type::AudioControl || type == Type::ClientMicAudioFrame) {
-        ProcessAudio(transport, packet);
+        if (!isExtendedDisplay) ProcessAudio(transport, packet);
         return;
     }
     if (type == Type::AuthRequest && len == sizeof(proto::AuthRequestPayload)) {
@@ -1150,6 +1295,7 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         pong.hostTimeUs = MobileTransport::NowMicros();
         transport.SendEncrypted(Type::Pong, &pong, sizeof(pong));
     } else if (type == Type::ControlSwitchDisplay && len == sizeof(proto::ControlSwitchDisplayPayload)) {
+        if (isExtendedDisplay) return;
         const int index = reinterpret_cast<const proto::ControlSwitchDisplayPayload*>(data)->displayIndex;
         if (index >= 0 && static_cast<size_t>(index) < displays.size() && index != activeDisplay) {
             for (size_t i = 0; i < buttons.size(); ++i) if (buttons[i]) Button(i, false, Cursor());
@@ -1197,6 +1343,7 @@ void Host::Process(const std::vector<uint8_t>& packet) {
     }
     if (viewOnly || Stopping()) return;
     if (type == Type::ControlVirtualAudio && len == sizeof(proto::ControlVirtualAudioPayload)) {
+        if (isExtendedDisplay) return;
         if (hdr->flags & proto::kAppFlagHasActionSeq) {
             if (lastVirtualAudioAction != 0 && static_cast<int16_t>(hdr->reserved - lastVirtualAudioAction) <= 0)
                 return;
@@ -1208,6 +1355,7 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         return;
     }
     if (type == Type::ControlSystemAction && len == sizeof(proto::ControlSystemActionPayload)) {
+        if (isExtendedDisplay) return;
         const auto action = reinterpret_cast<const proto::ControlSystemActionPayload*>(data)->action;
         if (action == static_cast<int32_t>(proto::SystemActionId::EnablePrivacyScreen) && allowPrivacyScreen) {
             if (!privacyRequested) {
@@ -1260,6 +1408,7 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         Gamepad(*reinterpret_cast<const proto::InputGamepadPayload*>(data));
     } else if (type == Type::InputMouseMove && len == sizeof(proto::InputMouseMovePayload)) {
         auto* move = reinterpret_cast<const proto::InputMouseMovePayload*>(data);
+        bounds = CGDisplayBounds(display);
         if (!std::isfinite(move->xOrDeltaX) || !std::isfinite(move->yOrDeltaY) || CGRectIsEmpty(bounds)) return;
         auto pos = Cursor();
         pos.x = move->isAbsolute ? bounds.origin.x + move->xOrDeltaX * bounds.size.width : pos.x + move->xOrDeltaX;
@@ -1326,31 +1475,18 @@ void Host::Gamepad(const proto::InputGamepadPayload& input) {
     pending = {index};
     pending.insert(pending.end(), report.begin(), report.end());
 }
-} // namespace
-
-#define EXPORT extern "C" __attribute__((visibility("default")))
-
-EXPORT int32_t OsmiumMac_DeriveHostMaterial(void* key, const uint8_t* peer, int32_t peerLen,
-    const uint8_t* token, const uint8_t* nonce, int32_t nonceLen, const char* code,
-    uint8_t* aes, uint8_t* tag) {
-    return key && peerLen > 0 && nonceLen == 16 && DeriveSessionMaterial(
-        *static_cast<EcdhKeyPair*>(key), peer, peerLen, token, nonce, nonceLen, code, aes, tag, true);
-}
-
-EXPORT void OsmiumMac_SetHostRole(void* transport) {
-    static_cast<MobileTransport*>(transport)->SetHostRole();
-}
-
-EXPORT int32_t OsmiumMac_StartHostConfigured(void* handle, const uint8_t* tag, int32_t flags,
-    int32_t timeout, void** outHost, const int32_t* settings, const char* wallpaperPath) {
+int32_t StartHostInternal(void* handle, const uint8_t* tag, int32_t flags,
+    int32_t timeout, void** outHost, const int32_t* settings, const char* wallpaperPath,
+    bool isExtendedDisplay, CGDirectDisplayID targetDisplayId) {
     if (!handle || !tag || !outHost || !settings) return -2;
+    if (isExtendedDisplay && targetDisplayId == kCGNullDirectDisplay) return -2;
     const CaptureConfig capture{settings[0], settings[1], settings[2], settings[3],
         settings[4], settings[5], settings[6], settings[7]};
     *outHost = nullptr;
     const bool viewOnly = (flags & 1) != 0;
     const bool showCursor = (flags & 2) == 0;
-    const bool captureAudio = (flags & 4) == 0;
-    const bool allowPrivacy = (flags & 8) != 0;
+    const bool captureAudio = !isExtendedDisplay && (flags & 4) == 0;
+    const bool allowPrivacy = !isExtendedDisplay && (flags & 8) != 0;
     NSString* wallpaper = allowPrivacy && wallpaperPath ? [NSString stringWithUTF8String:wallpaperPath] : nil;
     auto& transport = *static_cast<MobileTransport*>(handle);
     const auto deadline = MobileTransport::NowMillis() + std::clamp(timeout, 500, 12000);
@@ -1367,7 +1503,7 @@ EXPORT int32_t OsmiumMac_StartHostConfigured(void* handle, const uint8_t* tag, i
         if (!CGPreflightScreenCaptureAccess() || (!viewOnly && !CGPreflightPostEventAccess())) return -2;
         try {
             auto host = std::make_unique<Host>(transport, viewOnly, showCursor, captureAudio, *req, capture,
-                allowPrivacy, wallpaper);
+                allowPrivacy, wallpaper, isExtendedDisplay, targetDisplayId);
             transport.SetPeerCaps(req->hdr.flags);
             mbedtls_platform_zeroize(req->authTag, sizeof(req->authTag));
             ReplyAuth(transport, true);
@@ -1378,6 +1514,154 @@ EXPORT int32_t OsmiumMac_StartHostConfigured(void* handle, const uint8_t* tag, i
         } catch (...) { return -2; }
     }
     return 0;
+}
+} // namespace
+
+#define EXPORT extern "C" __attribute__((visibility("default")))
+
+EXPORT int32_t OsmiumMac_IsVirtualDisplaySupported(void) {
+    if (@available(macOS 12.3, *)) {
+        return (NSClassFromString(@"CGVirtualDisplay") != nil &&
+                NSClassFromString(@"CGVirtualDisplayDescriptor") != nil &&
+                NSClassFromString(@"CGVirtualDisplaySettings") != nil &&
+                NSClassFromString(@"CGVirtualDisplayMode") != nil) ? 1 : 0;
+    }
+    return 0;
+}
+
+EXPORT void OsmiumMac_DestroyVirtualDisplay(uint32_t slotId) {
+    CGVirtualDisplay* removed = nil;
+    {
+        auto& reg = VirtualDisplays();
+        std::lock_guard lock(reg.mutex);
+        auto it = reg.slots.find(slotId);
+        if (it != reg.slots.end()) {
+            removed = it->second;
+            if (removed && removed.displayID != kCGNullDirectDisplay) {
+                reg.displayIds.erase(removed.displayID);
+            }
+            reg.slots.erase(it);
+        }
+    }
+    removed = nil;
+}
+
+EXPORT void OsmiumMac_DestroyAllVirtualDisplays(void) {
+    std::unordered_map<uint32_t, CGVirtualDisplay*> removed;
+    {
+        auto& reg = VirtualDisplays();
+        std::lock_guard lock(reg.mutex);
+        removed.swap(reg.slots);
+        reg.displayIds.clear();
+    }
+    removed.clear();
+}
+
+EXPORT int32_t OsmiumMac_CreateVirtualDisplay(
+    uint32_t slotId,
+    int32_t width,
+    int32_t height,
+    int32_t refreshHz,
+    int32_t physicalWidthMm,
+    int32_t physicalHeightMm,
+    uint32_t* outDisplayId,
+    int32_t* outActualWidth,
+    int32_t* outActualHeight) {
+    if (outDisplayId) *outDisplayId = kCGNullDirectDisplay;
+    if (outActualWidth) *outActualWidth = 0;
+    if (outActualHeight) *outActualHeight = 0;
+    if (slotId < 1 || slotId > kMaxVirtualDisplaySlots) return 0;
+    if (!OsmiumMac_IsVirtualDisplaySupported()) return 0;
+
+    @autoreleasepool {
+        const int32_t clampedW = std::clamp(width, 320, 7680) & ~1;
+        const int32_t clampedH = std::clamp(height, 320, 4320) & ~1;
+        const int32_t clampedHz = std::clamp(refreshHz, 30, 144);
+
+        OsmiumMac_DestroyVirtualDisplay(slotId);
+
+        Class descClass = NSClassFromString(@"CGVirtualDisplayDescriptor");
+        Class modeClass = NSClassFromString(@"CGVirtualDisplayMode");
+        Class settingsClass = NSClassFromString(@"CGVirtualDisplaySettings");
+        Class displayClass = NSClassFromString(@"CGVirtualDisplay");
+        if (!descClass || !modeClass || !settingsClass || !displayClass) return 0;
+
+        CGVirtualDisplayDescriptor* desc = [[descClass alloc] init];
+        if (!desc) return 0;
+        const std::string queueLabel = "osmium.virtualdisplay." + std::to_string(slotId);
+        desc.queue = dispatch_queue_create(queueLabel.c_str(), DISPATCH_QUEUE_SERIAL);
+        desc.name = [NSString stringWithFormat:@"Osmium Virtual Display %u", slotId];
+        desc.maxPixelsWide = static_cast<unsigned int>(clampedW);
+        desc.maxPixelsHigh = static_cast<unsigned int>(clampedH);
+        const double sizeW = physicalWidthMm > 0
+            ? static_cast<double>(physicalWidthMm)
+            : (static_cast<double>(clampedW) / 96.0 * 25.4);
+        const double sizeH = physicalHeightMm > 0
+            ? static_cast<double>(physicalHeightMm)
+            : (static_cast<double>(clampedH) / 96.0 * 25.4);
+        desc.sizeInMillimeters = CGSizeMake(sizeW, sizeH);
+        desc.vendorID = 0x4F53;
+        desc.productID = 0x0001;
+        desc.serialNum = slotId;
+        desc.redPrimary = CGPointMake(0.64, 0.33);
+        desc.greenPrimary = CGPointMake(0.30, 0.60);
+        desc.bluePrimary = CGPointMake(0.15, 0.06);
+        desc.whitePoint = CGPointMake(0.3127, 0.3290);
+        desc.terminationHandler = ^(id, id) {};
+
+        CGVirtualDisplay* vd = [[displayClass alloc] initWithDescriptor:desc];
+        if (!vd || vd.displayID == kCGNullDirectDisplay) return 0;
+
+        CGVirtualDisplayMode* mode = [[modeClass alloc] initWithWidth:static_cast<unsigned int>(clampedW)
+                                                               height:static_cast<unsigned int>(clampedH)
+                                                          refreshRate:static_cast<double>(clampedHz)];
+        CGVirtualDisplaySettings* settings = [[settingsClass alloc] init];
+        if (!mode || !settings) return 0;
+        settings.hiDPI = 0;
+        settings.modes = @[mode];
+        if (![vd applySettings:settings]) return 0;
+
+        const CGDirectDisplayID did = vd.displayID;
+        if (did == kCGNullDirectDisplay) return 0;
+
+        {
+            auto& reg = VirtualDisplays();
+            std::lock_guard lock(reg.mutex);
+            reg.slots[slotId] = vd;
+            reg.displayIds.insert(did);
+        }
+
+        const int32_t actualW = static_cast<int32_t>(CGDisplayPixelsWide(did));
+        const int32_t actualH = static_cast<int32_t>(CGDisplayPixelsHigh(did));
+        if (outDisplayId) *outDisplayId = did;
+        if (outActualWidth) *outActualWidth = actualW > 0 ? actualW : clampedW;
+        if (outActualHeight) *outActualHeight = actualH > 0 ? actualH : clampedH;
+        return 1;
+    }
+}
+
+EXPORT int32_t OsmiumMac_DeriveHostMaterial(void* key, const uint8_t* peer, int32_t peerLen,
+    const uint8_t* token, const uint8_t* nonce, int32_t nonceLen, const char* code,
+    uint8_t* aes, uint8_t* tag) {
+    return key && peerLen > 0 && nonceLen == 16 && DeriveSessionMaterial(
+        *static_cast<EcdhKeyPair*>(key), peer, peerLen, token, nonce, nonceLen, code, aes, tag, true);
+}
+
+EXPORT void OsmiumMac_SetHostRole(void* transport) {
+    static_cast<MobileTransport*>(transport)->SetHostRole();
+}
+
+EXPORT int32_t OsmiumMac_StartHostConfigured(void* handle, const uint8_t* tag, int32_t flags,
+    int32_t timeout, void** outHost, const int32_t* settings, const char* wallpaperPath) {
+    return StartHostInternal(handle, tag, flags, timeout, outHost, settings, wallpaperPath,
+        false, kCGNullDirectDisplay);
+}
+
+EXPORT int32_t OsmiumMac_StartHostExtended(void* handle, const uint8_t* tag, int32_t flags,
+    int32_t timeout, void** outHost, const int32_t* settings, const char* wallpaperPath,
+    uint32_t targetDisplayId) {
+    return StartHostInternal(handle, tag, flags, timeout, outHost, settings, wallpaperPath,
+        true, static_cast<CGDirectDisplayID>(targetDisplayId));
 }
 
 EXPORT int32_t OsmiumMac_StartHost(void* handle, const uint8_t* tag, int32_t flags,

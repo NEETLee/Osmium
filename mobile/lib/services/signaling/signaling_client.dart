@@ -80,6 +80,7 @@ class BridgeReadyEvent {
     this.audioRelayPath = '/relay-audio',
     this.kcpEnabled = false,
     this.samePublicNetwork = false,
+    this.chatSupported = false,
     this.punchDelayMs = 0,
   });
 
@@ -95,7 +96,34 @@ class BridgeReadyEvent {
   final String audioRelayPath;
   final bool kcpEnabled;
   final bool samePublicNetwork;
+  final bool chatSupported;
   final int punchDelayMs;
+}
+
+class ChatSignalEvent {
+  const ChatSignalEvent({
+    required this.sessionId,
+    this.fromDeviceId = '',
+    this.fromRole = '',
+    required this.action,
+    this.candidatesJson = '[]',
+    this.stunHost = '',
+    this.stunPort = 0,
+    this.samePublicNetwork = false,
+    this.punchDelayMs = 0,
+    this.reason = '',
+  });
+
+  final String sessionId;
+  final String fromDeviceId;
+  final String fromRole;
+  final String action;
+  final String candidatesJson;
+  final String stunHost;
+  final int stunPort;
+  final bool samePublicNetwork;
+  final int punchDelayMs;
+  final String reason;
 }
 
 typedef RelayQueueStatus = ({String sessionId, String channel, int position, int total});
@@ -254,6 +282,7 @@ class SignalingClient {
   final _challengeCtrl = StreamController<ConnectChallengeEvent>.broadcast();
   final _authVerifiedCtrl = StreamController<String>.broadcast();
   final _bridgeReadyCtrl = StreamController<BridgeReadyEvent>.broadcast();
+  final _chatSignalCtrl = StreamController<ChatSignalEvent>.broadcast();
   final _announcementsCtrl =
       StreamController<List<ServerAnnouncement>>.broadcast();
   final _relayBitrateCtrl = StreamController<String>.broadcast();
@@ -288,6 +317,7 @@ class SignalingClient {
   Stream<ConnectChallengeEvent> get challengeStream => _challengeCtrl.stream;
   Stream<String> get authVerifiedStream => _authVerifiedCtrl.stream;
   Stream<BridgeReadyEvent> get bridgeReadyStream => _bridgeReadyCtrl.stream;
+  Stream<ChatSignalEvent> get chatSignalStream => _chatSignalCtrl.stream;
   Stream<List<ServerAnnouncement>> get announcementsStream =>
       _announcementsCtrl.stream;
   Stream<RelayFallbackEvent> get relayFallbackStream =>
@@ -904,10 +934,37 @@ class SignalingClient {
                 : '/relay-audio',
             kcpEnabled: root['kcpEnabled'] == true,
             samePublicNetwork: root['samePublicNetwork'] == true,
+            chatSupported: root['chatSupported'] == true,
             punchDelayMs: ((root['punchDelayMs'] as num?)?.toInt() ?? 0)
                 .clamp(0, 300),
           ),
         );
+        break;
+
+      case 'chat_signal':
+        final sid = (root['sessionId'] ?? '').toString();
+        final action = (root['action'] ?? '').toString();
+        if (sid.trim().isNotEmpty && action.trim().isNotEmpty) {
+          final cands = root['candidates'];
+          final rawStunHost = (root['stunHost'] as String?)?.trim() ?? '';
+          final rawStunPort = (root['stunPort'] as num?)?.toInt() ?? 0;
+          _chatSignalCtrl.add(
+            ChatSignalEvent(
+              sessionId: sid,
+              fromDeviceId: (root['fromDeviceId'] ?? '').toString(),
+              fromRole: (root['fromRole'] ?? '').toString(),
+              action: action,
+              candidatesJson: cands is List ? jsonEncode(cands) : '[]',
+              stunHost:
+                  rawStunHost.isNotEmpty ? rawStunHost : advertisedStunHost,
+              stunPort: rawStunPort > 0 ? rawStunPort : advertisedStunPort,
+              samePublicNetwork: root['samePublicNetwork'] == true,
+              punchDelayMs: ((root['punchDelayMs'] as num?)?.toInt() ?? 0)
+                  .clamp(0, 300),
+              reason: (root['reason'] ?? '').toString(),
+            ),
+          );
+        }
         break;
 
       case 'relay_auth_result':
@@ -1409,6 +1466,43 @@ class SignalingClient {
     });
   }
 
+  bool sendChatSignal({
+    required String sessionId,
+    required String action,
+    String? candidatesJson,
+    String? reason,
+  }) {
+    if (action == 'open' || action == 'accept') {
+      dynamic decoded = const <dynamic>[];
+      if (candidatesJson != null && candidatesJson.trim().isNotEmpty) {
+        try {
+          decoded = jsonDecode(candidatesJson);
+        } catch (_) {}
+      }
+      return sendJson({
+        'type': 'chat_signal',
+        'sessionId': sessionId,
+        'action': action,
+        'candidates': decoded,
+      });
+    }
+    if (action == 'reject') {
+      final effectiveReason =
+          (reason != null && reason.trim().isNotEmpty) ? reason.trim() : 'REJECTED';
+      return sendJson({
+        'type': 'chat_signal',
+        'sessionId': sessionId,
+        'action': 'reject',
+        'reason': effectiveReason,
+      });
+    }
+    return sendJson({
+      'type': 'chat_signal',
+      'sessionId': sessionId,
+      'action': action,
+    });
+  }
+
   void dispose() {
     stop();
     _stateCtrl.close();
@@ -1416,6 +1510,7 @@ class SignalingClient {
     _challengeCtrl.close();
     _authVerifiedCtrl.close();
     _bridgeReadyCtrl.close();
+    _chatSignalCtrl.close();
     _announcementsCtrl.close();
     _relayFallbackCtrl.close();
     _relayQueueCtrl.close();

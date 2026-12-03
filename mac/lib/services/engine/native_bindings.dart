@@ -135,6 +135,12 @@ class NativeBindings {
           int Function(Pointer<Uint8>, Pointer<Uint8>)
         >('OsmiumMobile_DeriveAudioKey');
 
+    deriveChatKey = _lib
+        .lookupFunction<
+          Int32 Function(Pointer<Uint8>, Pointer<Uint8>),
+          int Function(Pointer<Uint8>, Pointer<Uint8>)
+        >('OsmiumMobile_DeriveChatKey');
+
     createTransport = _lib
         .lookupFunction<
           Int32 Function(
@@ -240,6 +246,50 @@ class NativeBindings {
           Int32 Function(Pointer<Void>, Int32),
           int Function(Pointer<Void>, int)
         >('OsmiumMobile_SetTransportKcpEnabled');
+
+    setTransportHostRole = _lib
+        .lookupFunction<
+          Void Function(Pointer<Void>),
+          void Function(Pointer<Void>)
+        >('OsmiumMobile_SetTransportHostRole');
+
+    closeTransport = _lib
+        .lookupFunction<
+          Void Function(Pointer<Void>),
+          void Function(Pointer<Void>)
+        >('OsmiumMobile_CloseTransport');
+
+    transportGetKcpWaitSnd = _lib
+        .lookupFunction<
+          Int32 Function(Pointer<Void>),
+          int Function(Pointer<Void>)
+        >('OsmiumMobile_TransportGetKcpWaitSnd');
+
+    transportSendPacket = _lib
+        .lookupFunction<
+          Int32 Function(Pointer<Void>, Uint8, Pointer<Uint8>, Int32),
+          int Function(Pointer<Void>, int, Pointer<Uint8>, int)
+        >('OsmiumMobile_TransportSendPacket');
+
+    transportReceivePacket = _lib
+        .lookupFunction<
+          Int32 Function(
+            Pointer<Void>,
+            Pointer<Uint8>,
+            Pointer<Uint8>,
+            Int32,
+            Int32,
+            Pointer<Int32>,
+          ),
+          int Function(
+            Pointer<Void>,
+            Pointer<Uint8>,
+            Pointer<Uint8>,
+            int,
+            int,
+            Pointer<Int32>,
+          )
+        >('OsmiumMobile_TransportReceivePacket');
 
     authenticateClient = _lib
         .lookupFunction<
@@ -533,6 +583,66 @@ class NativeBindings {
         Void Function(Pointer<Void>, Pointer<Void>),
         void Function(Pointer<Void>, Pointer<Void>)
       >('OsmiumMac_AttachHostAudio');
+  late final isVirtualDisplaySupported = _lib
+      .lookupFunction<Int32 Function(), int Function()>(
+        'OsmiumMac_IsVirtualDisplaySupported',
+      );
+  late final createVirtualDisplay = _lib
+      .lookupFunction<
+        Int32 Function(
+          Uint32,
+          Int32,
+          Int32,
+          Int32,
+          Int32,
+          Int32,
+          Pointer<Uint32>,
+          Pointer<Int32>,
+          Pointer<Int32>,
+        ),
+        int Function(
+          int,
+          int,
+          int,
+          int,
+          int,
+          int,
+          Pointer<Uint32>,
+          Pointer<Int32>,
+          Pointer<Int32>,
+        )
+      >('OsmiumMac_CreateVirtualDisplay');
+  late final destroyVirtualDisplay = _lib
+      .lookupFunction<Void Function(Uint32), void Function(int)>(
+        'OsmiumMac_DestroyVirtualDisplay',
+      );
+  late final destroyAllVirtualDisplays = _lib
+      .lookupFunction<Void Function(), void Function()>(
+        'OsmiumMac_DestroyAllVirtualDisplays',
+      );
+  late final startHostExtended = _lib
+      .lookupFunction<
+        Int32 Function(
+          Pointer<Void>,
+          Pointer<Uint8>,
+          Int32,
+          Int32,
+          Pointer<Pointer<Void>>,
+          Pointer<Int32>,
+          Pointer<Utf8>,
+          Uint32,
+        ),
+        int Function(
+          Pointer<Void>,
+          Pointer<Uint8>,
+          int,
+          int,
+          Pointer<Pointer<Void>>,
+          Pointer<Int32>,
+          Pointer<Utf8>,
+          int,
+        )
+      >('OsmiumMac_StartHostExtended');
 
   late final int Function(int) isHardwareDecodeSupported;
 
@@ -575,6 +685,7 @@ class NativeBindings {
   deriveSessionMaterial;
   late final void Function(Pointer<Void>) destroyKeyPair;
   late final int Function(Pointer<Uint8>, Pointer<Uint8>) deriveAudioKey;
+  late final int Function(Pointer<Uint8>, Pointer<Uint8>) deriveChatKey;
 
   late final int Function(
     Pointer<Utf8>,
@@ -603,6 +714,20 @@ class NativeBindings {
   late final int Function(Pointer<Void>, Pointer<Uint8>) setTransportKey;
   late final int Function(Pointer<Void>, int) setTransportEncryption;
   late final int Function(Pointer<Void>, int) setTransportKcpEnabled;
+  late final void Function(Pointer<Void>) setTransportHostRole;
+  late final void Function(Pointer<Void>) closeTransport;
+  late final int Function(Pointer<Void>) transportGetKcpWaitSnd;
+  late final int Function(Pointer<Void>, int, Pointer<Uint8>, int)
+  transportSendPacket;
+  late final int Function(
+    Pointer<Void>,
+    Pointer<Uint8>,
+    Pointer<Uint8>,
+    int,
+    int,
+    Pointer<Int32>,
+  )
+  transportReceivePacket;
   late final int Function(Pointer<Pointer<Void>>, Pointer<Utf8>, int)
   createLocalTransport;
   late final void Function(int) setNatPunchConservative;

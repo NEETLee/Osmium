@@ -83,6 +83,7 @@ class BridgeReadyEvent {
     this.audioRelayPath = '/relay-audio',
     this.kcpEnabled = false,
     this.samePublicNetwork = false,
+    this.chatSupported = false,
     this.punchDelayMs = 0,
   });
 
@@ -98,7 +99,117 @@ class BridgeReadyEvent {
   final String audioRelayPath;
   final bool kcpEnabled;
   final bool samePublicNetwork;
+  final bool chatSupported;
   final int punchDelayMs;
+}
+
+class ChatSignalEvent {
+  const ChatSignalEvent({
+    required this.sessionId,
+    this.fromDeviceId = '',
+    this.fromRole = '',
+    required this.action,
+    this.candidatesJson = '[]',
+    this.stunHost = '',
+    this.stunPort = 0,
+    this.samePublicNetwork = false,
+    this.punchDelayMs = 0,
+    this.reason = '',
+  });
+
+  final String sessionId;
+  final String fromDeviceId;
+  final String fromRole;
+  final String action;
+  final String candidatesJson;
+  final String stunHost;
+  final int stunPort;
+  final bool samePublicNetwork;
+  final int punchDelayMs;
+  final String reason;
+}
+
+class ExtendedDisplaySpec {
+  const ExtendedDisplaySpec({
+    this.width = 1920,
+    this.height = 1080,
+    this.refreshRate = 60,
+    this.physicalWidthMm = 0,
+    this.physicalHeightMm = 0,
+    this.inviteId = '',
+  });
+
+  final int width;
+  final int height;
+  final int refreshRate;
+  final int physicalWidthMm;
+  final int physicalHeightMm;
+  final String inviteId;
+
+  static ExtendedDisplaySpec? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    int readInt(String key, int fallback) {
+      final v = raw[key];
+      return v is num ? v.toInt() : fallback;
+    }
+
+    final rawHz = raw['refreshRate'] is num
+        ? (raw['refreshRate'] as num).toInt()
+        : readInt('refreshHz', 60);
+    return ExtendedDisplaySpec(
+      width: readInt('width', 1920).clamp(320, 7680) & ~1,
+      height: readInt('height', 1080).clamp(320, 4320) & ~1,
+      refreshRate: rawHz.clamp(30, 240),
+      physicalWidthMm: readInt('physicalWidthMm', 0).clamp(0, 1500),
+      physicalHeightMm: readInt('physicalHeightMm', 0).clamp(0, 1000),
+      inviteId: (raw['inviteId'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'width': width.clamp(320, 7680) & ~1,
+    'height': height.clamp(320, 4320) & ~1,
+    'refreshRate': refreshRate.clamp(30, 240),
+    if (physicalWidthMm > 0)
+      'physicalWidthMm': physicalWidthMm.clamp(0, 1500),
+    if (physicalHeightMm > 0)
+      'physicalHeightMm': physicalHeightMm.clamp(0, 1000),
+    if (inviteId.isNotEmpty) 'inviteId': inviteId,
+  };
+}
+
+class ExtendedDisplayInviteEvent {
+  const ExtendedDisplayInviteEvent({
+    required this.inviteId,
+    required this.hostDeviceId,
+    required this.hostDeviceName,
+    this.hostUserName = '',
+  });
+
+  final String inviteId;
+  final String hostDeviceId;
+  final String hostDeviceName;
+  final String hostUserName;
+}
+
+class ExtendedDisplayInviteReplyEvent {
+  const ExtendedDisplayInviteReplyEvent({
+    required this.inviteId,
+    required this.targetDeviceId,
+    this.targetDeviceName = '',
+    required this.accepted,
+    this.code = '',
+    this.reason = '',
+    this.displaySpec,
+  });
+
+  final String inviteId;
+  final String targetDeviceId;
+  final String targetDeviceName;
+  final bool accepted;
+  final String code;
+  final String reason;
+  final ExtendedDisplaySpec? displaySpec;
 }
 
 typedef RelayQueueStatus = ({String sessionId, String channel, int position, int total});
@@ -216,6 +327,11 @@ class IncomingConnectEvent {
           : null,
       viewOnly = json['viewOnlyRequested'] == true,
       webRtc = json['webrtcRequested'] == true,
+      relayOnly = json['relayOnly'] == true,
+      extendedDisplay = json['extendedDisplay'] == true,
+      extendedDisplaySpec = ExtendedDisplaySpec.fromJson(
+        json['extendedDisplaySpec'],
+      ),
       stunHost = json['stunHost'] as String? ?? '',
       stunPort = (json['stunPort'] as num?)?.toInt() ?? 0;
 
@@ -225,6 +341,9 @@ class IncomingConnectEvent {
   final String observedClientIp;
   final bool encryptionRequired;
   final bool encrypted, viewOnly, webRtc, sameAccountVerified;
+  final bool relayOnly;
+  final bool extendedDisplay;
+  final ExtendedDisplaySpec? extendedDisplaySpec;
   final String? sameAccountSecret;
   final String stunHost;
   final int stunPort;
@@ -324,6 +443,11 @@ class SignalingClient {
   final _quickLaunchSyncCtrl = StreamController<void>.broadcast();
   final _quickLaunchStartResCtrl =
       StreamController<QuickLaunchStartResponseEvent>.broadcast();
+  final _extendedDisplayInviteCtrl =
+      StreamController<ExtendedDisplayInviteEvent>.broadcast();
+  final _extendedDisplayInviteReplyCtrl =
+      StreamController<ExtendedDisplayInviteReplyEvent>.broadcast();
+  final _chatSignalCtrl = StreamController<ChatSignalEvent>.broadcast();
   final _deviceIdReassignedCtrl =
       StreamController<(String, String?)>.broadcast();
   final _accountAuthCtrl = StreamController<bool>.broadcast();
@@ -382,6 +506,12 @@ class SignalingClient {
   Stream<void> get quickLaunchSyncStream => _quickLaunchSyncCtrl.stream;
   Stream<QuickLaunchStartResponseEvent> get quickLaunchStartResponseStream =>
       _quickLaunchStartResCtrl.stream;
+  Stream<ExtendedDisplayInviteEvent> get extendedDisplayInviteStream =>
+      _extendedDisplayInviteCtrl.stream;
+  Stream<ExtendedDisplayInviteReplyEvent>
+  get extendedDisplayInviteReplyStream =>
+      _extendedDisplayInviteReplyCtrl.stream;
+  Stream<ChatSignalEvent> get chatSignalStream => _chatSignalCtrl.stream;
   Stream<(String, String?)> get deviceIdReassignedStream =>
       _deviceIdReassignedCtrl.stream;
 
@@ -1042,10 +1172,73 @@ class SignalingClient {
                 : '/relay-audio',
             kcpEnabled: root['kcpEnabled'] == true,
             samePublicNetwork: root['samePublicNetwork'] == true,
+            chatSupported: root['chatSupported'] == true,
             punchDelayMs: ((root['punchDelayMs'] as num?)?.toInt() ?? 0)
                 .clamp(0, 300),
           ),
         );
+        break;
+
+      case 'chat_signal':
+        final chatSid = (root['sessionId'] ?? '').toString();
+        final chatAction = (root['action'] ?? '').toString();
+        if (chatSid.isNotEmpty && chatAction.isNotEmpty) {
+          final rawCands = root['candidates'];
+          _chatSignalCtrl.add(
+            ChatSignalEvent(
+              sessionId: chatSid,
+              fromDeviceId: (root['fromDeviceId'] ?? '').toString(),
+              fromRole: (root['fromRole'] ?? '').toString(),
+              action: chatAction,
+              candidatesJson: rawCands is List ? jsonEncode(rawCands) : '[]',
+              stunHost: (root['stunHost'] as String?)?.isNotEmpty == true
+                  ? root['stunHost'] as String
+                  : advertisedStunHost,
+              stunPort:
+                  (root['stunPort'] as num?)?.toInt() ?? advertisedStunPort,
+              samePublicNetwork: root['samePublicNetwork'] == true,
+              punchDelayMs: ((root['punchDelayMs'] as num?)?.toInt() ?? 0)
+                  .clamp(0, 300),
+              reason: (root['reason'] ?? '').toString(),
+            ),
+          );
+        }
+        break;
+
+      case 'extended_display_invite':
+        final inviteId = (root['inviteId'] ?? '').toString().trim();
+        final hostId = DeviceIdentity.normalizeDeviceId(
+          (root['hostDeviceId'] ?? '').toString(),
+        );
+        if (inviteId.isNotEmpty && hostId.isNotEmpty) {
+          _extendedDisplayInviteCtrl.add(
+            ExtendedDisplayInviteEvent(
+              inviteId: inviteId,
+              hostDeviceId: hostId,
+              hostDeviceName: (root['hostDeviceName'] ?? hostId).toString(),
+              hostUserName: (root['hostUserName'] ?? '').toString(),
+            ),
+          );
+        }
+        break;
+
+      case 'extended_display_invite_reply':
+        final replyInviteId = (root['inviteId'] ?? '').toString().trim();
+        if (replyInviteId.isNotEmpty) {
+          _extendedDisplayInviteReplyCtrl.add(
+            ExtendedDisplayInviteReplyEvent(
+              inviteId: replyInviteId,
+              targetDeviceId: DeviceIdentity.normalizeDeviceId(
+                (root['targetDeviceId'] ?? '').toString(),
+              ),
+              targetDeviceName: (root['targetDeviceName'] ?? '').toString(),
+              accepted: root['accepted'] == true,
+              code: (root['code'] ?? '').toString(),
+              reason: (root['reason'] ?? '').toString(),
+              displaySpec: ExtendedDisplaySpec.fromJson(root['displaySpec']),
+            ),
+          );
+        }
         break;
 
       case 'relay_auth_result':
@@ -1235,8 +1428,10 @@ class SignalingClient {
     required String ltoken,
     required bool sameAccountConnect,
     required bool viewOnly,
+    bool extendedDisplay = false,
+    Map<String, dynamic>? extendedDisplaySpec,
   }) {
-    return sendJson({
+    final payload = <String, dynamic>{
       'type': 'connect_request',
       'sessionId': sessionId,
       'targetDeviceId': DeviceIdentity.normalizeDeviceId(targetDeviceId),
@@ -1247,7 +1442,73 @@ class SignalingClient {
       'sameAccountConnect': sameAccountConnect,
       'viewOnly': viewOnly,
       'candidates': const <dynamic>[],
+    };
+    if (extendedDisplay) {
+      payload['extendedDisplay'] = true;
+      if (extendedDisplaySpec != null) {
+        payload['extendedDisplaySpec'] = extendedDisplaySpec;
+      }
+    }
+    return sendJson(payload);
+  }
+
+  bool sendExtendedDisplayInvite({
+    required String inviteId,
+    required String targetDeviceId,
+    String? hostDeviceName,
+  }) {
+    final name = (hostDeviceName != null && hostDeviceName.trim().isNotEmpty)
+        ? hostDeviceName.trim()
+        : _deviceName;
+    return sendJson({
+      'type': 'extended_display_invite',
+      'inviteId': inviteId,
+      'targetDeviceId': DeviceIdentity.normalizeDeviceId(targetDeviceId),
+      'hostDeviceName': name,
     });
+  }
+
+  bool sendExtendedDisplayInviteReply({
+    required String inviteId,
+    required String hostDeviceId,
+    required bool accepted,
+    String reason = '',
+    Map<String, dynamic>? displaySpec,
+  }) {
+    return sendJson({
+      'type': 'extended_display_invite_reply',
+      'inviteId': inviteId,
+      'hostDeviceId': DeviceIdentity.normalizeDeviceId(hostDeviceId),
+      'accepted': accepted,
+      if (reason.isNotEmpty) 'reason': reason,
+      'displaySpec': ?displaySpec,
+    });
+  }
+
+  bool sendChatSignal({
+    required String sessionId,
+    required String action,
+    String? candidatesJson,
+    String? reason,
+  }) {
+    final payload = <String, dynamic>{
+      'type': 'chat_signal',
+      'sessionId': sessionId,
+      'action': action,
+    };
+    if (action == 'open' || action == 'accept') {
+      dynamic parsed = const <dynamic>[];
+      if (candidatesJson != null && candidatesJson.trim().isNotEmpty) {
+        try {
+          parsed = jsonDecode(candidatesJson);
+        } catch (_) {}
+      }
+      payload['candidates'] = parsed;
+    } else if (action == 'reject') {
+      payload['reason'] =
+          (reason != null && reason.trim().isNotEmpty) ? reason.trim() : 'REJECTED';
+    }
+    return sendJson(payload);
   }
 
   bool sendConnectAuth({
@@ -1622,6 +1883,9 @@ class SignalingClient {
     _quickLaunchStartResCtrl.close();
     _quickLaunchBrowseResCtrl.close();
     _quickLaunchValidateResCtrl.close();
+    _extendedDisplayInviteCtrl.close();
+    _extendedDisplayInviteReplyCtrl.close();
+    _chatSignalCtrl.close();
     _deviceIdReassignedCtrl.close();
     _accountAuthCtrl.close();
     _activityCtrl.close();

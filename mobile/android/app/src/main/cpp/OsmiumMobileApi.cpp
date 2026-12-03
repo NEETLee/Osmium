@@ -951,6 +951,12 @@ extern "C"
         return DeriveDirectionalSubkey(aesKey32, "OSM2-AUDIO-KEY", outAudioKey32) ? 1 : 0;
     }
 
+    int32_t OsmiumMobile_DeriveChatKey(const uint8_t* aesKey32, uint8_t* outChatKey32)
+    {
+        if (!aesKey32 || !outChatKey32) return 0;
+        return DeriveDirectionalSubkey(aesKey32, "OSM2-CHAT-KEY", outChatKey32) ? 1 : 0;
+    }
+
     int32_t OsmiumMobile_CreateTransport(
         const char* stunHost,
         uint16_t stunPort,
@@ -1108,6 +1114,73 @@ extern "C"
     {
         if (!transport) return 0;
         static_cast<MobileTransport*>(transport)->SetKcpEnabled(enabled != 0);
+        return 1;
+    }
+
+    void OsmiumMobile_SetTransportHostRole(void* transport)
+    {
+        if (!transport) return;
+        static_cast<MobileTransport*>(transport)->SetHostRole();
+    }
+
+    void OsmiumMobile_CloseTransport(void* transport)
+    {
+        if (!transport) return;
+        static_cast<MobileTransport*>(transport)->Close();
+    }
+
+    int32_t OsmiumMobile_TransportGetKcpWaitSnd(void* transport)
+    {
+        if (!transport) return 0;
+        return static_cast<MobileTransport*>(transport)->GetAuxKcpWaitSnd();
+    }
+
+    int32_t OsmiumMobile_TransportSendPacket(
+        void* transport,
+        uint8_t packetType,
+        const uint8_t* payload,
+        int32_t payloadLen)
+    {
+        if (!transport || payloadLen < 0 || payloadLen > 128 * 1024) return 0;
+        if (payloadLen > 0 && !payload) return 0;
+        auto* t = static_cast<MobileTransport*>(transport);
+        std::vector<uint8_t> buf(sizeof(osmium::proto::AppPacketHeader) + static_cast<size_t>(payloadLen), 0);
+        auto* hdr = reinterpret_cast<osmium::proto::AppPacketHeader*>(buf.data());
+        hdr->type = packetType;
+        if (payloadLen > 0)
+        {
+            std::memcpy(buf.data() + sizeof(osmium::proto::AppPacketHeader), payload, static_cast<size_t>(payloadLen));
+        }
+        return t->SendEncrypted(static_cast<osmium::proto::AppPacketType>(packetType), buf.data(), buf.size()) ? 1 : 0;
+    }
+
+    int32_t OsmiumMobile_TransportReceivePacket(
+        void* transport,
+        uint8_t* outPacketType,
+        uint8_t* outPayload,
+        int32_t maxPayloadLen,
+        int32_t timeoutMs,
+        int32_t* outPayloadLen)
+    {
+        if (outPacketType) *outPacketType = 0;
+        if (outPayloadLen) *outPayloadLen = 0;
+        if (!transport || maxPayloadLen < 0) return -1;
+        auto* t = static_cast<MobileTransport*>(transport);
+        std::vector<uint8_t> plain;
+        int n = t->ReceiveEncrypted(plain, timeoutMs);
+        if (n <= 0) return n;
+        if (plain.size() < sizeof(osmium::proto::AppPacketHeader)) return 0;
+        const size_t bodyLen = plain.size() - sizeof(osmium::proto::AppPacketHeader);
+        if (outPacketType) *outPacketType = plain[0];
+        if (outPayloadLen) *outPayloadLen = static_cast<int32_t>(bodyLen);
+        if (bodyLen > static_cast<size_t>(maxPayloadLen) || (bodyLen > 0 && !outPayload))
+        {
+            return -2;
+        }
+        if (bodyLen > 0)
+        {
+            std::memcpy(outPayload, plain.data() + sizeof(osmium::proto::AppPacketHeader), bodyLen);
+        }
         return 1;
     }
 

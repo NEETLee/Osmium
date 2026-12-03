@@ -65,6 +65,18 @@ class NativeEngineEvent {
   final Uint8List payload;
 }
 
+class VirtualDisplayCreateResult {
+  const VirtualDisplayCreateResult({
+    required this.displayId,
+    required this.actualWidth,
+    required this.actualHeight,
+  });
+
+  final int displayId;
+  final int actualWidth;
+  final int actualHeight;
+}
+
 class OsmiumEngine {
   OsmiumEngine() : _bindings = NativeBindings.tryLoad();
 
@@ -168,6 +180,23 @@ class OsmiumEngine {
       if (b.deriveAudioKey(inPtr, outPtr) == 0) return null;
       return Uint8List.fromList(outPtr.asTypedList(32));
     } finally {
+      calloc.free(inPtr);
+      calloc.free(outPtr);
+    }
+  }
+
+  Uint8List? deriveChatKey(Uint8List aesKey32) {
+    final b = _bindings;
+    if (b == null || aesKey32.length < 32) return null;
+    final inPtr = calloc<Uint8>(32);
+    final outPtr = calloc<Uint8>(32);
+    try {
+      inPtr.asTypedList(32).setAll(0, aesKey32.take(32));
+      if (b.deriveChatKey(inPtr, outPtr) == 0) return null;
+      return Uint8List.fromList(outPtr.asTypedList(32));
+    } finally {
+      inPtr.asTypedList(32).fillRange(0, 32, 0);
+      outPtr.asTypedList(32).fillRange(0, 32, 0);
       calloc.free(inPtr);
       calloc.free(outPtr);
     }
@@ -389,6 +418,25 @@ class OsmiumEngine {
     }
   }
 
+  bool setTransportEncryption(Pointer<Void> transport, bool enabled) {
+    final b = _bindings;
+    if (b == null || transport == nullptr) return false;
+    return b.setTransportEncryption(transport, enabled ? 1 : 0) != 0;
+  }
+
+  bool setTransportKey(Pointer<Void> transport, Uint8List aesKey32) {
+    final b = _bindings;
+    if (b == null || transport == nullptr || aesKey32.length < 32) return false;
+    final keyPtr = calloc<Uint8>(32);
+    try {
+      keyPtr.asTypedList(32).setAll(0, aesKey32.take(32));
+      return b.setTransportKey(transport, keyPtr) != 0;
+    } finally {
+      keyPtr.asTypedList(32).fillRange(0, 32, 0);
+      calloc.free(keyPtr);
+    }
+  }
+
   void setTransportKcpEnabled({
     required Pointer<Void> transport,
     required bool enabled,
@@ -396,6 +444,85 @@ class OsmiumEngine {
     final b = _bindings;
     if (b == null || transport == nullptr) return;
     b.setTransportKcpEnabled(transport, enabled ? 1 : 0);
+  }
+
+  void setTransportHostRole(Pointer<Void> transport) {
+    final b = _bindings;
+    if (b == null || transport == nullptr) return;
+    b.setTransportHostRole(transport);
+  }
+
+  void closeTransport(Pointer<Void>? transport) {
+    if (transport == null || transport == nullptr) return;
+    _bindings?.closeTransport(transport);
+  }
+
+  int getTransportKcpWaitSnd(Pointer<Void> transport) {
+    final b = _bindings;
+    if (b == null || transport == nullptr) return 0;
+    return b.transportGetKcpWaitSnd(transport);
+  }
+
+  bool sendTransportPacket(
+    Pointer<Void> transport,
+    int packetType,
+    Uint8List payload,
+  ) {
+    final b = _bindings;
+    if (b == null || transport == nullptr) return false;
+    if (payload.isEmpty) {
+      return b.transportSendPacket(transport, packetType & 0xFF, nullptr, 0) !=
+          0;
+    }
+    final ptr = calloc<Uint8>(payload.length);
+    try {
+      ptr.asTypedList(payload.length).setAll(0, payload);
+      return b.transportSendPacket(
+            transport,
+            packetType & 0xFF,
+            ptr,
+            payload.length,
+          ) !=
+          0;
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  ({int status, int packetType, Uint8List payload}) receiveTransportPacket(
+    Pointer<Void> transport,
+    int maxPayloadLen,
+    int timeoutMs,
+  ) {
+    final b = _bindings;
+    if (b == null || transport == nullptr || maxPayloadLen < 0) {
+      return (status: -1, packetType: 0, payload: Uint8List(0));
+    }
+    final outType = calloc<Uint8>();
+    final outLen = calloc<Int32>();
+    final outBuf = maxPayloadLen > 0 ? calloc<Uint8>(maxPayloadLen) : nullptr;
+    try {
+      final status = b.transportReceivePacket(
+        transport,
+        outType,
+        outBuf,
+        maxPayloadLen,
+        timeoutMs,
+        outLen,
+      );
+      if (status != 1) {
+        return (status: status, packetType: outType.value, payload: Uint8List(0));
+      }
+      final len = outLen.value.clamp(0, maxPayloadLen);
+      final bytes = len > 0
+          ? Uint8List.fromList(outBuf.asTypedList(len))
+          : Uint8List(0);
+      return (status: 1, packetType: outType.value, payload: bytes);
+    } finally {
+      calloc.free(outType);
+      calloc.free(outLen);
+      if (outBuf != nullptr) calloc.free(outBuf);
+    }
   }
 
   /// Returns the native status (1 = accepted, 0 = timed out, -1 = rejected by
@@ -489,6 +616,97 @@ class OsmiumEngine {
   void stopHost(Pointer<Void> host) => _bindings?.stopHost(host);
   void attachHostAudio(Pointer<Void> host, Pointer<Void> transport) =>
       _bindings?.attachHostAudio(host, transport);
+
+  bool get isVirtualDisplaySupported =>
+      _bindings?.isVirtualDisplaySupported() == 1;
+
+  VirtualDisplayCreateResult? createVirtualDisplay({
+    required int slotId,
+    required int width,
+    required int height,
+    required int refreshHz,
+    int physicalWidthMm = 0,
+    int physicalHeightMm = 0,
+  }) {
+    final b = _bindings;
+    if (b == null) return null;
+    final outDisplayId = calloc<Uint32>();
+    final outActualW = calloc<Int32>();
+    final outActualH = calloc<Int32>();
+    try {
+      final ok = b.createVirtualDisplay(
+        slotId,
+        width,
+        height,
+        refreshHz,
+        physicalWidthMm,
+        physicalHeightMm,
+        outDisplayId,
+        outActualW,
+        outActualH,
+      );
+      if (ok == 0 || outDisplayId.value == 0) return null;
+      return VirtualDisplayCreateResult(
+        displayId: outDisplayId.value,
+        actualWidth: outActualW.value,
+        actualHeight: outActualH.value,
+      );
+    } finally {
+      calloc.free(outDisplayId);
+      calloc.free(outActualW);
+      calloc.free(outActualH);
+    }
+  }
+
+  void destroyVirtualDisplay(int slotId) =>
+      _bindings?.destroyVirtualDisplay(slotId);
+
+  void destroyAllVirtualDisplays() => _bindings?.destroyAllVirtualDisplays();
+
+  (int, int) startHostExtended(
+    Pointer<Void> transport,
+    Uint8List tag,
+    bool viewOnly,
+    int timeoutMs, {
+    required int targetDisplayId,
+    bool showCursor = true,
+    HostCaptureConfig capture = const HostCaptureConfig(),
+  }) {
+    final b = _bindings;
+    if (b == null || tag.length != 32 || targetDisplayId <= 0) return (0, 0);
+    final expected = calloc<Uint8>(32);
+    final handle = calloc<Pointer<Void>>();
+    final options = calloc<Int32>(8);
+    try {
+      options.asTypedList(8).setAll(0, [
+        capture.displayIndex,
+        capture.maxWidth,
+        capture.maxHeight,
+        capture.maxFps,
+        capture.maxBitrateKbps,
+        capture.codec,
+        capture.encoder,
+        capture.udpVideoMtu,
+      ]);
+      expected.asTypedList(32).setAll(0, tag);
+      final result = b.startHostExtended(
+        transport,
+        expected,
+        (viewOnly ? 1 : 0) | (showCursor ? 0 : 2) | 4,
+        timeoutMs,
+        handle,
+        options,
+        nullptr,
+        targetDisplayId,
+      );
+      return (result, handle.value.address);
+    } finally {
+      expected.asTypedList(32).fillRange(0, 32, 0);
+      calloc.free(expected);
+      calloc.free(handle);
+      calloc.free(options);
+    }
+  }
 
   bool sendHostAux(Pointer<Void> host, Uint8List data) {
     final bindings = _bindings;

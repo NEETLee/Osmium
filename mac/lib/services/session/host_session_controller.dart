@@ -16,24 +16,109 @@ import 'aux_channel.dart';
 import 'community_relay_connection.dart';
 import 'host_capture_config.dart';
 import 'relay_packets.dart';
+import 'remote_chat_service.dart';
 import 'session_clipboard.dart';
 
+class ExtendedDisplaySessionInfo {
+  const ExtendedDisplaySessionInfo({
+    required this.sessionId,
+    required this.clientDeviceId,
+    required this.clientDeviceName,
+    required this.slotId,
+    required this.displayId,
+    required this.width,
+    required this.height,
+    required this.refreshRate,
+    required this.startedAt,
+    this.streaming = false,
+  });
+
+  final String sessionId;
+  final String clientDeviceId;
+  final String clientDeviceName;
+  final int slotId;
+  final int displayId;
+  final int width;
+  final int height;
+  final int refreshRate;
+  final DateTime startedAt;
+  final bool streaming;
+
+  ExtendedDisplaySessionInfo copyWith({
+    int? displayId,
+    int? width,
+    int? height,
+    int? refreshRate,
+    bool? streaming,
+  }) => ExtendedDisplaySessionInfo(
+    sessionId: sessionId,
+    clientDeviceId: clientDeviceId,
+    clientDeviceName: clientDeviceName,
+    slotId: slotId,
+    displayId: displayId ?? this.displayId,
+    width: width ?? this.width,
+    height: height ?? this.height,
+    refreshRate: refreshRate ?? this.refreshRate,
+    startedAt: startedAt,
+    streaming: streaming ?? this.streaming,
+  );
+}
+
 class HostSessionController extends ChangeNotifier {
+  static const int maxConcurrentExtendedDisplays = 8;
+
   HostSessionController(
     this._signaling,
     this._engine,
     this._platform,
     this._settings, {
-    Future<void> Function(String)? persistCode,
+    this._chatService,
+    this._persistCode,
     Future<(int, String)?> Function(String? stun, int port)? createTransport,
     Future<(int, String)?> Function()? createLocalTransport,
-    // ignore: prefer_initializing_formals
-  }) : _persistCode = persistCode,
-       _createTransportFn = createTransport ?? _createTransport,
-       _createLocalTransportFn = createLocalTransport ?? _createLocalTransport {
+    Future<bool> Function(int address, Uint8List token, String candidates)?
+    punchPeer,
+    Future<VirtualDisplayCreateResult?> Function({
+      required int slotId,
+      required int width,
+      required int height,
+      required int refreshHz,
+      int physicalWidthMm,
+      int physicalHeightMm,
+    })?
+    createVirtualDisplay,
+    void Function(int slotId)? destroyVirtualDisplay,
+    Future<(int, int)> Function(
+      int address,
+      Uint8List tag,
+      bool viewOnly,
+      bool showCursor,
+      int timeout,
+      HostCaptureConfig capture,
+      int targetDisplayId,
+    )?
+    startHostExtended,
+    Future<void> Function(int address)? stopHost,
+  }) : _createTransportFn = createTransport ?? _createTransport,
+       _createLocalTransportFn = createLocalTransport ?? _createLocalTransport,
+       _punchFn = punchPeer ?? _punch,
+       _createVirtualDisplayFn = createVirtualDisplay,
+       _destroyVirtualDisplayFn = destroyVirtualDisplay,
+       _startHostExtendedFn = startHostExtended ?? _startHostExtended,
+       _stopHostFn = stopHost ?? _stopHost {
     _incoming = _signaling.incomingConnectStream.listen(_connect);
     _ended = _signaling.sessionEndedStream.listen((event) {
-      if (_attempt?.request.sessionId == event.$1.toUpperCase()) {
+      final sid = event.$1.toUpperCase();
+      final ext = _extendedDisplays[sid];
+      if (ext != null) {
+        if (event.$2 == SignalingClient.peerOfflineReason &&
+            ext.relay == null) {
+          return;
+        }
+        disconnectExtendedDisplay(sid, notifyPeer: false);
+        return;
+      }
+      if (_attempt?.request.sessionId == sid) {
         _end(notifyPeer: false);
       }
     });
@@ -43,12 +128,37 @@ class HostSessionController extends ChangeNotifier {
   final OsmiumEngine _engine;
   final PlatformBridge _platform;
   final OsmiumSettings Function() _settings;
+  final RemoteChatService? _chatService;
   final Future<(int, String)?> Function(String? stun, int port)
   _createTransportFn;
   final Future<(int, String)?> Function() _createLocalTransportFn;
+  final Future<bool> Function(int address, Uint8List token, String candidates)
+  _punchFn;
+  final Future<VirtualDisplayCreateResult?> Function({
+    required int slotId,
+    required int width,
+    required int height,
+    required int refreshHz,
+    int physicalWidthMm,
+    int physicalHeightMm,
+  })?
+  _createVirtualDisplayFn;
+  final void Function(int slotId)? _destroyVirtualDisplayFn;
+  final Future<(int, int)> Function(
+    int address,
+    Uint8List tag,
+    bool viewOnly,
+    bool showCursor,
+    int timeout,
+    HostCaptureConfig capture,
+    int targetDisplayId,
+  )
+  _startHostExtendedFn;
+  final Future<void> Function(int address) _stopHostFn;
   late final StreamSubscription<IncomingConnectEvent> _incoming;
   late final StreamSubscription<(String, String)> _ended;
   _HostAttempt? _attempt;
+  final Map<String, _ExtendedDisplayRuntime> _extendedDisplays = {};
   bool _enabled = false, _changing = false, _disposed = false;
   bool _controllerOpen = false;
   String _code = '';
@@ -102,6 +212,208 @@ class HostSessionController extends ChangeNotifier {
       streaming && _attempt?.aux?.canSendClipboard == true;
   bool get canSendFile => streaming && _attempt?.aux?.canSendFile == true;
   AuxTransferProgressEvent? get transfer => _attempt?.transfer;
+
+  bool get isVirtualDisplaySupported => _engine.isVirtualDisplaySupported;
+
+  List<ExtendedDisplaySessionInfo> get activeExtendedDisplays {
+    final list = _extendedDisplays.values.map((r) => r.info).toList()
+      ..sort((a, b) => a.startedAt.compareTo(b.startedAt));
+    return list;
+  }
+
+  bool isDeviceExtendedDisplayActive(String deviceId) {
+    final norm = DeviceIdentity.normalizeDeviceId(deviceId);
+    if (norm.isEmpty) return false;
+    return _extendedDisplays.values.any(
+      (r) =>
+          DeviceIdentity.normalizeDeviceId(r.info.clientDeviceId) == norm &&
+          r.active,
+    );
+  }
+
+  ExtendedDisplaySessionInfo? findExtendedDisplayByDevice(String deviceId) {
+    final norm = DeviceIdentity.normalizeDeviceId(deviceId);
+    if (norm.isEmpty) return null;
+    for (final r in _extendedDisplays.values) {
+      if (DeviceIdentity.normalizeDeviceId(r.info.clientDeviceId) == norm &&
+          r.active) {
+        return r.info;
+      }
+    }
+    return null;
+  }
+
+  Future<({bool hasScreen, bool hasInput})> _queryHostPermissions() async {
+    final status = await _platform.hostPermissionStatus();
+    if (status.isNotEmpty) {
+      return (
+        hasScreen: status['screen'] == true,
+        hasInput: status['input'] == true,
+      );
+    }
+    final perm = await _platform.hostPermissions();
+    return (
+      hasScreen: perm == 'ready' || perm == 'input',
+      hasInput: perm == 'ready',
+    );
+  }
+
+  Future<({bool ok, String code, String message})>
+  inviteDeviceAsExtendedDisplay({
+    required String targetDeviceId,
+    String? localDeviceName,
+    bool isLoggedIn = true,
+    bool peerOnline = true,
+    bool peerSupported = true,
+  }) async {
+    final normTarget = DeviceIdentity.normalizeDeviceId(targetDeviceId);
+    if (normTarget.isEmpty) {
+      return (ok: false, code: 'INVALID_DEVICE_ID', message: '目标设备识别码无效');
+    }
+    if (!isLoggedIn || !_signaling.isAccountAuthenticated) {
+      return (
+        ok: false,
+        code: 'ACCOUNT_AUTH_REQUIRED',
+        message: '需要登录同一账号后才能使用无线扩展显示器',
+      );
+    }
+    if (!peerOnline) {
+      return (ok: false, code: 'DEVICE_OFFLINE', message: '目标设备当前不在线');
+    }
+    if (!peerSupported) {
+      return (
+        ok: false,
+        code: 'UNSUPPORTED_TARGET_PLATFORM',
+        message: '仅支持将同账号下的手机、平板或 macOS 设备作为无线扩展显示器',
+      );
+    }
+    if (isDeviceExtendedDisplayActive(normTarget)) {
+      return (ok: true, code: 'ALREADY_CONNECTED', message: '该设备已作为扩展屏连接');
+    }
+    if (_extendedDisplays.length >= maxConcurrentExtendedDisplays) {
+      return (
+        ok: false,
+        code: 'LIMIT_REACHED',
+        message: '已达到最多 $maxConcurrentExtendedDisplays 块无线扩展屏的上限',
+      );
+    }
+    final perms = await _queryHostPermissions();
+    if (!_engine.isVirtualDisplaySupported || !perms.hasScreen) {
+      return (
+        ok: false,
+        code: 'DRIVER_UNAVAILABLE',
+        message: !_engine.isVirtualDisplaySupported
+            ? '当前 macOS 版本不支持虚拟扩展显示器（需要 macOS 12.3 及以上）'
+            : '请先在系统设置中授予 Osmium 屏幕录制权限',
+      );
+    }
+
+    final rng = Random.secure();
+    final inviteId = List<int>.generate(16, (_) => rng.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    final replyComp = Completer<ExtendedDisplayInviteReplyEvent>();
+    final sub = _signaling.extendedDisplayInviteReplyStream.listen((reply) {
+      if (!replyComp.isCompleted &&
+          reply.inviteId.toLowerCase() == inviteId.toLowerCase()) {
+        replyComp.complete(reply);
+      }
+    });
+    try {
+      final sent = _signaling.sendExtendedDisplayInvite(
+        inviteId: inviteId,
+        targetDeviceId: normTarget,
+        hostDeviceName: localDeviceName,
+      );
+      if (!sent) {
+        return (ok: false, code: 'SIGNALING_OFFLINE', message: '信令连接不可用，请重试');
+      }
+      final reply = await replyComp.future.timeout(
+        const Duration(seconds: 45),
+        onTimeout: () => ExtendedDisplayInviteReplyEvent(
+          inviteId: inviteId,
+          targetDeviceId: normTarget,
+          accepted: false,
+          code: 'TIMEOUT',
+          reason: 'TIMEOUT',
+        ),
+      );
+      if (!reply.accepted) {
+        final code = reply.reason.isNotEmpty
+            ? reply.reason
+            : (reply.code.isNotEmpty ? reply.code : 'DECLINED');
+        final msg = switch (code.toUpperCase()) {
+          'TIMEOUT' => '等待目标设备确认超时',
+          'USER_DECLINED' || 'DECLINED' => '对方已拒绝作为扩展屏连接',
+          'BUSY' => '目标设备当前正忙，无法作为扩展屏',
+          'DEVICE_OFFLINE' => '目标设备当前不在线',
+          _ => '邀请失败：$code',
+        };
+        return (ok: false, code: code, message: msg);
+      }
+      return (ok: true, code: 'ACCEPTED', message: '');
+    } finally {
+      await sub.cancel();
+    }
+  }
+
+  void disconnectExtendedDisplay(
+    String sessionId, {
+    bool notifyPeer = true,
+  }) {
+    final sid = sessionId.toUpperCase();
+    final rt = _extendedDisplays[sid];
+    if (rt == null || !rt.active) return;
+    rt.notifyPeerOnCleanup = notifyPeer;
+    rt.cancelled.complete();
+    final transport = rt.transport;
+    if (transport != null) _engine.cancelHostTransport(transport);
+    if (notifyPeer) {
+      rt.notifyPeerOnCleanup = false;
+      _signaling.sendSessionEnd(
+        sessionId: rt.request.sessionId,
+        targetDeviceId: rt.request.clientId,
+        reason: 'Host disconnected extended display',
+        role: 'host',
+        failed: false,
+      );
+    }
+  }
+
+  void disconnectExtendedDisplayByDevice(
+    String deviceId, {
+    bool notifyPeer = true,
+  }) {
+    final norm = DeviceIdentity.normalizeDeviceId(deviceId);
+    if (norm.isEmpty) return;
+    final matching = _extendedDisplays.entries
+        .where(
+          (e) =>
+              DeviceIdentity.normalizeDeviceId(e.value.info.clientDeviceId) ==
+              norm,
+        )
+        .map((e) => e.key)
+        .toList();
+    for (final sid in matching) {
+      disconnectExtendedDisplay(sid, notifyPeer: notifyPeer);
+    }
+  }
+
+  void disconnectAllExtendedDisplays({bool notifyPeers = true}) {
+    final keys = _extendedDisplays.keys.toList();
+    for (final sid in keys) {
+      disconnectExtendedDisplay(sid, notifyPeer: notifyPeers);
+    }
+    _engine.destroyAllVirtualDisplays();
+  }
+
+  int? _allocateVirtualDisplaySlot() {
+    final used = _extendedDisplays.values.map((r) => r.slotId).toSet();
+    for (var slot = 1; slot <= maxConcurrentExtendedDisplays; slot++) {
+      if (!used.contains(slot)) return slot;
+    }
+    return null;
+  }
 
   Future<void> sendClipboard() async {
     if (canSendClipboard) await _attempt?.clipboard?.push();
@@ -198,6 +510,10 @@ class HostSessionController extends ChangeNotifier {
   Future<void> _connect(IncomingConnectEvent request) async {
     final sid = request.sessionId;
     if (!_sessionId.hasMatch(sid) || request.clientId.isEmpty) return;
+    if (request.extendedDisplay) {
+      await _connectExtendedDisplay(request);
+      return;
+    }
     if (!_enabled || _controllerOpen) {
       return _reject(
         request,
@@ -240,6 +556,7 @@ class HostSessionController extends ChangeNotifier {
     );
     Pointer<Void>? host;
     DerivedSessionMaterial? material;
+    Uint8List? chatAesKey;
     Timer? retry;
     StreamSubscription<RelayFallbackEvent>? relaySub;
     Future<bool>? audioSetup;
@@ -421,6 +738,7 @@ class HostSessionController extends ChangeNotifier {
           }
         }
       }
+      chatAesKey = _engine.deriveChatKey(material.aesKey32);
       material.aesKey32.fillRange(0, 32, 0);
       if (!attempt.active) return;
 
@@ -609,6 +927,37 @@ class HostSessionController extends ChangeNotifier {
       }
       tunnelReady = true;
       final handle = host;
+      if (_chatService != null && chatAesKey != null) {
+        final chatToken = RemoteChatProtocol.deriveChatSessionToken(token);
+        final chatStunHost = route.stunHost.isNotEmpty
+            ? route.stunHost
+            : (effectiveStunHost ?? _signaling.advertisedStunHost);
+        final chatStunPort = route.stunPort > 0
+            ? route.stunPort
+            : (effectiveStunPort > 0
+                  ? effectiveStunPort
+                  : _signaling.advertisedStunPort);
+        final peerDisplayName = request.clientName.trim().isNotEmpty
+            ? request.clientName.trim()
+            : request.clientId;
+        _chatService.setContext(
+          RemoteChatContext(
+            sessionId: sid,
+            peerDeviceId: request.clientId,
+            peerName: peerDisplayName,
+            isLocalHost: true,
+            chatSupported: route.chatSupported,
+            samePublicNetwork: route.samePublicNetwork,
+            stunHost: chatStunHost,
+            stunPort: chatStunPort,
+            chatSessionToken16: chatToken,
+            chatAesKey32: chatAesKey,
+          ),
+        );
+        chatToken.fillRange(0, chatToken.length, 0);
+        chatAesKey.fillRange(0, chatAesKey.length, 0);
+        chatAesKey = null;
+      }
       if (audioSetup != null && audioTransport != null) {
         audioSetup = audioSetup.then((connected) {
           if (connected && attempt.active) {
@@ -725,6 +1074,9 @@ class HostSessionController extends ChangeNotifier {
         }
       }
     } finally {
+      chatAesKey?.fillRange(0, chatAesKey.length, 0);
+      chatAesKey = null;
+      _chatService?.clearContextForSession(sid);
       if (attempt.active) {
         if (authenticated) _signalEnd(request, failed: !attempt.streaming);
         attempt.cancelled.complete();
@@ -843,11 +1195,521 @@ class HostSessionController extends ChangeNotifier {
     }
   }
 
+  Future<void> _connectExtendedDisplay(IncomingConnectEvent request) async {
+    final sid = request.sessionId;
+    if (!request.sameAccountVerified ||
+        request.sameAccountSecret == null ||
+        request.sameAccountSecret!.trim().isEmpty) {
+      return _reject(
+        request,
+        'FORBIDDEN',
+        'Extended display requires the same logged-in account',
+      );
+    }
+    if (_extendedDisplays.containsKey(sid)) return;
+
+    final settings = _settings();
+    final relayOnly = settings.relayOnly || request.relayOnly;
+    final hostEncrypt = request.encryptionRequired || settings.enableEncryption;
+    if (request.encrypted != hostEncrypt) {
+      return _reject(
+        request,
+        'ENCRYPTION_MISMATCH',
+        'Encryption setting mismatch between host and device',
+      );
+    }
+    if (request.webRtc) {
+      return _reject(
+        request,
+        'TRANSPORT_ERROR',
+        'Mac host does not support WebRTC',
+      );
+    }
+
+    final perms = await _queryHostPermissions();
+    if (_disposed) return;
+    if (!_engine.isVirtualDisplaySupported || !perms.hasScreen) {
+      return _reject(
+        request,
+        'VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE',
+        'Virtual display is unavailable or screen capture permission is missing on host',
+      );
+    }
+
+    if (isDeviceExtendedDisplayActive(request.clientId)) {
+      disconnectExtendedDisplayByDevice(request.clientId, notifyPeer: false);
+    }
+
+    final activeCount = _extendedDisplays.values.where((r) => r.active).length;
+    if (activeCount >= maxConcurrentExtendedDisplays) {
+      return _reject(
+        request,
+        'HOST_BUSY',
+        'Maximum wireless extended displays already connected',
+      );
+    }
+
+    final slotId = _allocateVirtualDisplaySlot();
+    if (slotId == null) {
+      return _reject(
+        request,
+        'HOST_BUSY',
+        'Maximum wireless extended displays already connected',
+      );
+    }
+
+    final spec = request.extendedDisplaySpec ?? const ExtendedDisplaySpec();
+    final reqW = (spec.width > 0 ? spec.width : 1920).clamp(320, 7680) & ~1;
+    final reqH = (spec.height > 0 ? spec.height : 1080).clamp(320, 4320) & ~1;
+    final reqHz = spec.refreshRate.clamp(30, 144);
+    final deviceLabel =
+        (request.controllerDeviceName != null &&
+            request.controllerDeviceName!.trim().isNotEmpty)
+        ? request.controllerDeviceName!.trim()
+        : (request.clientName.trim().isNotEmpty
+              ? request.clientName.trim()
+              : DeviceIdentity.formatDeviceId(request.clientId));
+
+    final rt = _ExtendedDisplayRuntime(
+      request: request,
+      slotId: slotId,
+      info: ExtendedDisplaySessionInfo(
+        sessionId: sid,
+        clientDeviceId: request.clientId,
+        clientDeviceName: deviceLabel,
+        slotId: slotId,
+        displayId: 0,
+        width: reqW,
+        height: reqH,
+        refreshRate: reqHz,
+        startedAt: DateTime.now(),
+      ),
+    );
+    _extendedDisplays[sid] = rt;
+    _changed();
+
+    final token = Uint8List.fromList(
+      List.generate(
+        16,
+        (i) => int.parse(sid.substring(i * 2, i * 2 + 2), radix: 16),
+      ),
+    );
+    Pointer<Void>? host;
+    DerivedSessionMaterial? material;
+    Timer? retry;
+    StreamSubscription<RelayFallbackEvent>? relaySub;
+    var authenticated = false;
+    var tunnelReady = false;
+    try {
+      final random = Random.secure();
+      final nonce = Uint8List.fromList(
+        List.generate(16, (_) => random.nextInt(256)),
+      );
+      if (request.clientPublicKey.length > 256) throw const FormatException();
+      final peerKey = base64Decode(request.clientPublicKey);
+      final key = _engine.generateKeyPair();
+      if (key == null) throw StateError('Key generation failed');
+      try {
+        material = _engine.deriveSessionMaterial(
+          keyHandle: key.handle,
+          peerPubSpkiDer: peerKey,
+          sessionToken16: token,
+          challengeNonce: nonce,
+          accessCode: request.sameAccountSecret!,
+          localIsHost: true,
+        );
+      } finally {
+        _engine.destroyKeyPair(key.handle);
+      }
+      if (material == null) throw const FormatException();
+
+      final auth = rt.waitFor(
+        _signaling.hostAuthStream,
+        (e) => e.$1 == sid && e.$2 == request.clientId,
+        const Duration(seconds: 15),
+      );
+      if (!_signaling.sendJson({
+        'type': 'connect_challenge',
+        'sessionId': sid,
+        'targetClientDeviceId': request.clientId,
+        'hostPublicKey': key.publicKeyBase64,
+        'hostChallengeNonce': base64Encode(nonce),
+        'enableEncryption': request.encrypted,
+        'webrtcSupported': false,
+        'relayOnly': relayOnly,
+      })) {
+        return;
+      }
+      final proof = await auth;
+      if (!rt.active || proof == null) return;
+      if (!_validTag(proof.$3, material.authTag32)) {
+        return _reject(
+          request,
+          'INVALID_ACCESS_CODE',
+          'Invalid extended display auth proof',
+        );
+      }
+      authenticated = true;
+
+      _engine.setNatPunchConservative(settings.conservativeNatPunch);
+      final (stunHost, stunPort) = _signaling.stunEndpoint(
+        relayOnly: relayOnly,
+        portOverride: settings.stunPortOverride,
+      );
+      final effectiveStunHost =
+          (!relayOnly &&
+              settings.stunPortOverride <= 0 &&
+              request.stunHost.isNotEmpty)
+          ? request.stunHost
+          : stunHost;
+      final effectiveStunPort =
+          (!relayOnly && settings.stunPortOverride <= 0 && request.stunPort > 0)
+          ? request.stunPort
+          : stunPort;
+
+      Future<(int, String)?> claimHostTransport() async {
+        final probe = _createTransportFn(effectiveStunHost, effectiveStunPort);
+        try {
+          final res = relayOnly
+              ? await probe
+              : await probe.timeout(const Duration(milliseconds: 3500));
+          if (res != null) return res;
+        } on TimeoutException {
+          unawaited(
+            probe.then((late) {
+              if (late != null) {
+                _engine.destroyTransport(Pointer<Void>.fromAddress(late.$1));
+              }
+            }),
+          );
+        }
+        if (!rt.active) return null;
+        if (!relayOnly) {
+          final local = await _createLocalTransportFn();
+          if (local != null) return local;
+        }
+        return _createTransportFn(null, 0);
+      }
+
+      final created = await claimHostTransport();
+      if (created == null) throw StateError('Transport unavailable');
+      final (address, candidates) = created;
+      final transport = Pointer<Void>.fromAddress(address);
+      rt.transport = transport;
+      if (!rt.active) return;
+      _engine.setHostRole(transport);
+      _engine.configureTransportCrypto(
+        transport: transport,
+        aesKey32: material.aesKey32,
+        enabled: request.encrypted,
+      );
+      material.aesKey32.fillRange(0, 32, 0);
+
+      final fallback = Completer<RelayFallbackEvent>();
+      relaySub = _signaling.relayFallbackStream.listen((event) {
+        if (event.sessionId.toUpperCase() != sid || event.channel == 'audio') {
+          return;
+        }
+        if (!fallback.isCompleted) fallback.complete(event);
+      });
+      final bridge = rt.waitFor(
+        _signaling.bridgeReadyStream,
+        (e) =>
+            e.sessionId.toUpperCase() == sid &&
+            (e.peerDeviceId.isEmpty ||
+                DeviceIdentity.normalizeDeviceId(e.peerDeviceId) ==
+                    request.clientId),
+        const Duration(seconds: 18),
+      );
+      void publishCandidates() {
+        _signaling.sendBridgeCandidates(
+          sessionId: sid,
+          candidatesJson: relayOnly ? '[]' : candidates,
+          audioCandidatesJson: '[]',
+          independentAudio: false,
+        );
+      }
+
+      if (!_signaling.sendConnectAuthVerified(
+        sessionId: sid,
+        targetClientDeviceId: request.clientId,
+        candidatesJson: relayOnly ? '[]' : candidates,
+        audioCandidatesJson: '[]',
+        independentAudio: false,
+      )) {
+        return;
+      }
+      retry = Timer.periodic(const Duration(seconds: 4), (_) {
+        if (rt.active) publishCandidates();
+      });
+      final route = await bridge;
+      retry.cancel();
+      if (!rt.active || route == null) return;
+      _engine.setTransportPunchHint(
+        transport: transport,
+        punchDelayMs: route.punchDelayMs,
+        samePublicNetwork: route.samePublicNetwork,
+      );
+
+      final direct =
+          !relayOnly &&
+          route.candidatesJson != '[]' &&
+          route.candidatesJson.isNotEmpty;
+      var punched = false;
+      for (var i = 0; direct && rt.active && i < 2; i++) {
+        if (i != 0) publishCandidates();
+        punched = await _punchFn(address, token, route.candidatesJson);
+        if (punched || fallback.isCompleted) break;
+      }
+      if (!rt.active) return;
+
+      Future<bool> switchToRelay() async {
+        RelayFallbackEvent? allocation;
+        var relayToken = route.relayToken;
+        var path = route.relayPath;
+        if (direct || relayToken.isEmpty) {
+          _signaling.sendRelayFallback(sessionId: sid);
+        }
+        if (relayToken.isEmpty) {
+          final result = await _signaling
+              .waitForRelayAllocation(
+                fallback.future,
+                sessionId: sid,
+                channel: 'video',
+                cancelled: () => !rt.active,
+              )
+              .then<RelayFallbackEvent?>(
+                (event) => event,
+                onError: (Object _) => null,
+              );
+          allocation = result;
+          relayToken = result?.relayToken ?? '';
+          path = result?.relayPath ?? path;
+        }
+        if (!rt.active || relayToken.isEmpty) return false;
+        rt.relay = _HostRelay(_engine, transport, _signaling);
+        final initial = allocation;
+        final connected = initial != null && initial.routeId.isNotEmpty
+            ? await rt.relay!.follow(_signaling, initial, token, rt)
+            : await rt.relay!.open(
+                buildRelayUri(
+                  _signaling.serverUrl,
+                  path,
+                  sid,
+                  relayToken,
+                  role: 'host',
+                ),
+                token,
+                rt,
+              );
+        if (connected && rt.active) {
+          _engine.configureTransportP2pUpgrade(
+            transport: transport,
+            enabled: !relayOnly,
+            stunHost: relayOnly ? null : effectiveStunHost,
+            stunPort: relayOnly ? 0 : effectiveStunPort,
+          );
+          rt.relay!.watchForDirectPromotion(rt);
+        }
+        return connected;
+      }
+
+      if (!punched && !await switchToRelay()) {
+        if (rt.active) throw StateError('Relay unavailable');
+        return;
+      }
+      if (!rt.active) return;
+      _engine.setTransportKcpEnabled(
+        transport: transport,
+        enabled: punched && route.kcpEnabled,
+      );
+
+      final vdd = _createVirtualDisplayFn != null
+          ? await _createVirtualDisplayFn(
+              slotId: slotId,
+              width: reqW,
+              height: reqH,
+              refreshHz: reqHz,
+              physicalWidthMm: spec.physicalWidthMm,
+              physicalHeightMm: spec.physicalHeightMm,
+            )
+          : _engine.createVirtualDisplay(
+              slotId: slotId,
+              width: reqW,
+              height: reqH,
+              refreshHz: reqHz,
+              physicalWidthMm: spec.physicalWidthMm,
+              physicalHeightMm: spec.physicalHeightMm,
+            );
+      if (!rt.active) {
+        if (vdd != null) {
+          (_destroyVirtualDisplayFn ?? _engine.destroyVirtualDisplay)(slotId);
+        }
+        return;
+      }
+      if (vdd == null || vdd.displayId <= 0) {
+        return _reject(
+          request,
+          'VIRTUAL_DISPLAY_PLUG_FAILED',
+          'Failed to create virtual extended display',
+        );
+      }
+      rt.vddCreated = true;
+      rt.info = rt.info.copyWith(
+        displayId: vdd.displayId,
+        width: vdd.actualWidth > 0 ? vdd.actualWidth : reqW,
+        height: vdd.actualHeight > 0 ? vdd.actualHeight : reqH,
+        refreshRate: reqHz,
+      );
+      _changed();
+
+      final maxBitrateKbps = settings.hostLimitVideoRates
+          ? settings.hostMaxBitrateKbps
+          : 0;
+      final capture = HostCaptureConfig(
+        displayIndex: 0,
+        maxWidth: rt.info.width,
+        maxHeight: rt.info.height,
+        maxFps: reqHz,
+        maxBitrateKbps: !punched && (maxBitrateKbps <= 0 || maxBitrateKbps > 16000)
+            ? 16000
+            : maxBitrateKbps,
+        codec: HostCaptureConfig.codecId(settings.hostCodec),
+        encoder: settings.hostEncoderMode.index,
+        udpVideoMtu: settings.udpVideoMtu == 0
+            ? 0
+            : settings.udpVideoMtu.clamp(
+                HostCaptureConfig.minUdpVideoMtu,
+                HostCaptureConfig.maxUdpVideoMtu,
+              ),
+        allowPrivacyScreen: false,
+      );
+      final viewOnly = request.viewOnly || !perms.hasInput;
+      final tag = material.authTag32;
+
+      var (result, hostAddress) = await _startHostExtendedFn(
+        address,
+        tag,
+        viewOnly,
+        true,
+        punched ? 5500 : 12000,
+        capture,
+        vdd.displayId,
+      );
+      if (result == 0 &&
+          punched &&
+          rt.active &&
+          await switchToRelay() &&
+          rt.active) {
+        (result, hostAddress) = await _startHostExtendedFn(
+          address,
+          tag,
+          viewOnly,
+          true,
+          12000,
+          capture,
+          vdd.displayId,
+        );
+      }
+      if (hostAddress != 0) host = Pointer<Void>.fromAddress(hostAddress);
+      if (!rt.active) return;
+      if (host == null || result != 1) {
+        if (result == -1) {
+          return _reject(
+            request,
+            'INVALID_ACCESS_CODE',
+            'Tunnel authentication failed',
+          );
+        }
+        return _reject(
+          request,
+          'HOST_START_FAILED',
+          'Failed to start extended display streaming session',
+        );
+      }
+      tunnelReady = true;
+
+      final clock = Stopwatch()..start();
+      var lastConfirm = -2000;
+      while (rt.active) {
+        final status = _engine.hostStatus(host);
+        if (status < 0) break;
+        if (!rt.streaming && status == 1) {
+          rt.streaming = true;
+          rt.info = rt.info.copyWith(streaming: true);
+          _changed();
+        }
+        if (rt.streaming &&
+            clock.elapsedMilliseconds - lastConfirm >= 2000 &&
+            clock.elapsedMilliseconds <= 15000) {
+          _signaling.sendSessionConfirm(sessionId: sid);
+          lastConfirm = clock.elapsedMilliseconds;
+        }
+        if (!rt.streaming && clock.elapsedMilliseconds >= 15000) {
+          break;
+        }
+        await Future.any<void>([
+          Future<void>.delayed(const Duration(milliseconds: 200)),
+          rt.cancelled.future,
+        ]);
+      }
+    } on FormatException {
+      if (rt.active) {
+        _reject(request, 'BAD_TOKEN', 'Invalid connection request');
+      }
+    } catch (_) {
+      if (rt.active && !tunnelReady) {
+        _reject(
+          request,
+          'TRANSPORT_ERROR',
+          'Cannot start extended display host session',
+        );
+      }
+    } finally {
+      if (rt.active) {
+        if (authenticated && rt.notifyPeerOnCleanup) {
+          _signaling.sendSessionEnd(
+            sessionId: request.sessionId,
+            targetDeviceId: request.clientId,
+            reason: rt.streaming
+                ? 'Host disconnected extended display'
+                : 'Extended display session failed',
+            role: 'host',
+            failed: !rt.streaming,
+          );
+        }
+        rt.cancelled.complete();
+      }
+      retry?.cancel();
+      await relaySub?.cancel();
+      rt.relay?.close();
+      if (host != null) await _stopHostFn(host.address);
+      final transport = rt.transport;
+      rt.transport = null;
+      _engine.destroyTransport(transport);
+      if (rt.vddCreated) {
+        rt.vddCreated = false;
+        (_destroyVirtualDisplayFn ?? _engine.destroyVirtualDisplay)(slotId);
+      }
+      material?.aesKey32.fillRange(0, 32, 0);
+      material?.authTag32.fillRange(0, 32, 0);
+      if (identical(_extendedDisplays[sid], rt)) {
+        _extendedDisplays.remove(sid);
+      }
+      _changed();
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
     _enabled = false;
+    final activeSid = _attempt?.request.sessionId;
+    if (activeSid != null) {
+      _chatService?.clearContextForSession(activeSid);
+    }
     _signaling.setAllowRemote(false);
+    disconnectAllExtendedDisplays(notifyPeers: true);
     _end();
     unawaited(_incoming.cancel());
     unawaited(_ended.cancel());
@@ -855,10 +1717,57 @@ class HostSessionController extends ChangeNotifier {
   }
 }
 
-class _HostAttempt {
+abstract class _ActiveSignal {
+  bool get active;
+  Future<T?> race<T>(Future<T> future, Duration timeout);
+}
+
+class _ExtendedDisplayRuntime implements _ActiveSignal {
+  _ExtendedDisplayRuntime({
+    required this.request,
+    required this.slotId,
+    required this.info,
+  });
+
+  final IncomingConnectEvent request;
+  final int slotId;
+  ExtendedDisplaySessionInfo info;
+  final cancelled = Completer<void>();
+  @override
+  bool get active => !cancelled.isCompleted;
+  bool streaming = false;
+  bool vddCreated = false;
+  bool notifyPeerOnCleanup = true;
+  Pointer<Void>? transport;
+  _HostRelay? relay;
+
+  @override
+  Future<T?> race<T>(Future<T> future, Duration timeout) =>
+      Future.any<T?>([future, cancelled.future.then((_) => null)])
+          .timeout(timeout, onTimeout: () => null);
+
+  Future<T?> waitFor<T>(
+    Stream<T> stream,
+    bool Function(T) match,
+    Duration timeout,
+  ) async {
+    final result = Completer<T>();
+    final sub = stream.listen((event) {
+      if (!result.isCompleted && match(event)) result.complete(event);
+    });
+    try {
+      return await race(result.future, timeout);
+    } finally {
+      await sub.cancel();
+    }
+  }
+}
+
+class _HostAttempt implements _ActiveSignal {
   _HostAttempt(this.request);
   final IncomingConnectEvent request;
   final cancelled = Completer<void>();
+  @override
   bool get active => !cancelled.isCompleted;
   bool streaming = false;
   bool lockWindow = false;
@@ -872,6 +1781,7 @@ class _HostAttempt {
   SessionClipboard? clipboard;
   AuxTransferProgressEvent? transfer;
 
+  @override
   Future<T?> race<T>(Future<T> future, Duration timeout) =>
       Future.any<T?>([future, cancelled.future.then((_) => null)])
           .timeout(timeout, onTimeout: () => null);
@@ -944,6 +1854,26 @@ Future<(int, int)> _startHost(
   ),
 );
 
+Future<(int, int)> _startHostExtended(
+  int address,
+  Uint8List tag,
+  bool view,
+  bool showCursor,
+  int timeout,
+  HostCaptureConfig capture,
+  int targetDisplayId,
+) => Isolate.run(
+  () => OsmiumEngine().startHostExtended(
+    Pointer<Void>.fromAddress(address),
+    tag,
+    view,
+    timeout,
+    targetDisplayId: targetDisplayId,
+    showCursor: showCursor,
+    capture: capture,
+  ),
+);
+
 Future<void> _stopHost(int address) => Isolate.run(
   () => OsmiumEngine().stopHost(Pointer<Void>.fromAddress(address)),
 );
@@ -961,7 +1891,7 @@ class _HostRelay {
   CommunityRelayConnection? _community;
   bool _bound = false;
 
-  void watchForDirectPromotion(_HostAttempt attempt) {
+  void watchForDirectPromotion(_ActiveSignal attempt) {
     _promotionTimer?.cancel();
     _promotionTimer = Timer.periodic(const Duration(seconds: 2), (timer) {
       if (_closed || !attempt.active) {
@@ -989,7 +1919,7 @@ class _HostRelay {
     SignalingClient signaling,
     RelayFallbackEvent initial,
     Uint8List token,
-    _HostAttempt attempt,
+    _ActiveSignal attempt,
   ) {
     final connection = _community = CommunityRelayConnection(signaling, (
       offer,
@@ -1021,7 +1951,7 @@ class _HostRelay {
   Future<bool> open(
     Uri uri,
     Uint8List token,
-    _HostAttempt attempt, {
+    _ActiveSignal attempt, {
     bool Function()? cancelled,
     void Function()? connectionLost,
     RelayFallbackEvent? allocation,

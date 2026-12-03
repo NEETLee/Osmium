@@ -301,6 +301,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
         ],
       ),
+      const _Header('远程聊天'),
+      _Group(
+        children: [
+          _Row(
+            icon: CupertinoIcons.chat_bubble_2,
+            title: '远程聊天',
+            caption: '在远程控制会话中允许端对端阅后即焚聊天、文件与语音消息',
+            trailing: _Switch(
+              label: '远程聊天',
+              value: s.enableRemoteChat,
+              onChanged: (v) => save(s.copyWith(enableRemoteChat: v)),
+            ),
+          ),
+        ],
+      ),
     ];
   }
 

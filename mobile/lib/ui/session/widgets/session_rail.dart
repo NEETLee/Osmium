@@ -10,12 +10,14 @@ class SessionRailAction {
     required this.label,
     required this.onTap,
     this.active = false,
+    this.badgeCount = 0,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool active;
+  final int badgeCount;
 }
 
 /// Edge-docked frosted toolbar during a remote session.
@@ -353,7 +355,45 @@ class _RailButtonState extends State<_RailButton> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(action.icon, size: 21, color: fg),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(action.icon, size: 21, color: fg),
+                if (action.badgeCount > 0)
+                  Positioned(
+                    right: -6,
+                    top: -4,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1,
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 14,
+                        minHeight: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Center(
+                        child: Text(
+                          action.badgeCount > 99
+                              ? '99+'
+                              : '${action.badgeCount}',
+                          style: const TextStyle(
+                            fontFamily: OsmiumTheme.fontFamily,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 3),
             Text(
               action.label,

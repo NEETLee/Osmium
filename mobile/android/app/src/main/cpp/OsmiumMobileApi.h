@@ -97,6 +97,10 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_DeriveAudioKey(
     const uint8_t* aesKey32,
     uint8_t* outAudioKey32);
 
+OSMIUM_MOBILE_API int32_t OsmiumMobile_DeriveChatKey(
+    const uint8_t* aesKey32,
+    uint8_t* outChatKey32);
+
 // ---------------------------------------------------------------------------
 // Transport & Handshake
 // ---------------------------------------------------------------------------
@@ -168,6 +172,29 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_SetTransportEncryption(
 OSMIUM_MOBILE_API int32_t OsmiumMobile_SetTransportKcpEnabled(
     void* transport,
     int32_t enabled);
+
+OSMIUM_MOBILE_API void OsmiumMobile_SetTransportHostRole(
+    void* transport);
+
+OSMIUM_MOBILE_API void OsmiumMobile_CloseTransport(
+    void* transport);
+
+OSMIUM_MOBILE_API int32_t OsmiumMobile_TransportGetKcpWaitSnd(
+    void* transport);
+
+OSMIUM_MOBILE_API int32_t OsmiumMobile_TransportSendPacket(
+    void* transport,
+    uint8_t packetType,
+    const uint8_t* payload,
+    int32_t payloadLen);
+
+OSMIUM_MOBILE_API int32_t OsmiumMobile_TransportReceivePacket(
+    void* transport,
+    uint8_t* outPacketType,
+    uint8_t* outPayload,
+    int32_t maxPayloadLen,
+    int32_t timeoutMs,
+    int32_t* outPayloadLen);
 
 OSMIUM_MOBILE_API int32_t OsmiumMobile_AuthenticateClient(
     void* transport,

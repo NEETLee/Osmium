@@ -23,6 +23,7 @@ import '../signaling/signaling_client.dart';
 import 'aux_channel.dart';
 import 'community_relay_connection.dart';
 import 'relay_packets.dart';
+import 'remote_chat_service.dart';
 import 'session_clipboard.dart';
 
 enum SessionPhase {
@@ -44,6 +45,11 @@ class SessionConnectRequest {
     this.accessCode = '',
     this.sameAccount = false,
     this.viewOnly = false,
+    this.extendedDisplay = false,
+    this.extendedDisplayWidth = 0,
+    this.extendedDisplayHeight = 0,
+    this.extendedDisplayRefreshRate = 0,
+    this.extendedDisplayInviteId = '',
   });
 
   final String targetDeviceId;
@@ -51,6 +57,11 @@ class SessionConnectRequest {
   final String accessCode;
   final bool sameAccount;
   final bool viewOnly;
+  final bool extendedDisplay;
+  final int extendedDisplayWidth;
+  final int extendedDisplayHeight;
+  final int extendedDisplayRefreshRate;
+  final String extendedDisplayInviteId;
 }
 
 /// Runs one FFI call that owns a native transport. Production defers it to a
@@ -170,6 +181,16 @@ String formatConnectReject(ConnectRejectEvent rej) {
       return '目标设备正在被其他设备远程控制';
     case 'USER_DECLINED':
       return '对方已拒绝本次连接';
+    case 'VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE':
+      return '主机端尚未安装虚拟扩展显示器驱动或未授予屏幕录制权限';
+    case 'VIRTUAL_DISPLAY_PLUG_FAILED':
+      return '主机端创建虚拟扩展显示器失败，请重试';
+    case 'EXTENDED_DISPLAY_SAME_ACCOUNT_REQUIRED':
+      return '无线扩展显示器仅支持同一账号下的设备使用';
+    case 'EXTENDED_DISPLAY_UNSUPPORTED_PLATFORM':
+      return '目标设备不支持无线扩展显示器功能';
+    case 'HOST_START_FAILED':
+      return '主机端启动扩展屏幕串流失败';
   }
 
   if (rej.reason.trim().isNotEmpty) return rej.reason.trim();
@@ -182,6 +203,7 @@ class RemoteSessionController extends ChangeNotifier {
     required this.platformBridge,
     required this.signaling,
     required OsmiumSettings initialSettings,
+    this.chatService,
     RemoteSessionProfile? profile,
     this.onProfileChanged,
     this.solveCaptcha,
@@ -200,6 +222,7 @@ class RemoteSessionController extends ChangeNotifier {
   final OsmiumEngine engine;
   final PlatformBridge platformBridge;
   final SignalingClient signaling;
+  final RemoteChatService? chatService;
 
   final ConnectCaptchaSolver? solveCaptcha;
   final Future<String?> Function()? refreshAuthToken;
@@ -234,6 +257,37 @@ class RemoteSessionController extends ChangeNotifier {
 
   SessionConnectRequest? _request;
   SessionConnectRequest? get request => _request;
+  bool get isExtendedDisplay =>
+      _request?.extendedDisplay == true || _hostStatus.extendedDisplay;
+
+  static ({int width, int height, int refreshRate})
+  resolveNativeExtendedDisplaySpec() {
+    try {
+      final views = PlatformDispatcher.instance.views;
+      if (views.isNotEmpty) {
+        final view = views.first;
+        final display = view.display;
+        final dpr = display.devicePixelRatio > 0
+            ? display.devicePixelRatio
+            : (view.devicePixelRatio > 0 ? view.devicePixelRatio : 1.0);
+        final rawSize =
+            (display.size.width > 0 && display.size.height > 0)
+                ? display.size
+                : view.physicalSize;
+        final logicalW = (rawSize.width / dpr).round();
+        final logicalH = (rawSize.height / dpr).round();
+        if (logicalW > 0 && logicalH > 0) {
+          final w = logicalW.clamp(320, 3840) & ~1;
+          final h = logicalH.clamp(320, 2160) & ~1;
+          final hz = display.refreshRate > 0
+              ? display.refreshRate.round().clamp(30, 144)
+              : 60;
+          return (width: w, height: h, refreshRate: hz);
+        }
+      }
+    } catch (_) {}
+    return (width: 1920, height: 1080, refreshRate: 60);
+  }
 
   String _sessionId = '';
   String _hostName = '';
@@ -279,6 +333,7 @@ class RemoteSessionController extends ChangeNotifier {
   bool _speakerPreferenceApplied = false;
   bool get virtualSpeaker => _virtualSpeaker;
   bool get canToggleVirtualSpeaker =>
+      !isExtendedDisplay &&
       !viewOnly &&
       hostStatus.inputAllowed &&
       (hostStatus.platform != 'macos' ||
@@ -288,6 +343,7 @@ class RemoteSessionController extends ChangeNotifier {
   bool _micEnabled = false;
   bool get micEnabled => _micEnabled;
   bool get canUseMic =>
+      !isExtendedDisplay &&
       !_viewOnly &&
       !viewOnlyLocked &&
       !_cancelling &&
@@ -619,12 +675,46 @@ class RemoteSessionController extends ChangeNotifier {
         portOverride: override,
       );
 
+      final nativeExtSpec = req.extendedDisplay
+          ? resolveNativeExtendedDisplaySpec()
+          : null;
+      final extWidth = req.extendedDisplay
+          ? ((req.extendedDisplayWidth > 0
+                    ? req.extendedDisplayWidth
+                    : nativeExtSpec!.width)
+                .clamp(320, 7680) &
+              ~1)
+          : 0;
+      final extHeight = req.extendedDisplay
+          ? ((req.extendedDisplayHeight > 0
+                    ? req.extendedDisplayHeight
+                    : nativeExtSpec!.height)
+                .clamp(320, 4320) &
+              ~1)
+          : 0;
+      final extRefreshHz = req.extendedDisplay
+          ? (req.extendedDisplayRefreshRate > 0
+                  ? req.extendedDisplayRefreshRate
+                  : nativeExtSpec!.refreshRate)
+              .clamp(30, 144)
+          : 0;
+      final effectiveSettings = req.extendedDisplay
+          ? _settings.copyWith(
+              desiredWidth: extWidth,
+              desiredHeight: extHeight,
+              desiredFps: extRefreshHz,
+              enableAudio: false,
+            )
+          : _settings;
+
       preTransportFuture = _engineOpRunner<(int, String)?>(
         _createTransportOp(engineFactory, preStunHost, preStunPort),
       );
-      preAudioTransportFuture = _engineOpRunner<(int, String)?>(
-        _createTransportOp(engineFactory, preStunHost, preStunPort),
-      );
+      if (!req.extendedDisplay) {
+        preAudioTransportFuture = _engineOpRunner<(int, String)?>(
+          _createTransportOp(engineFactory, preStunHost, preStunPort),
+        );
+      }
 
       final encrypted = signaling.encryptionRequired || _settings.enableEncryption;
       final reqSent = signaling.sendConnectRequest(
@@ -633,8 +723,18 @@ class RemoteSessionController extends ChangeNotifier {
         clientPublicKeyBase64: _keyPair!.publicKeyBase64,
         enableEncryption: encrypted,
         ltoken: ltoken,
-        sameAccountConnect: req.sameAccount,
+        sameAccountConnect: req.sameAccount || req.extendedDisplay,
         viewOnly: req.viewOnly,
+        extendedDisplay: req.extendedDisplay,
+        extendedDisplaySpec: req.extendedDisplay
+            ? <String, dynamic>{
+                'width': extWidth,
+                'height': extHeight,
+                'refreshRate': extRefreshHz,
+                if (req.extendedDisplayInviteId.isNotEmpty)
+                  'inviteId': req.extendedDisplayInviteId,
+              }
+            : null,
       );
       if (!reqSent) {
         _fail('信令连接已断开，请重试');
@@ -766,17 +866,19 @@ class RemoteSessionController extends ChangeNotifier {
       final localCandidatesJson = transportRes.$2;
 
       var localAudioCandidatesJson = '[]';
-      final audioTransportRes = await claimProbe(preAudioTransportFuture);
-      preAudioTransportFuture = null;
-      if (audioTransportRes != null) {
-        final audioPtr = Pointer<Void>.fromAddress(audioTransportRes.$1);
-        if (aborted()) {
-          engine.destroyTransport(audioPtr);
-          return;
-        }
-        _audioTransportHandle = audioPtr;
-        if (audioTransportRes.$2.isNotEmpty) {
-          localAudioCandidatesJson = audioTransportRes.$2;
+      if (preAudioTransportFuture != null) {
+        final audioTransportRes = await claimProbe(preAudioTransportFuture);
+        preAudioTransportFuture = null;
+        if (audioTransportRes != null) {
+          final audioPtr = Pointer<Void>.fromAddress(audioTransportRes.$1);
+          if (aborted()) {
+            engine.destroyTransport(audioPtr);
+            return;
+          }
+          _audioTransportHandle = audioPtr;
+          if (audioTransportRes.$2.isNotEmpty) {
+            localAudioCandidatesJson = audioTransportRes.$2;
+          }
         }
       }
 
@@ -785,7 +887,9 @@ class RemoteSessionController extends ChangeNotifier {
         targetDeviceId: req.targetDeviceId,
         authTagBase64: material.authTagBase64,
         candidatesJson: relayOnly ? '[]' : localCandidatesJson,
-        audioCandidatesJson: relayOnly ? '[]' : localAudioCandidatesJson,
+        audioCandidatesJson: (relayOnly || req.extendedDisplay)
+            ? '[]'
+            : localAudioCandidatesJson,
       );
       if (!authSent) {
         _fail('信令连接已断开，请重试');
@@ -797,7 +901,10 @@ class RemoteSessionController extends ChangeNotifier {
           signaling.sendBridgeCandidates(
             sessionId: sid,
             candidatesJson: relayOnly ? '[]' : localCandidatesJson,
-            audioCandidatesJson: relayOnly ? '[]' : localAudioCandidatesJson,
+            audioCandidatesJson: (relayOnly || req.extendedDisplay)
+                ? '[]'
+                : localAudioCandidatesJson,
+            independentAudio: !req.extendedDisplay,
           );
         }
       });
@@ -870,7 +977,10 @@ class RemoteSessionController extends ChangeNotifier {
           signaling.sendBridgeCandidates(
             sessionId: sid,
             candidatesJson: localCandidatesJson,
-            audioCandidatesJson: localAudioCandidatesJson,
+            audioCandidatesJson: req.extendedDisplay
+                ? '[]'
+                : localAudioCandidatesJson,
+            independentAudio: !req.extendedDisplay,
           );
         }
         final attemptStartMs = DateTime.now().millisecondsSinceEpoch;
@@ -995,8 +1105,8 @@ class RemoteSessionController extends ChangeNotifier {
       // Pre-create the Flutter texture in parallel with tunnel authentication
       // so zero MethodChannel latency sits between auth completion and first video frame.
       preSurfaceFuture = platformBridge.createSurface(
-        width: _settings.desiredWidth,
-        height: _settings.desiredHeight,
+        width: effectiveSettings.desiredWidth,
+        height: effectiveSettings.desiredHeight,
       );
 
       engine.setTransportKcpEnabled(
@@ -1006,9 +1116,12 @@ class RemoteSessionController extends ChangeNotifier {
 
       OsmiumSettings authSettingsFor(bool relay) {
         final limit = signaling.relayBitrateLimitKbps(sid);
-        return relay && _settings.streamBitrateKbps > limit
-            ? _settings.copyWith(autoBitrate: false, desiredBitrateKbps: limit)
-            : _settings;
+        return relay && effectiveSettings.streamBitrateKbps > limit
+            ? effectiveSettings.copyWith(
+                autoBitrate: false,
+                desiredBitrateKbps: limit,
+              )
+            : effectiveSettings;
       }
       Future<(int, String)> authenticate({required bool relay}) =>
           _runTransportOp(
@@ -1056,7 +1169,7 @@ class RemoteSessionController extends ChangeNotifier {
       _sessionHandle = engine.startSession(
         transport: _transportHandle!,
         surfaceHandleId: _surfaceHandleId,
-        settings: _settings,
+        settings: effectiveSettings,
       );
       if (_sessionHandle == null) {
         _fail('解码会话启动失败');
@@ -1074,6 +1187,37 @@ class RemoteSessionController extends ChangeNotifier {
         );
       }
 
+      if (!req.extendedDisplay && chatService != null) {
+        final chatAesKey = engine.deriveChatKey(material.aesKey32);
+        if (chatAesKey != null) {
+          final chatToken = RemoteChatProtocol.deriveChatSessionToken(
+            sessionToken,
+          );
+          final chatStunHost = bridge.stunHost.isNotEmpty
+              ? bridge.stunHost
+              : stunHost;
+          final chatStunPort = bridge.stunPort > 0 ? bridge.stunPort : stunPort;
+          chatService!.setContext(
+            RemoteChatContext(
+              sessionId: sid,
+              peerDeviceId: req.targetDeviceId,
+              peerName: hostName.isNotEmpty ? hostName : req.targetDeviceName,
+              isLocalHost: false,
+              chatSupported: bridge.chatSupported,
+              samePublicNetwork: bridge.samePublicNetwork,
+              stunHost: chatStunHost,
+              stunPort: chatStunPort,
+              chatSessionToken16: chatToken,
+              chatAesKey32: chatAesKey,
+            ),
+          );
+          chatToken.fillRange(0, chatToken.length, 0);
+          chatAesKey.fillRange(0, chatAesKey.length, 0);
+        }
+      }
+      material.aesKey32.fillRange(0, material.aesKey32.length, 0);
+      material.authTag32.fillRange(0, material.authTag32.length, 0);
+
       // Step 13: Wire Aux / events / stats / native inputs. `session_confirm`
       // is sent from the first-frame callback (red line: the host must not
       // consider the session agreed before it has pushed real video).
@@ -1084,7 +1228,10 @@ class RemoteSessionController extends ChangeNotifier {
         }
       });
 
-      _setPhase(SessionPhase.streaming, '已连接');
+      _setPhase(
+        SessionPhase.streaming,
+        req.extendedDisplay ? '无线扩展显示器已连接' : '已连接',
+      );
     } catch (e) {
       if (!aborted()) {
         _fail('连接异常: $e');
@@ -2294,7 +2441,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   void switchDisplay(int displayIndex) {
-    if (_sessionHandle == null) return;
+    if (_sessionHandle == null || isExtendedDisplay) return;
     engine.switchDisplay(_sessionHandle, displayIndex);
     profile.displayIndex = displayIndex;
     _saveProfile();
@@ -2302,6 +2449,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   void toggleMute() {
+    if (isExtendedDisplay) return;
     _audioMuted = !_audioMuted;
     profile.audioMuted = _audioMuted;
     _saveProfile();
@@ -2401,6 +2549,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   bool get canTogglePrivacyScreen {
+    if (isExtendedDisplay) return false;
     final status = hostStatus;
     return !viewOnly &&
         status.inputAllowed &&
@@ -2424,6 +2573,7 @@ class RemoteSessionController extends ChangeNotifier {
       return;
     }
     _profileRestored = true;
+    if (isExtendedDisplay) return;
     final display = profile.displayIndex;
     if (display != null &&
         display != _hostStatus.activeDisplayIndex &&
@@ -2442,6 +2592,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   void sendSystemAction(int action) {
+    if (isExtendedDisplay) return;
     engine.sendSystemAction(_sessionHandle, action);
   }
 
@@ -2489,6 +2640,9 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   Future<void> _cleanupNative({required bool notifySignaling}) async {
+    if (_sessionId.isNotEmpty) {
+      chatService?.clearContextForSession(_sessionId);
+    }
     _resetGamepadMouse();
     _clipboard?.dispose();
     _clipboard = null;

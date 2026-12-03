@@ -16,6 +16,7 @@ import '../services/engine/platform_bridge.dart';
 import '../services/network/wake_on_lan_service.dart';
 import '../services/session/host_account_actions.dart';
 import '../services/session/host_session_controller.dart';
+import '../services/session/remote_chat_service.dart';
 import '../services/signaling/signaling_client.dart';
 import '../services/storage/device_wallpaper_store.dart';
 import '../services/storage/secure_storage_service.dart';
@@ -79,12 +80,19 @@ class AppController extends ChangeNotifier {
   final SecureStorageService secureStorage;
   final PlatformBridge platformBridge;
   final OsmiumEngine engine;
+  late final RemoteChatService remoteChat = RemoteChatService(
+    engine: engine,
+    signaling: signaling,
+    initialEnabledLocally: _settings.enableRemoteChat,
+    isConservativeNatPunch: () => _settings.conservativeNatPunch,
+  );
   late final HostSessionController host = HostSessionController(
     signaling,
     engine,
     platformBridge,
     () => _settings,
     persistCode: secureStorage.saveTemporaryCode,
+    chatService: remoteChat,
   );
 
   late final _hostAccountActions = HostAccountActions(
@@ -263,6 +271,7 @@ class AppController extends ChangeNotifier {
         signalingServerOverride: normalizedOverride,
       );
     }
+    remoteChat.setLocalEnabled(_settings.enableRemoteChat);
     accountService.setApiBaseUrl(
       SignalingClient.apiBaseUrlFromSignaling(_settings.signalingServerUrl),
     );
@@ -352,6 +361,7 @@ class AppController extends ChangeNotifier {
           unawaited(refreshOAuthBindings());
         }
       } else {
+        host.disconnectAllExtendedDisplays();
         _accountDevices = const [];
         _quickLaunchApps = const [];
         _oauthBindings = null;
@@ -735,7 +745,12 @@ class AppController extends ChangeNotifier {
     final accountActionsChanged =
         _settings.hostAllowQuickLaunch != effective.hostAllowQuickLaunch ||
         _settings.hostAllowRemotePower != effective.hostAllowRemotePower;
+    final chatChanged =
+        _settings.enableRemoteChat != effective.enableRemoteChat;
     _settings = effective;
+    if (chatChanged) {
+      remoteChat.setLocalEnabled(effective.enableRemoteChat);
+    }
     if (serverChanged) {
       accountService.setApiBaseUrl(
         SignalingClient.apiBaseUrlFromSignaling(effective.signalingServerUrl),
@@ -1117,6 +1132,26 @@ class AppController extends ChangeNotifier {
     signaling.sendForceDisconnect(deviceId);
   }
 
+  static bool canBeExtendedDisplayClient(AccountDeviceDto d) =>
+      !d.isComputerDevice || d.osVersion.toLowerCase().contains('mac');
+
+  static bool canBeExtendedDisplayHost(AccountDeviceDto d) {
+    if (!d.isComputerDevice) return false;
+    final lower = d.osVersion.toLowerCase();
+    return lower.contains('win') || lower.contains('mac');
+  }
+
+  Future<({bool ok, String code, String message})>
+  inviteDeviceAsExtendedDisplay(AccountDeviceDto device) {
+    return host.inviteDeviceAsExtendedDisplay(
+      targetDeviceId: device.deviceId,
+      localDeviceName: _identity.deviceName,
+      isLoggedIn: isLoggedIn,
+      peerOnline: device.isOnline,
+      peerSupported: canBeExtendedDisplayClient(device),
+    );
+  }
+
   Future<({bool ok, String message})> executeRemotePowerAction(
     AccountDeviceDto device,
     String action,
@@ -1218,6 +1253,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> logout({bool revokeAll = false}) async {
+    host.disconnectAllExtendedDisplays();
     await accountService.logout(
       deviceId: _identity.deviceId,
       revokeAll: revokeAll,
@@ -1273,6 +1309,7 @@ class AppController extends ChangeNotifier {
     _acctSub?.cancel();
     _serverUnreachableCtrl.close();
     host.dispose();
+    remoteChat.dispose();
     super.dispose();
   }
 }

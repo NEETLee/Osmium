@@ -16,10 +16,44 @@ import 'device_hero.dart';
 
 /// Mirrors the Windows PeerDevicePage: header, active-session banner,
 /// wallpaper hero with action dock, and the OS / IP / last-active strip.
-class PeerDevicePage extends ConsumerWidget {
+class PeerDevicePage extends ConsumerStatefulWidget {
   const PeerDevicePage({super.key, required this.deviceId});
 
   final String deviceId;
+
+  @override
+  ConsumerState<PeerDevicePage> createState() => _PeerDevicePageState();
+}
+
+class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
+  bool _invitingExtDisplay = false;
+
+  String get deviceId => widget.deviceId;
+
+  Future<void> _inviteAsLocalExtendedDisplay(
+    BuildContext context,
+    AppController app,
+    AccountDeviceDto device,
+  ) async {
+    if (_invitingExtDisplay) return;
+    setState(() => _invitingExtDisplay = true);
+    OsmiumToast.show(context, '已向「${device.displayName}」发送扩展屏邀请，请在目标设备确认…');
+    try {
+      final res = await app.inviteDeviceAsExtendedDisplay(device);
+      if (!context.mounted) return;
+      if (res.ok) {
+        if (res.code == 'ALREADY_CONNECTED') {
+          OsmiumToast.show(context, '「${device.displayName}」已作为扩展屏连接');
+        } else {
+          OsmiumToast.show(context, '「${device.displayName}」已接受，正在建立扩展屏…');
+        }
+      } else {
+        OsmiumToast.show(context, res.message);
+      }
+    } finally {
+      if (mounted) setState(() => _invitingExtDisplay = false);
+    }
+  }
 
   Future<void> _power(
     BuildContext context,
@@ -44,7 +78,7 @@ class PeerDevicePage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final app = ref.watch(appControllerProvider);
     final d = app.findAccountDevice(deviceId);
     if (d == null) {
@@ -55,8 +89,27 @@ class PeerDevicePage extends ConsumerWidget {
         ],
       );
     }
+    return ListenableBuilder(
+      listenable: app.host,
+      builder: (context, _) => _buildContent(context, app, d),
+    );
+  }
+
+  Widget _buildContent(
+    BuildContext context,
+    AppController app,
+    AccountDeviceDto d,
+  ) {
     final hostStreaming = app.host.streaming;
     final canConnect = !hostStreaming && d.isOnline && d.allowRemote;
+    final canInviteExtClient =
+        app.isLoggedIn && AppController.canBeExtendedDisplayClient(d);
+    final extDisplayActive = app.host.isDeviceExtendedDisplayActive(deviceId);
+    final canConnectAsExtDisplay =
+        app.isLoggedIn &&
+        AppController.canBeExtendedDisplayHost(d) &&
+        d.isOnline &&
+        !hostStreaming;
     final controlled = d.isBeingControlled;
     final uid = app.account?.userId ?? '';
     final selfController =
@@ -73,6 +126,20 @@ class PeerDevicePage extends ConsumerWidget {
         viewOnly: viewOnly,
       ),
     );
+    void connectAsExtendedDisplay() {
+      final spec = RemoteSessionController.resolveNativeExtendedDisplaySpec();
+      ShellScope.of(context).openSession(
+        SessionConnectRequest(
+          targetDeviceId: deviceId,
+          targetDeviceName: d.displayName,
+          sameAccount: true,
+          extendedDisplay: true,
+          extendedDisplayWidth: spec.width,
+          extendedDisplayHeight: spec.height,
+          extendedDisplayRefreshRate: spec.refreshRate,
+        ),
+      );
+    }
     Future<void> disconnect() async {
       app.forceDisconnectDevice(deviceId);
       await app.refreshAccountDevices();
@@ -138,6 +205,21 @@ class PeerDevicePage extends ConsumerWidget {
               enabled: canConnect,
               onTap: () => connect(true),
             ),
+            if (canConnectAsExtDisplay)
+              MacosPulldownMenuItem(
+                title: const Text('作为扩展显示器'),
+                onTap: connectAsExtendedDisplay,
+              ),
+            if (canInviteExtClient && (extDisplayActive || d.isOnline))
+              MacosPulldownMenuItem(
+                title: Text(extDisplayActive ? '断开扩展屏' : '作为本机扩展屏'),
+                enabled: extDisplayActive ||
+                    (app.host.isVirtualDisplaySupported &&
+                        !_invitingExtDisplay),
+                onTap: extDisplayActive
+                    ? () => app.host.disconnectExtendedDisplayByDevice(deviceId)
+                    : () => _inviteAsLocalExtendedDisplay(context, app, d),
+              ),
             const MacosPulldownMenuDivider(),
             MacosPulldownMenuItem(
               title: const Text('重命名设备'),
@@ -210,6 +292,28 @@ class PeerDevicePage extends ConsumerWidget {
               '仅观看',
               canConnect ? () => connect(true) : null,
             ),
+            if (app.isLoggedIn && AppController.canBeExtendedDisplayHost(d))
+              DockAction(
+                CupertinoIcons.rectangle_on_rectangle,
+                '作为扩展显示器',
+                canConnectAsExtDisplay ? connectAsExtendedDisplay : null,
+              ),
+            if (canInviteExtClient)
+              DockAction(
+                extDisplayActive
+                    ? CupertinoIcons.xmark_rectangle
+                    : CupertinoIcons.plus_rectangle_on_rectangle,
+                extDisplayActive
+                    ? '断开扩展屏'
+                    : (_invitingExtDisplay ? '邀请中…' : '作为本机扩展屏'),
+                extDisplayActive
+                    ? () => app.host.disconnectExtendedDisplayByDevice(deviceId)
+                    : (d.isOnline &&
+                              app.host.isVirtualDisplaySupported &&
+                              !_invitingExtDisplay
+                          ? () => _inviteAsLocalExtendedDisplay(context, app, d)
+                          : null),
+              ),
             if (supportsPower && !d.isOnline)
               DockAction(
                 CupertinoIcons.power,

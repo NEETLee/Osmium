@@ -321,9 +321,241 @@ private final class AnnouncementWindowController: NSObject, NSWindowDelegate {
   }
 }
 
+private final class ChatVoiceAudioBridge {
+  private static let sampleRate: Double = 16_000
+  private static let channels: UInt16 = 1
+  private static let bitsPerSample: UInt16 = 16
+  private static let maxDurationMs: Int = 60_000
+  private static let maxPcmBytes: Int = 16_000 * 2 * 60
+
+  private let lock = NSLock()
+  private var engine: AVAudioEngine?
+  private var pcmData = Data()
+  private var currentLevel: Double = 0.0
+  private var startTime: Date?
+  private var isRecording = false
+  private var player: AVAudioPlayer?
+
+  func startRecording(completion: @escaping (Bool) -> Void) {
+    let status = AVCaptureDevice.authorizationStatus(for: .audio)
+    switch status {
+    case .authorized:
+      completion(startEngineLocked())
+    case .notDetermined:
+      AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+        DispatchQueue.main.async {
+          guard let self, granted else { completion(false); return }
+          completion(self.startEngineLocked())
+        }
+      }
+    default:
+      completion(false)
+    }
+  }
+
+  private func startEngineLocked() -> Bool {
+    cancelRecording()
+
+    let audioEngine = AVAudioEngine()
+    let inputNode = audioEngine.inputNode
+    let inputFormat = inputNode.outputFormat(forBus: 0)
+    guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
+          let targetFormat = AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: Self.sampleRate,
+            channels: AVAudioChannelCount(Self.channels),
+            interleaved: true
+          ),
+          let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
+      return false
+    }
+
+    lock.lock()
+    pcmData = Data(capacity: 64 * 1024)
+    currentLevel = 0.0
+    startTime = Date()
+    isRecording = true
+    engine = audioEngine
+    lock.unlock()
+
+    let ratio = Self.sampleRate / inputFormat.sampleRate
+    inputNode.installTap(onBus: 0, bufferSize: 1600, format: inputFormat) { [weak self] buffer, _ in
+      guard let self else { return }
+      let outFrames = AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio)) + 32
+      guard outFrames > 0,
+            let outBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outFrames) else {
+        return
+      }
+      var provided = false
+      var error: NSError?
+      let status = converter.convert(to: outBuffer, error: &error) { _, outStatus in
+        if provided {
+          outStatus.pointee = .noDataNow
+          return nil
+        }
+        provided = true
+        outStatus.pointee = .haveData
+        return buffer
+      }
+      if status == .error || error != nil { return }
+      let count = Int(outBuffer.frameLength)
+      guard count > 0, let samples = outBuffer.int16ChannelData?[0] else { return }
+
+      var sumSq = 0.0
+      var chunk = Data(capacity: count * 2)
+      for i in 0..<count {
+        let s = samples[i]
+        let norm = Double(s) / 32768.0
+        sumSq += norm * norm
+        var le = s.littleEndian
+        withUnsafeBytes(of: &le) { chunk.append(contentsOf: $0) }
+      }
+      let rms = sqrt(sumSq / Double(count))
+      let level = min(1.0, max(0.0, rms * 3.5))
+
+      self.lock.lock()
+      if self.isRecording {
+        let remaining = Self.maxPcmBytes - self.pcmData.count
+        if remaining > 0 {
+          if chunk.count <= remaining {
+            self.pcmData.append(chunk)
+          } else {
+            self.pcmData.append(chunk.prefix(remaining))
+          }
+        }
+        self.currentLevel = level
+      }
+      self.lock.unlock()
+    }
+
+    do {
+      audioEngine.prepare()
+      try audioEngine.start()
+      return true
+    } catch {
+      cancelRecording()
+      return false
+    }
+  }
+
+  func getRecordLevel() -> [String: Any] {
+    lock.lock()
+    defer { lock.unlock() }
+    guard isRecording, let start = startTime else {
+      return ["level": 0.0, "durationMs": 0]
+    }
+    let elapsedMs = min(Self.maxDurationMs, max(0, Int(Date().timeIntervalSince(start) * 1000.0)))
+    return ["level": currentLevel, "durationMs": elapsedMs]
+  }
+
+  func stopRecording() -> [String: Any]? {
+    let audioEngine: AVAudioEngine?
+    let pcm: Data
+    let elapsedMs: Int
+    lock.lock()
+    audioEngine = engine
+    engine = nil
+    let wasRecording = isRecording
+    isRecording = false
+    pcm = pcmData
+    pcmData = Data()
+    currentLevel = 0.0
+    elapsedMs = startTime.map { max(0, Int(Date().timeIntervalSince($0) * 1000.0)) } ?? 0
+    startTime = nil
+    lock.unlock()
+
+    if let audioEngine {
+      audioEngine.inputNode.removeTap(onBus: 0)
+      audioEngine.stop()
+    }
+
+    guard wasRecording, pcm.count >= 1600 else { return nil }
+    let wav = Self.buildWavFromPcm16Mono(pcm)
+    let exactDurationMs = max(500, Int((Double(pcm.count) / (Self.sampleRate * 2.0) * 1000.0).rounded()))
+    let durationMs = min(Self.maxDurationMs, max(500, max(elapsedMs, exactDurationMs)))
+    return [
+      "bytes": FlutterStandardTypedData(bytes: wav),
+      "durationMs": durationMs,
+    ]
+  }
+
+  func cancelRecording() {
+    let audioEngine: AVAudioEngine?
+    lock.lock()
+    audioEngine = engine
+    engine = nil
+    isRecording = false
+    pcmData = Data()
+    currentLevel = 0.0
+    startTime = nil
+    lock.unlock()
+
+    if let audioEngine {
+      audioEngine.inputNode.removeTap(onBus: 0)
+      audioEngine.stop()
+    }
+  }
+
+  func playWavBytes(_ data: Data) -> Bool {
+    stopWavPlayback()
+    guard !data.isEmpty else { return false }
+    do {
+      let audioPlayer = try AVAudioPlayer(data: data)
+      audioPlayer.prepareToPlay()
+      guard audioPlayer.play() else { return false }
+      player = audioPlayer
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  func stopWavPlayback() {
+    player?.stop()
+    player = nil
+  }
+
+  func isWavPlaying() -> Bool {
+    return player?.isPlaying == true
+  }
+
+  private static func buildWavFromPcm16Mono(_ pcm: Data) -> Data {
+    var wav = Data(capacity: 44 + pcm.count)
+    func appendLE(_ value: UInt32) {
+      var v = value.littleEndian
+      withUnsafeBytes(of: &v) { wav.append(contentsOf: $0) }
+    }
+    func appendLE(_ value: UInt16) {
+      var v = value.littleEndian
+      withUnsafeBytes(of: &v) { wav.append(contentsOf: $0) }
+    }
+    let sampleRateU32 = UInt32(sampleRate)
+    let blockAlign = channels * (bitsPerSample / 8)
+    let byteRate = sampleRateU32 * UInt32(blockAlign)
+    let dataSize = UInt32(pcm.count)
+
+    wav.append(contentsOf: [0x52, 0x49, 0x46, 0x46]) // "RIFF"
+    appendLE(36 + dataSize)
+    wav.append(contentsOf: [0x57, 0x41, 0x56, 0x45]) // "WAVE"
+    wav.append(contentsOf: [0x66, 0x6D, 0x74, 0x20]) // "fmt "
+    appendLE(UInt32(16))
+    appendLE(UInt16(1)) // PCM
+    appendLE(channels)
+    appendLE(sampleRateU32)
+    appendLE(byteRate)
+    appendLE(blockAlign)
+    appendLE(bitsPerSample)
+    wav.append(contentsOf: [0x64, 0x61, 0x74, 0x61]) // "data"
+    appendLE(dataSize)
+    wav.append(pcm)
+    return wav
+  }
+}
+
 final class OsmiumNativePlugin: NSObject, FlutterPlugin {
   private let registry: FlutterTextureRegistry
   private let events = InputEvents()
+  private let chatAudio = ChatVoiceAudioBridge()
   private var video: VideoTexture?
   private var mouseMonitor: Any?
   private var systemKeyTap: CFMachPort?
@@ -640,6 +872,29 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
       syncControllers()
       result(pads.enumerated().map { ["index": $0.offset, "name": $0.element.vendorName ?? $0.element.productCategory,
                                       "vendor": $0.element.productCategory, "profile": gamepadProfile($0.element)] })
+    case "openDisplaySettings":
+      let modern = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension")
+      let legacy = URL(string: "x-apple.systempreferences:com.apple.preference.displays")
+      let opened = (modern.map { NSWorkspace.shared.open($0) } ?? false) ||
+        (legacy.map { NSWorkspace.shared.open($0) } ?? false)
+      result(opened)
+    case "chatStartVoiceRecord":
+      chatAudio.startRecording { ok in result(ok) }
+    case "chatGetVoiceRecordLevel":
+      result(chatAudio.getRecordLevel())
+    case "chatStopVoiceRecord":
+      result(chatAudio.stopRecording())
+    case "chatCancelVoiceRecord":
+      chatAudio.cancelRecording()
+      result(nil)
+    case "chatPlayWavBytes":
+      guard let data = (args["bytes"] as? FlutterStandardTypedData)?.data else { result(false); return }
+      result(chatAudio.playWavBytes(data))
+    case "chatStopWavPlayback":
+      chatAudio.stopWavPlayback()
+      result(nil)
+    case "chatIsWavPlaying":
+      result(chatAudio.isWavPlaying())
     case "configureGamepad":
       swapFaceButtons = args["swapFaceButtons"] as? Bool ?? false
       backgroundGamepad = args["background"] as? Bool ?? false
@@ -910,6 +1165,8 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
   deinit {
     NotificationCenter.default.removeObserver(self)
     gamepadTimer?.invalidate()
+    chatAudio.cancelRecording()
+    chatAudio.stopWavPlayback()
     _ = setSystemKeyCapture(false)
     video?.close()
     _ = setPointerCapture(false)

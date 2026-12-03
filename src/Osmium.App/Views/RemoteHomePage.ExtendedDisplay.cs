@@ -154,7 +154,10 @@ public sealed partial class RemoteHomePage : Page
         if (_extDisplayBusy || XamlRoot == null) return;
 
         var candidates = App.Engine.AccountService.SameAccountDevices
-            .Where(d => d.IsOnline && !d.IsComputerDevice &&
+            .Where(d => d.IsOnline &&
+                        (!d.IsComputerDevice ||
+                         (!string.IsNullOrWhiteSpace(d.OsVersion) &&
+                          d.OsVersion.Contains("mac", StringComparison.OrdinalIgnoreCase))) &&
                         !App.Engine.Coordinator.IsDeviceExtendedDisplayActive(d.DeviceId))
             .ToList();
 

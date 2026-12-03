@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/account_models.dart';
 import '../../core/models/osmium_settings.dart';
 import '../../core/models/remote_session_profile.dart';
+import '../../services/session/remote_chat_service.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../state/app_controller.dart';
 import '../auth/captcha_webview_page.dart';
@@ -25,7 +26,9 @@ class RemoteSessionPage extends ConsumerStatefulWidget {
 class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   late final RemoteSessionController _session;
   late final SessionSignals _signals;
+  StreamSubscription<RemoteChatPopupEvent>? _chatPopupSub;
   bool _panelOpen = false;
+  bool _chatOpen = false;
   KeyboardOverlayMode _keyboardMode = KeyboardOverlayMode.none;
 
   @override
@@ -48,8 +51,26 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       },
     );
     _signals = SessionSignals(_session);
+    _session.chatService.addListener(_onChatServiceChanged);
+    _chatPopupSub = _session.chatService.popupRequestedStream.listen((evt) {
+      if (!mounted) return;
+      if (evt.triggeredByPeer && _session.settings.enableRemoteChat) {
+        if (!_chatOpen) {
+          setState(() {
+            _panelOpen = false;
+            _keyboardMode = KeyboardOverlayMode.none;
+            _chatOpen = true;
+          });
+        }
+      }
+    });
 
     scheduleMicrotask(_startConnect);
+  }
+
+  void _onChatServiceChanged() {
+    if (!mounted) return;
+    setState(() {});
   }
 
   Future<void> _startConnect() async {
@@ -97,6 +118,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
 
   @override
   void dispose() {
+    unawaited(_chatPopupSub?.cancel());
+    _session.chatService.removeListener(_onChatServiceChanged);
     _signals.dispose();
     _session.dispose();
     super.dispose();
@@ -139,19 +162,62 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
 
   void _setKeyboardMode(KeyboardOverlayMode mode) {
     setState(() {
-      if (mode != KeyboardOverlayMode.none) _panelOpen = false;
+      if (mode != KeyboardOverlayMode.none) {
+        _panelOpen = false;
+        _chatOpen = false;
+      }
       _keyboardMode = mode;
     });
   }
 
+  void _openChat() {
+    if (!_session.settings.enableRemoteChat) {
+      _session.showToast('请在「我的」设置中开启远程聊天');
+      return;
+    }
+    if (!_session.chatService.isChatSupportedByPeer) {
+      _session.showToast('对方暂不支持远程聊天');
+      return;
+    }
+    setState(() {
+      _panelOpen = false;
+      _keyboardMode = KeyboardOverlayMode.none;
+      _chatOpen = true;
+    });
+    unawaited(_session.chatService.openChat());
+  }
+
+  void _closeChat() {
+    if (_chatOpen) setState(() => _chatOpen = false);
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(
+      appControllerProvider.select((a) => a.settings.enableRemoteChat),
+      (prev, next) {
+        if (next != _session.settings.enableRemoteChat) {
+          _session.applySettings(
+            _session.settings.copyWith(enableRemoteChat: next),
+          );
+          if (!next && _chatOpen && mounted) {
+            setState(() => _chatOpen = false);
+          }
+        }
+      },
+    );
+
     final settings = _session.settings;
+    final chatSvc = _session.chatService;
 
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
+        if (_chatOpen) {
+          _closeChat();
+          return;
+        }
         if (_panelOpen) {
           _closePanel();
           return;
@@ -171,8 +237,13 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           settings: settings,
           panelOpen: _panelOpen,
           keyboardMode: _keyboardMode,
+          chatOpen: _chatOpen,
+          chatUnreadCount: chatSvc.unreadCount,
+          chatSupported: chatSvc.isChatSupportedByPeer,
           onOpenPanel: _openPanel,
           onClosePanel: _closePanel,
+          onOpenChat: _openChat,
+          onCloseChat: _closeChat,
           onToggleControlMode: _toggleControlMode,
           onKeyboardModeChanged: _setKeyboardMode,
           onSettingsChanged: _updateSettings,

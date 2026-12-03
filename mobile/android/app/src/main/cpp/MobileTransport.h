@@ -80,6 +80,7 @@ namespace osmium::mobile
         bool IsHostCancelled() const { return m_HostCancelled.load(); }
         void SetKcpEnabled(bool enabled);
         bool IsKcpActive() const { return m_KcpActive.load(std::memory_order_acquire); }
+        int32_t GetAuxKcpWaitSnd();
         void SetPeerCaps(uint8_t caps);
         uint8_t GetPeerCaps() const { return m_PeerCaps.load(std::memory_order_acquire); }
         void ConfigureP2pUpgrade(

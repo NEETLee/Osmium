@@ -1835,6 +1835,18 @@ class _MeTabState extends ConsumerState<MeTab> {
                                   ),
                                 ),
                                 const OsmiumCardDivider(),
+                                MiuixSwitchPreference(
+                                  title: '远程聊天',
+                                  summary: '支持在远程会话中收发端对端阅后即焚消息、图片、文件与语音',
+                                  startAction: const OsmiumPrefIcon(
+                                    Icons.chat_bubble_outline_rounded,
+                                  ),
+                                  value: s.enableRemoteChat,
+                                  onChanged: (v) => _update(
+                                    s.copyWith(enableRemoteChat: v),
+                                  ),
+                                ),
+                                const OsmiumCardDivider(),
                                 MiuixArrowPreference(
                                   title: '服务器地址',
                                   summary: s.signalingServerOverride.isEmpty

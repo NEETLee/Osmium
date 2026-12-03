@@ -128,9 +128,11 @@ public sealed partial class P2PCoordinator : IDisposable
             return (false, "DEVICE_OFFLINE", "Target device is offline");
         }
 
-        if (peer.IsComputerDevice)
+        bool isMacPeer = !string.IsNullOrWhiteSpace(peer.OsVersion) &&
+                         peer.OsVersion.Contains("mac", StringComparison.OrdinalIgnoreCase);
+        if (peer.IsComputerDevice && !isMacPeer)
         {
-            return (false, "UNSUPPORTED_TARGET_PLATFORM", "Only same-account mobile or tablet devices can act as wireless extended displays");
+            return (false, "UNSUPPORTED_TARGET_PLATFORM", "Only same-account mobile, tablet, or macOS devices can act as wireless extended displays");
         }
 
         if (IsDeviceExtendedDisplayActive(normTarget))

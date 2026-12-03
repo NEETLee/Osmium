@@ -279,6 +279,9 @@ public sealed partial class PeerDevicePage : Page
 
         var activeExt = App.Engine.Coordinator.FindExtendedDisplayByDevice(_targetDeviceId);
         bool isMobilePeer = !dev.IsComputerDevice;
+        bool isMacPeer = !string.IsNullOrWhiteSpace(dev.OsVersion) &&
+                         dev.OsVersion.Contains("mac", StringComparison.OrdinalIgnoreCase);
+        bool canActAsExtDisplay = isMobilePeer || isMacPeer;
 
         ColDockConnect.Width = isMobilePeer ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         DockConnectBtn.Visibility = isMobilePeer ? Visibility.Collapsed : Visibility.Visible;
@@ -291,14 +294,14 @@ public sealed partial class PeerDevicePage : Page
         ColDockExtDisplay.Width = isMobilePeer ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         DockExtendedDisplayBtn.Visibility = isMobilePeer ? Visibility.Visible : Visibility.Collapsed;
         DockExtDisplayDivider.Visibility = isMobilePeer ? Visibility.Visible : Visibility.Collapsed;
-        MenuExtendedDisplayItem.Visibility = isMobilePeer ? Visibility.Visible : Visibility.Collapsed;
+        MenuExtendedDisplayItem.Visibility = canActAsExtDisplay ? Visibility.Visible : Visibility.Collapsed;
 
         string extActionText = activeExt != null
             ? LocalizationService.GetString("ExtDisplay_DisconnectAction")
             : LocalizationService.GetString("ExtDisplay_UseAsAction");
         DockExtendedDisplayLabel.Text = extActionText;
         MenuExtendedDisplayItem.Text = extActionText;
-        bool canToggleExt = isMobilePeer && !_isConnecting && (activeExt != null || dev.IsOnline);
+        bool canToggleExt = canActAsExtDisplay && !_isConnecting && (activeExt != null || dev.IsOnline);
         DockExtendedDisplayBtn.IsEnabled = canToggleExt;
         MenuExtendedDisplayItem.IsEnabled = canToggleExt;
 

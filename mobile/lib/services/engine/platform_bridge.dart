@@ -275,4 +275,91 @@ class PlatformBridge {
       return null;
     }
   }
+
+  Future<bool> chatStartVoiceRecord() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _methodChannel.invokeMethod<bool>('chatStartVoiceRecord') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<({double level, int durationMs, bool recording})>
+  chatGetVoiceRecordLevel() async {
+    if (!Platform.isAndroid) {
+      return (level: 0.0, durationMs: 0, recording: false);
+    }
+    try {
+      final res = await _methodChannel.invokeMapMethod<String, dynamic>(
+        'chatGetVoiceRecordLevel',
+      );
+      if (res == null) {
+        return (level: 0.0, durationMs: 0, recording: false);
+      }
+      return (
+        level: ((res['level'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0),
+        durationMs: (res['durationMs'] as num?)?.toInt() ?? 0,
+        recording: res['recording'] == true,
+      );
+    } catch (_) {
+      return (level: 0.0, durationMs: 0, recording: false);
+    }
+  }
+
+  Future<({Uint8List bytes, int durationMs})?> chatStopVoiceRecord() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final res = await _methodChannel.invokeMapMethod<String, dynamic>(
+        'chatStopVoiceRecord',
+      );
+      if (res == null) return null;
+      final rawBytes = res['bytes'];
+      if (rawBytes is! Uint8List || rawBytes.length < 44) return null;
+      final durationMs = ((res['durationMs'] as num?)?.toInt() ?? 500).clamp(
+        500,
+        60000,
+      );
+      return (bytes: rawBytes, durationMs: durationMs);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> chatCancelVoiceRecord() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _methodChannel.invokeMethod<void>('chatCancelVoiceRecord');
+    } catch (_) {}
+  }
+
+  Future<bool> chatPlayWavBytes(Uint8List bytes) async {
+    if (!Platform.isAndroid || bytes.length < 44) return false;
+    try {
+      return await _methodChannel.invokeMethod<bool>('chatPlayWavBytes', {
+            'bytes': bytes,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> chatStopWavPlayback() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _methodChannel.invokeMethod<void>('chatStopWavPlayback');
+    } catch (_) {}
+  }
+
+  Future<bool> chatIsWavPlaying() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _methodChannel.invokeMethod<bool>('chatIsWavPlaying') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

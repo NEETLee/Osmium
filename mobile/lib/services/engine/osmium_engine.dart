@@ -159,6 +159,23 @@ class OsmiumEngine {
     }
   }
 
+  Uint8List? deriveChatKey(Uint8List aesKey32) {
+    final b = _bindings;
+    if (b == null || aesKey32.length < 32) return null;
+    final inPtr = calloc<Uint8>(32);
+    final outPtr = calloc<Uint8>(32);
+    try {
+      inPtr.asTypedList(32).setAll(0, aesKey32.take(32));
+      if (b.deriveChatKey(inPtr, outPtr) == 0) return null;
+      return Uint8List.fromList(outPtr.asTypedList(32));
+    } finally {
+      inPtr.asTypedList(32).fillRange(0, 32, 0);
+      outPtr.asTypedList(32).fillRange(0, 32, 0);
+      calloc.free(inPtr);
+      calloc.free(outPtr);
+    }
+  }
+
   TransportCreationResult? createTransport({
     required String? stunHost,
     required int stunPort,
@@ -366,6 +383,26 @@ class OsmiumEngine {
       b.setTransportKey(transport, keyPtr);
       b.setTransportEncryption(transport, enabled ? 1 : 0);
     } finally {
+      keyPtr.asTypedList(32).fillRange(0, 32, 0);
+      calloc.free(keyPtr);
+    }
+  }
+
+  bool setTransportEncryption(Pointer<Void> transport, bool enabled) {
+    final b = _bindings;
+    if (b == null || transport == nullptr) return false;
+    return b.setTransportEncryption(transport, enabled ? 1 : 0) != 0;
+  }
+
+  bool setTransportKey(Pointer<Void> transport, Uint8List aesKey32) {
+    final b = _bindings;
+    if (b == null || transport == nullptr || aesKey32.length < 32) return false;
+    final keyPtr = calloc<Uint8>(32);
+    try {
+      keyPtr.asTypedList(32).setAll(0, aesKey32.take(32));
+      return b.setTransportKey(transport, keyPtr) != 0;
+    } finally {
+      keyPtr.asTypedList(32).fillRange(0, 32, 0);
       calloc.free(keyPtr);
     }
   }
@@ -377,6 +414,88 @@ class OsmiumEngine {
     final b = _bindings;
     if (b == null || transport == nullptr) return;
     b.setTransportKcpEnabled(transport, enabled ? 1 : 0);
+  }
+
+  void setTransportHostRole(Pointer<Void> transport) {
+    final b = _bindings;
+    if (b == null || transport == nullptr) return;
+    b.setTransportHostRole(transport);
+  }
+
+  void closeTransport(Pointer<Void>? transport) {
+    if (transport == null || transport == nullptr) return;
+    _bindings?.closeTransport(transport);
+  }
+
+  int getTransportKcpWaitSnd(Pointer<Void> transport) {
+    final b = _bindings;
+    if (b == null || transport == nullptr) return 0;
+    return b.transportGetKcpWaitSnd(transport);
+  }
+
+  bool sendTransportPacket(
+    Pointer<Void> transport,
+    int packetType,
+    Uint8List payload,
+  ) {
+    final b = _bindings;
+    if (b == null || transport == nullptr) return false;
+    if (payload.isEmpty) {
+      return b.transportSendPacket(transport, packetType & 0xFF, nullptr, 0) !=
+          0;
+    }
+    final ptr = calloc<Uint8>(payload.length);
+    try {
+      ptr.asTypedList(payload.length).setAll(0, payload);
+      return b.transportSendPacket(
+            transport,
+            packetType & 0xFF,
+            ptr,
+            payload.length,
+          ) !=
+          0;
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  ({int status, int packetType, Uint8List payload}) receiveTransportPacket(
+    Pointer<Void> transport,
+    int maxPayloadLen,
+    int timeoutMs,
+  ) {
+    final b = _bindings;
+    if (b == null || transport == nullptr || maxPayloadLen < 0) {
+      return (status: -1, packetType: 0, payload: Uint8List(0));
+    }
+    final outType = calloc<Uint8>();
+    final outLen = calloc<Int32>();
+    final buf = maxPayloadLen > 0 ? calloc<Uint8>(maxPayloadLen) : nullptr;
+    try {
+      final rc = b.transportReceivePacket(
+        transport,
+        outType,
+        buf,
+        maxPayloadLen,
+        timeoutMs,
+        outLen,
+      );
+      if (rc == -2) {
+        return (status: -2, packetType: outType.value, payload: Uint8List(0));
+      }
+      if (rc <= 0) {
+        return (status: rc, packetType: 0, payload: Uint8List(0));
+      }
+      final len = outLen.value.clamp(0, maxPayloadLen);
+      final data = len > 0
+          ? Uint8List.fromList(buf.asTypedList(len))
+          : Uint8List(0);
+      return (status: rc, packetType: outType.value, payload: data);
+    } finally {
+      calloc.free(outType);
+      calloc.free(outLen);
+      if (buf != nullptr) calloc.free(buf);
+    }
   }
 
   /// Returns the native status (1 = accepted, 0 = timed out, -1 = rejected by

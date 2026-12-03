@@ -17,6 +17,7 @@ import '../../../services/session/remote_session_controller.dart';
 import 'connect_transition_overlay.dart';
 import 'control_panel_sheet.dart';
 import 'osd_capsule.dart';
+import 'remote_chat_sheet.dart';
 import 'session_rail.dart';
 import 'session_signals.dart';
 import 'touch_control_layer.dart';
@@ -42,6 +43,11 @@ class SessionView extends StatefulWidget {
     required this.onSettingsChanged,
     required this.onDisconnect,
     required this.onRetry,
+    this.chatOpen = false,
+    this.chatUnreadCount = 0,
+    this.chatSupported = true,
+    this.onOpenChat,
+    this.onCloseChat,
   });
 
   final RemoteSessionController controller;
@@ -56,6 +62,11 @@ class SessionView extends StatefulWidget {
   final ValueChanged<OsmiumSettings> onSettingsChanged;
   final VoidCallback onDisconnect;
   final VoidCallback onRetry;
+  final bool chatOpen;
+  final int chatUnreadCount;
+  final bool chatSupported;
+  final VoidCallback? onOpenChat;
+  final VoidCallback? onCloseChat;
 
   @override
   State<SessionView> createState() => _SessionViewState();
@@ -97,6 +108,7 @@ class _SessionViewState extends State<SessionView>
   bool _onHardwareKey(KeyEvent event) {
     if (!mounted ||
         widget.panelOpen ||
+        widget.chatOpen ||
         widget.keyboardMode == KeyboardOverlayMode.systemIme ||
         widget.signals.phase.value != SessionPhase.streaming) {
       return false;
@@ -326,6 +338,9 @@ class _SessionViewState extends State<SessionView>
               onOpenKeyboard: _setKeyboardMode,
               onClose: widget.onClosePanel,
               onDisconnect: widget.onDisconnect,
+              onOpenChat: widget.onOpenChat,
+              chatUnreadCount: widget.chatUnreadCount,
+              chatSupported: widget.chatSupported,
             ),
           ),
 
@@ -339,6 +354,7 @@ class _SessionViewState extends State<SessionView>
                 icon: Icons.tune_rounded,
                 label: '操作',
                 active: widget.panelOpen,
+                badgeCount: widget.chatOpen ? 0 : widget.chatUnreadCount,
                 onTap: widget.panelOpen
                     ? widget.onClosePanel
                     : widget.onOpenPanel,
@@ -381,6 +397,14 @@ class _SessionViewState extends State<SessionView>
             onModeChanged: _setKeyboardMode,
             visibleHeight: _keyboardBar,
           ),
+
+          // Ephemeral end-to-end encrypted RemoteChat sheet
+          if (widget.chatOpen && widget.onCloseChat != null)
+            RemoteChatSheet(
+              chatService: widget.controller.chatService,
+              platformBridge: widget.controller.platformBridge,
+              onClose: widget.onCloseChat!,
+            ),
 
           // Staged connection transition & error recovery overlay
           RepaintBoundary(

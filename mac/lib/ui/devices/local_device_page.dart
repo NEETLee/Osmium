@@ -1,10 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_ui/macos_ui.dart';
 
-import '../../services/signaling/signaling_client.dart';
+import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
+import '../../services/session/host_session_controller.dart';
+import '../../services/signaling/signaling_client.dart';
 import '../../state/app_controller.dart';
+import '../shared/remote_chat_dialog.dart';
 import '../shell/shell_scope.dart';
 import '../theme/osmium_mac_theme.dart';
 import '../widgets/glass_focus.dart';
@@ -26,6 +31,66 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
   late final _wallpaper = ref
       .read(platformBridgeProvider)
       .desktopWallpaperPath();
+  bool _invitingExtDisplay = false;
+
+  Future<void> _showAddExtendedDisplayPicker(
+    BuildContext context,
+    AppController app,
+  ) async {
+    if (_invitingExtDisplay) return;
+    if (!app.isLoggedIn) {
+      OsmiumToast.show(context, '请先登录账户后再使用无线扩展显示器');
+      return;
+    }
+    final candidates = app.accountDevices
+        .where(
+          (d) =>
+              d.isOnline &&
+              AppController.canBeExtendedDisplayClient(d) &&
+              !app.host.isDeviceExtendedDisplayActive(d.deviceId),
+        )
+        .toList();
+    if (candidates.isEmpty) {
+      await showOsmiumAlert(
+        context,
+        title: '暂无可用扩展屏设备',
+        message: '请确保同一账号下的手机、平板或另一台 Mac 已打开 Osmium 并处于在线状态。',
+      );
+      return;
+    }
+
+    final picked = await showMacosSheet<AccountDeviceDto>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => _ExtendedDisplayPickerSheet(candidates: candidates),
+    );
+    if (picked == null || !mounted) return;
+    await _inviteDevice(app, picked);
+  }
+
+  Future<void> _inviteDevice(
+    AppController app,
+    AccountDeviceDto device,
+  ) async {
+    if (_invitingExtDisplay) return;
+    setState(() => _invitingExtDisplay = true);
+    OsmiumToast.show(context, '已向「${device.displayName}」发送扩展屏邀请，请在目标设备确认…');
+    try {
+      final res = await app.inviteDeviceAsExtendedDisplay(device);
+      if (!mounted) return;
+      if (res.ok) {
+        if (res.code == 'ALREADY_CONNECTED') {
+          OsmiumToast.show(context, '「${device.displayName}」已作为扩展屏连接');
+        } else {
+          OsmiumToast.show(context, '「${device.displayName}」已接受，正在建立扩展屏…');
+        }
+      } else {
+        OsmiumToast.show(context, res.message);
+      }
+    } finally {
+      if (mounted) setState(() => _invitingExtDisplay = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,12 +144,23 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
           ),
         ),
         ListenableBuilder(
-          listenable: host,
+          listenable: Listenable.merge([host, app.remoteChat]),
           builder: (context, _) {
             final request = host.controllerRequest;
             if (!host.streaming || request == null) {
               return const SizedBox.shrink();
             }
+            final chat = app.remoteChat;
+            final chatEnabled = app.settings.enableRemoteChat;
+            final chatSupported =
+                chat.isSessionActive && chat.isChatSupportedByPeer;
+            final canOpenChat = chatEnabled && chatSupported;
+            final unread = chat.unreadCount;
+            final chatTooltip = !chatEnabled
+                ? '已在设置中关闭远程聊天'
+                : !chatSupported
+                ? '对方客户端版本暂不支持远程聊天'
+                : '打开端对端远程聊天';
             final canBlock =
                 app.isLoggedIn &&
                 (request.controllerUserId ?? '').isNotEmpty &&
@@ -113,6 +189,52 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  MacosTooltip(
+                    message: chatTooltip,
+                    child: OsmiumButton(
+                      secondary: true,
+                      onPressed: canOpenChat
+                          ? () {
+                              unawaited(chat.openChat());
+                              unawaited(
+                                showRemoteChatDialog(
+                                  context,
+                                  chatService: chat,
+                                  platformBridge: app.platformBridge,
+                                ),
+                              );
+                            }
+                          : null,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          const Icon(CupertinoIcons.chat_bubble_2, size: 14),
+                          const Text('远程聊天'),
+                          if (unread > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: OsmiumMacTheme.danger,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                unread > 99 ? '99+' : '$unread',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFFFFFFF),
+                                  fontFeatures: OsmiumMacTheme.tabular,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                   OsmiumButton(
@@ -204,6 +326,18 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
                 ),
               ],
             ),
+          ),
+        ),
+        ListenableBuilder(
+          listenable: host,
+          builder: (context, _) => _ExtendedDisplayCard(
+            host: host,
+            busy: _invitingExtDisplay,
+            onAdd: () => _showAddExtendedDisplayPicker(context, app),
+            onOpenDisplaySettings: () =>
+                ref.read(platformBridgeProvider).openDisplaySettings(),
+            onDisconnect: (sessionId) =>
+                host.disconnectExtendedDisplay(sessionId),
           ),
         ),
         Column(
@@ -319,4 +453,253 @@ class _DashedRRectPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_DashedRRectPainter old) => old.color != color;
+}
+
+class _ExtendedDisplayCard extends StatelessWidget {
+  const _ExtendedDisplayCard({
+    required this.host,
+    required this.busy,
+    required this.onAdd,
+    required this.onOpenDisplaySettings,
+    required this.onDisconnect,
+  });
+
+  final HostSessionController host;
+  final bool busy;
+  final VoidCallback onAdd;
+  final VoidCallback onOpenDisplaySettings;
+  final void Function(String sessionId) onDisconnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = host.activeExtendedDisplays;
+    final supported = host.isVirtualDisplaySupported;
+    final secondary = OsmiumMacTheme.secondaryText(context);
+    final divider = OsmiumMacTheme.divider(context);
+
+    return OsmiumCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Row(
+            spacing: 10,
+            children: [
+              const MacosIcon(CupertinoIcons.rectangle_on_rectangle, size: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 2,
+                  children: [
+                    Row(
+                      spacing: 8,
+                      children: [
+                        const Text(
+                          '无线扩展显示器',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (active.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: OsmiumMacTheme.success.withValues(
+                                alpha: 0.14,
+                              ),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '已连接 ${active.length} 块',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: OsmiumMacTheme.success,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    Text(
+                      supported
+                          ? '将同账号的手机、平板或另一台 Mac 作为本机的无线扩展屏（最多 8 块）'
+                          : '需要 macOS 12.3 及以上版本以创建虚拟扩展显示器',
+                      style: TextStyle(fontSize: 12.5, color: secondary),
+                    ),
+                  ],
+                ),
+              ),
+              OsmiumButton(
+                secondary: true,
+                onPressed: onOpenDisplaySettings,
+                child: const Text('系统显示设置'),
+              ),
+              OsmiumButton(
+                onPressed: supported && !busy ? onAdd : null,
+                child: Text(busy ? '邀请中…' : '添加扩展屏'),
+              ),
+            ],
+          ),
+          if (active.isNotEmpty) ...[
+            Container(height: 1, color: divider),
+            for (final item in active)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: divider),
+                ),
+                child: Row(
+                  spacing: 12,
+                  children: [
+                    const MacosIcon(CupertinoIcons.device_desktop, size: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 2,
+                        children: [
+                          Text(
+                            item.clientDeviceName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            '${item.width} × ${item.height} · ${item.refreshRate} Hz · 虚拟屏 #${item.slotId}'
+                            '${item.streaming ? '' : ' · 正在连接…'}',
+                            style: TextStyle(fontSize: 12, color: secondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    OsmiumButton(
+                      secondary: true,
+                      onPressed: () => onDisconnect(item.sessionId),
+                      child: const Text('断开'),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ExtendedDisplayPickerSheet extends StatefulWidget {
+  const _ExtendedDisplayPickerSheet({required this.candidates});
+
+  final List<AccountDeviceDto> candidates;
+
+  @override
+  State<_ExtendedDisplayPickerSheet> createState() =>
+      _ExtendedDisplayPickerSheetState();
+}
+
+class _ExtendedDisplayPickerSheetState
+    extends State<_ExtendedDisplayPickerSheet> {
+  late String _selectedId = widget.candidates.first.deviceId;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = OsmiumMacTheme.secondaryText(context);
+    final divider = OsmiumMacTheme.divider(context);
+    final selected = widget.candidates.firstWhere(
+      (d) => d.deviceId == _selectedId,
+      orElse: () => widget.candidates.first,
+    );
+    return OsmiumSheet(
+      title: '选择要作为扩展屏的设备',
+      width: 440,
+      actions: [
+        PushButton(
+          controlSize: ControlSize.large,
+          secondary: true,
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        PushButton(
+          controlSize: ControlSize.large,
+          onPressed: () => Navigator.of(context).pop(selected),
+          child: const Text('发送邀请'),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          for (final dev in widget.candidates)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _selectedId = dev.deviceId),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: dev.deviceId == _selectedId
+                        ? MacosTheme.of(context).primaryColor
+                        : divider,
+                    width: dev.deviceId == _selectedId ? 1.5 : 1,
+                  ),
+                ),
+                child: Row(
+                  spacing: 10,
+                  children: [
+                    MacosIcon(
+                      dev.isComputerDevice
+                          ? CupertinoIcons.desktopcomputer
+                          : CupertinoIcons.device_phone_portrait,
+                      size: 18,
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 2,
+                        children: [
+                          Text(
+                            dev.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            '${dev.osVersion} · ${DeviceIdentity.formatDeviceId(dev.deviceId)}',
+                            style: TextStyle(fontSize: 12, color: secondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (dev.deviceId == _selectedId)
+                      MacosIcon(
+                        CupertinoIcons.checkmark_circle_fill,
+                        size: 16,
+                        color: MacosTheme.of(context).primaryColor,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

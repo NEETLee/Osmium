@@ -12,6 +12,7 @@ import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
 import '../../services/network/mac_announcement_service.dart';
 import '../../services/network/mac_update_service.dart';
+import '../../services/session/remote_chat_service.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../services/signaling/signaling_client.dart';
 import '../../state/app_controller.dart';
@@ -23,6 +24,8 @@ import '../gamepad/gamepad_page.dart';
 import '../quick_launch/quick_launch_page.dart';
 import '../session/remote_session_page.dart';
 import '../settings/settings_page.dart';
+import '../shared/extended_display_invite_dialog.dart';
+import '../shared/remote_chat_dialog.dart';
 import '../theme/osmium_mac_theme.dart';
 import '../widgets/osmium_dialogs.dart';
 import '../widgets/osmium_card.dart';
@@ -46,9 +49,13 @@ class _MacShellState extends ConsumerState<MacShell>
   bool _sessionOpen = false;
   StreamSubscription<void>? _unreachableSub;
   StreamSubscription<List<ServerAnnouncement>>? _announcementsSub;
+  StreamSubscription<ExtendedDisplayInviteEvent>? _extDisplayInviteSub;
+  StreamSubscription<RemoteChatPopupEvent>? _chatPopupSub;
   final List<ServerAnnouncement> _announcementQueue = [];
   final Set<String> _queuedAnnouncementIds = {};
   bool _showingAnnouncement = false;
+  bool _showingExtDisplayInvite = false;
+  bool _showingHostChat = false;
   bool _unreachableShown = false;
   bool _checkingUpdate = false;
   late final _host = ref.read(appControllerProvider).host;
@@ -61,6 +68,14 @@ class _MacShellState extends ConsumerState<MacShell>
     _unreachableSub = app.serverUnreachable.listen((_) => _showUnreachable());
     _announcementsSub = app.signaling.announcementsStream.listen((list) {
       unawaited(_enqueueAnnouncements(list));
+    });
+    _extDisplayInviteSub = app.signaling.extendedDisplayInviteStream.listen((
+      invite,
+    ) {
+      unawaited(_handleExtendedDisplayInvite(invite));
+    });
+    _chatPopupSub = app.remoteChat.popupRequestedStream.listen((event) {
+      unawaited(_handleHostChatPopup(event));
     });
     _host.confirmIncoming = _confirmIncoming;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -78,8 +93,102 @@ class _MacShellState extends ConsumerState<MacShell>
     WidgetsBinding.instance.removeObserver(this);
     _unreachableSub?.cancel();
     _announcementsSub?.cancel();
+    _extDisplayInviteSub?.cancel();
+    _chatPopupSub?.cancel();
     if (_host.confirmIncoming == _confirmIncoming) _host.confirmIncoming = null;
     super.dispose();
+  }
+
+  Future<void> _handleHostChatPopup(RemoteChatPopupEvent event) async {
+    final app = ref.read(appControllerProvider);
+    final chat = app.remoteChat;
+    if (!mounted ||
+        !event.isLocalHost ||
+        _sessionOpen ||
+        !chat.isSessionActive ||
+        !chat.isEnabledLocally) {
+      return;
+    }
+    if (event.triggeredByPeer) {
+      await ref.read(platformBridgeProvider).showMainWindow();
+    }
+    if (!mounted ||
+        _sessionOpen ||
+        _showingHostChat ||
+        chat.isDialogOpen ||
+        !chat.isSessionActive ||
+        !chat.isEnabledLocally) {
+      return;
+    }
+    _showingHostChat = true;
+    try {
+      await showRemoteChatDialog(
+        context,
+        chatService: chat,
+        platformBridge: app.platformBridge,
+      );
+    } finally {
+      _showingHostChat = false;
+    }
+  }
+
+  Future<void> _handleExtendedDisplayInvite(
+    ExtendedDisplayInviteEvent invite,
+  ) async {
+    final app = ref.read(appControllerProvider);
+    if (!mounted ||
+        _showingExtDisplayInvite ||
+        _sessionOpen ||
+        _host.streaming) {
+      app.signaling.sendExtendedDisplayInviteReply(
+        inviteId: invite.inviteId,
+        hostDeviceId: invite.hostDeviceId,
+        accepted: false,
+        reason: 'BUSY',
+      );
+      return;
+    }
+    _showingExtDisplayInvite = true;
+    try {
+      await ref.read(platformBridgeProvider).showMainWindow();
+      if (!mounted) return;
+      final accepted = await showExtendedDisplayInviteDialog(context, invite);
+      if (!mounted) return;
+      if (!accepted) {
+        app.signaling.sendExtendedDisplayInviteReply(
+          inviteId: invite.inviteId,
+          hostDeviceId: invite.hostDeviceId,
+          accepted: false,
+          reason: 'USER_DECLINED',
+        );
+        return;
+      }
+      final spec = RemoteSessionController.resolveNativeExtendedDisplaySpec();
+      app.signaling.sendExtendedDisplayInviteReply(
+        inviteId: invite.inviteId,
+        hostDeviceId: invite.hostDeviceId,
+        accepted: true,
+        displaySpec: {
+          'width': spec.width,
+          'height': spec.height,
+          'refreshRate': spec.refreshRate,
+        },
+      );
+      await _openSession(
+        SessionConnectRequest(
+          targetDeviceId: invite.hostDeviceId,
+          targetDeviceName: invite.hostDeviceName,
+          sameAccount: true,
+          extendedDisplay: true,
+          extendedDisplayWidth: spec.width,
+          extendedDisplayHeight: spec.height,
+          extendedDisplayRefreshRate: spec.refreshRate,
+          extendedDisplayInviteId: invite.inviteId,
+        ),
+      );
+    } finally {
+      _showingExtDisplayInvite = false;
+    }
   }
 
   Future<void> _fetchStartupAnnouncements() async {
@@ -315,10 +424,25 @@ class _MacShellState extends ConsumerState<MacShell>
             children: [
               Expanded(child: _buildPage()),
               ListenableBuilder(
-                listenable: host,
+                listenable: Listenable.merge([
+                  host,
+                  ref.read(appControllerProvider).remoteChat,
+                ]),
                 builder: (context, _) {
                   final peer = host.controllerName;
                   if (peer == null) return const SizedBox.shrink();
+                  final app = ref.read(appControllerProvider);
+                  final chat = app.remoteChat;
+                  final chatEnabled = app.settings.enableRemoteChat;
+                  final chatSupported =
+                      chat.isSessionActive && chat.isChatSupportedByPeer;
+                  final canOpenChat = chatEnabled && chatSupported;
+                  final unread = chat.unreadCount;
+                  final chatTooltip = !chatEnabled
+                      ? '已在设置中关闭远程聊天'
+                      : !chatSupported
+                      ? '对方客户端版本暂不支持远程聊天'
+                      : '打开端对端远程聊天';
                   final transfer = host.transfer;
                   return Padding(
                     padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
@@ -347,6 +471,60 @@ class _MacShellState extends ConsumerState<MacShell>
                                   : transfer.completed
                                   ? (transfer.isOutgoing ? '已发送' : '已接收')
                                   : '${(transfer.progress * 100).round()}%',
+                            ),
+                          if (host.streaming)
+                            MacosTooltip(
+                              message: chatTooltip,
+                              child: OsmiumButton(
+                                controlSize: ControlSize.regular,
+                                secondary: true,
+                                onPressed: canOpenChat
+                                    ? () {
+                                        unawaited(chat.openChat());
+                                        unawaited(
+                                          showRemoteChatDialog(
+                                            context,
+                                            chatService: chat,
+                                            platformBridge: app.platformBridge,
+                                          ),
+                                        );
+                                      }
+                                    : null,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 5,
+                                  children: [
+                                    const Icon(
+                                      CupertinoIcons.chat_bubble_2,
+                                      size: 13,
+                                    ),
+                                    const Text('远程聊天'),
+                                    if (unread > 0)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: OsmiumMacTheme.danger,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          unread > 99 ? '99+' : '$unread',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFFFFFFFF),
+                                            fontFeatures:
+                                                OsmiumMacTheme.tabular,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             ),
                           if (host.canSendClipboard)
                             MacosTooltip(

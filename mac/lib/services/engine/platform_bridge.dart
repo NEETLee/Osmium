@@ -191,6 +191,43 @@ class PlatformBridge {
       }) ??
       false;
 
+  Future<bool> openDisplaySettings() async =>
+      await _invoke<bool>('openDisplaySettings') ?? false;
+
+  Future<bool> chatStartVoiceRecord() async =>
+      await _invoke<bool>('chatStartVoiceRecord') ?? false;
+
+  Future<({double level, int durationMs})> chatGetVoiceRecordLevel() async {
+    final res = await _invoke<Map<Object?, Object?>>('chatGetVoiceRecordLevel');
+    if (res == null) return (level: 0.0, durationMs: 0);
+    return (
+      level: ((res['level'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0),
+      durationMs: (res['durationMs'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Future<({Uint8List bytes, int durationMs})?> chatStopVoiceRecord() async {
+    final res = await _invoke<Map<Object?, Object?>>('chatStopVoiceRecord');
+    if (res == null) return null;
+    final rawBytes = res['bytes'];
+    if (rawBytes is! Uint8List || rawBytes.isEmpty) return null;
+    final durationMs = (res['durationMs'] as num?)?.toInt() ?? 0;
+    return (bytes: rawBytes, durationMs: durationMs);
+  }
+
+  Future<void> chatCancelVoiceRecord() =>
+      _invoke<void>('chatCancelVoiceRecord');
+
+  Future<bool> chatPlayWavBytes(Uint8List bytes) async {
+    if (bytes.isEmpty) return false;
+    return await _invoke<bool>('chatPlayWavBytes', {'bytes': bytes}) ?? false;
+  }
+
+  Future<void> chatStopWavPlayback() => _invoke<void>('chatStopWavPlayback');
+
+  Future<bool> chatIsWavPlaying() async =>
+      await _invoke<bool>('chatIsWavPlaying') ?? false;
+
   Future<String?> hostPermissions({bool request = false}) =>
       _invoke<String>('hostPermissions', {'request': request});
 

@@ -23,6 +23,7 @@ import '../engine/platform_bridge.dart';
 import '../signaling/signaling_client.dart';
 import 'aux_channel.dart';
 import 'community_relay_connection.dart';
+import 'remote_chat_service.dart';
 
 enum SessionPhase {
   idle,
@@ -213,11 +214,19 @@ class RemoteSessionController extends ChangeNotifier {
        profile = profile ?? RemoteSessionProfile(),
        _isolateEngineFactory = isolateEngineFactory ?? OsmiumEngine.new,
        _transportOpRunner = transportOpRunner ?? _defaultTransportOpRunner,
-       _engineOpRunner = engineOpRunner ?? _defaultEngineOpRunner;
+       _engineOpRunner = engineOpRunner ?? _defaultEngineOpRunner {
+    chatService = RemoteChatService(
+      engine: engine,
+      signaling: signaling,
+      initialEnabledLocally: initialSettings.enableRemoteChat,
+      isConservativeNatPunch: () => _settings.conservativeNatPunch,
+    );
+  }
 
   final OsmiumEngine engine;
   final PlatformBridge platformBridge;
   final SignalingClient signaling;
+  late final RemoteChatService chatService;
 
   final ConnectCaptchaSolver? solveCaptcha;
   final Future<String?> Function()? refreshAuthToken;
@@ -414,6 +423,8 @@ class RemoteSessionController extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  void showToast(String message) => _emitToast(message);
 
   void _emitToast(String msg) {
     _toastMessage = msg;
@@ -1111,6 +1122,32 @@ class RemoteSessionController extends ChangeNotifier {
       // is sent from the first-frame callback (red line: the host must not
       // consider the session agreed before it has pushed real video).
       _setupRuntimePipelines();
+
+      // Activate RemoteChat context with derived chat key & session token.
+      final chatAesKey = engine.deriveChatKey(material.aesKey32);
+      if (chatAesKey != null) {
+        final chatStunHost = bridge.stunHost.trim().isNotEmpty
+            ? bridge.stunHost.trim()
+            : stunHost;
+        final chatStunPort = bridge.stunPort > 0 ? bridge.stunPort : stunPort;
+        chatService.activateContext(
+          RemoteChatContext(
+            sessionId: sid,
+            peerDeviceId: req.targetDeviceId,
+            peerName: hostName,
+            isLocalHost: false,
+            chatSupported: bridge.chatSupported,
+            samePublicNetwork: bridge.samePublicNetwork,
+            stunHost: chatStunHost,
+            stunPort: chatStunPort,
+            chatSessionToken16: RemoteChatProtocol.deriveChatSessionToken(
+              sessionToken,
+            ),
+            chatAesKey32: chatAesKey,
+          ),
+        );
+        chatAesKey.fillRange(0, chatAesKey.length, 0);
+      }
 
       unawaited(
         platformBridge.setOrientationLock(
@@ -2179,6 +2216,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void applySettings(OsmiumSettings next, {bool updateVideo = false}) {
     _settings = next;
+    chatService.setLocalEnabled(next.enableRemoteChat);
     if (updateVideo && _sessionHandle != null) {
       engine.updateVideoParams(
         _sessionHandle,
@@ -2367,6 +2405,9 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   Future<void> _cleanupNative({required bool notifySignaling}) async {
+    chatService.destroyCurrentSession();
+    unawaited(platformBridge.chatCancelVoiceRecord());
+    unawaited(platformBridge.chatStopWavPlayback());
     final restoreOrientation = platformBridge.setOrientationLock(0);
     _eventPollTimer?.cancel();
     _eventPollTimer = null;
@@ -2494,6 +2535,7 @@ class RemoteSessionController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     disconnect(notifySignaling: true, resetState: false);
+    chatService.dispose();
     super.dispose();
   }
 }

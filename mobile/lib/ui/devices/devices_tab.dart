@@ -699,7 +699,8 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                 },
               ),
               if (device.isComputerDevice &&
-                  device.osVersion.toLowerCase().contains('windows'))
+                  (device.osVersion.toLowerCase().contains('windows') ||
+                      device.osVersion.toLowerCase().contains('macos')))
                 MiuixArrowPreference(
                   title: '作为扩展显示器',
                   startAction: const OsmiumPrefIcon(Icons.connected_tv_rounded),
