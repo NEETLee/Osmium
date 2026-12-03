@@ -13,7 +13,7 @@ namespace Osmium.App.Views;
 
 public sealed partial class SettingsPage : Page
 {
-    private const int TabCount = 8;
+    private const int TabCount = 9;
     private const int CaptureSecurityTabIndex = 1;
     private const int RemotePowerTabIndex = 2;
     private const int VideoTabIndex = 3;
@@ -162,6 +162,8 @@ public sealed partial class SettingsPage : Page
         ServiceAutoStartSwitch.IsEnabled = !locked;
         HostNotifyOnConnectSwitch.IsEnabled = !locked;
         HostFlashTaskbarOnConnectSwitch.IsEnabled = !locked;
+        HostPopupWindowOnConnectSwitch.IsEnabled = !locked;
+        HostPopupWindowOnlyNonSameAccountSwitch.IsEnabled = !locked;
         HostLockWindowDuringRemoteSwitch.IsEnabled = !locked;
         InstallSystemServiceBtn.IsEnabled = !locked;
         InstallDriversBtn.IsEnabled = !locked;
@@ -367,7 +369,8 @@ public sealed partial class SettingsPage : Page
         "AudioInput" => 4,
         "Network" => 5,
         "Devices" => 6,
-        "About" => 7,
+        "Advanced" => 7,
+        "About" => 8,
         _ => -1
     };
 
@@ -380,6 +383,7 @@ public sealed partial class SettingsPage : Page
         4 => NavTabAudioInput,
         5 => NavTabNetwork,
         6 => NavTabDevices,
+        7 => NavTabAdvanced,
         _ => NavTabAbout
     };
 
@@ -392,6 +396,7 @@ public sealed partial class SettingsPage : Page
         4 => (PanelAudioInput, PanelAudioInputTranslate),
         5 => (PanelNetwork, PanelNetworkTranslate),
         6 => (PanelDevices, PanelDevicesTranslate),
+        7 => (PanelAdvanced, PanelAdvancedTranslate),
         _ => (PanelAbout, PanelAboutTranslate)
     };
 
@@ -454,6 +459,9 @@ public sealed partial class SettingsPage : Page
         HostAllowRemotePowerSwitch.IsOn = s.HostAllowRemotePower;
         HostNotifyOnConnectSwitch.IsOn = s.HostNotifyOnConnect;
         HostFlashTaskbarOnConnectSwitch.IsOn = s.HostFlashTaskbarOnConnect;
+        HostPopupWindowOnConnectSwitch.IsOn = s.HostPopupWindowOnConnect;
+        HostPopupWindowOnlyNonSameAccountSwitch.IsOn =
+            s.HostPopupWindowOnConnect && s.HostPopupWindowOnlyNonSameAccount;
         HostLockWindowDuringRemoteSwitch.IsOn = s.HostLockWindowDuringRemote;
         RefreshHostSystemServiceRowStatus();
         RefreshHostDriverRowStatus();
@@ -524,6 +532,7 @@ public sealed partial class SettingsPage : Page
         RenderDeviceManagementPanel();
         AboutVersionText.Text = $"Version {AppVersionInfo.Current}";
         AboutBuildText.Text = AppVersionInfo.BuildIdentifier;
+        LoadAdvancedValues();
 
         _loading = prev;
     }
@@ -541,6 +550,7 @@ public sealed partial class SettingsPage : Page
         NavTabAudioInput.Content = LocalizationService.GetString("Tab_AudioInput");
         NavTabNetwork.Content = LocalizationService.GetString("Tab_Network");
         NavTabDevices.Content = LocalizationService.GetString("Tab_Devices");
+        NavTabAdvanced.Content = LocalizationService.GetString("Tab_Advanced");
         NavTabAbout.Content = LocalizationService.GetString("Tab_About");
 
         RowLanguage.Title = LocalizationService.GetString("Set_Language");
@@ -643,6 +653,12 @@ public sealed partial class SettingsPage : Page
         RowHostNotifyOnConnect.Description = LocalizationService.GetString("Host_RowNotifyOnConnectDesc");
         RowHostFlashTaskbarOnConnect.Title = LocalizationService.GetString("Host_RowFlashTaskbarOnConnect");
         RowHostFlashTaskbarOnConnect.Description = LocalizationService.GetString("Host_RowFlashTaskbarOnConnectDesc");
+        RowHostPopupWindowOnConnect.Title = LocalizationService.GetString("Host_RowPopupWindowOnConnect");
+        RowHostPopupWindowOnConnect.Description = LocalizationService.GetString("Host_RowPopupWindowOnConnectDesc");
+        RowHostPopupWindowOnlyNonSameAccount.Title =
+            LocalizationService.GetString("Host_RowPopupWindowOnlyNonSameAccount");
+        RowHostPopupWindowOnlyNonSameAccount.Description =
+            LocalizationService.GetString("Host_RowPopupWindowOnlyNonSameAccountDesc");
         RowHostLockWindowDuringRemote.Title = LocalizationService.GetString("Set_HostLockWindowTitle");
         RowHostLockWindowDuringRemote.Description = LocalizationService.GetString("Set_HostLockWindowDesc");
         RefreshHostSystemServiceRowStatus();
@@ -763,6 +779,7 @@ public sealed partial class SettingsPage : Page
         AboutPlatformsSupportedText.Text = LocalizationService.GetString("About_PlatformsSupported");
         AboutPlatformsUpcomingText.Text = LocalizationService.GetString("About_PlatformsUpcoming");
         AboutPlatformLinuxText.Text = LocalizationService.GetString("About_PlatformLinuxLabel");
+        ApplyAdvancedLocalization();
         RenderDeviceManagementPanel();
 
         _loading = prev;
@@ -876,6 +893,41 @@ public sealed partial class SettingsPage : Page
         {
             _ = App.Engine.SyncSignalingStatusAsync();
         }
+    }
+
+    private void HostPopupWindowSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || App.Engine.Coordinator.IsHostStreaming) return;
+        var s = App.Engine.SettingsService.Settings;
+
+        if (ReferenceEquals(sender, HostPopupWindowOnlyNonSameAccountSwitch))
+        {
+            bool onlyNonSame = HostPopupWindowOnlyNonSameAccountSwitch.IsOn;
+            s.HostPopupWindowOnlyNonSameAccount = onlyNonSame;
+            if (onlyNonSame && !s.HostPopupWindowOnConnect)
+            {
+                s.HostPopupWindowOnConnect = true;
+                bool prev = _loading;
+                _loading = true;
+                HostPopupWindowOnConnectSwitch.IsOn = true;
+                _loading = prev;
+            }
+        }
+        else
+        {
+            bool popup = HostPopupWindowOnConnectSwitch.IsOn;
+            s.HostPopupWindowOnConnect = popup;
+            if (!popup && s.HostPopupWindowOnlyNonSameAccount)
+            {
+                s.HostPopupWindowOnlyNonSameAccount = false;
+                bool prev = _loading;
+                _loading = true;
+                HostPopupWindowOnlyNonSameAccountSwitch.IsOn = false;
+                _loading = prev;
+            }
+        }
+
+        App.Engine.SettingsService.SaveSettings();
     }
 
     private void PopulateResolutionCombo(int currentW, int currentH)

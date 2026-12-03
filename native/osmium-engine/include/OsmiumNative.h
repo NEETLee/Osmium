@@ -230,6 +230,19 @@ typedef struct OsmiumHostCallbacks
     OsmiumAuxDataCallback onAuxData;
 } OsmiumHostCallbacks;
 
+typedef struct OsmiumAdvancedTuning
+{
+    int32_t kcpIntervalMs;
+    int32_t kcpMinRtoMs;
+    int32_t kcpWndSize;
+    int32_t swapChainBufferCount;
+    int32_t presentSyncMode;
+    int32_t swDecodeThreads;
+    int32_t hostGpuZeroCopyEncode;
+    int32_t hostFecMode;
+    int32_t hostCaptureMode;
+} OsmiumAdvancedTuning;
+
 #pragma pack(pop)
 
 OSMIUM_API int32_t Osmium_Init(const char* gameControllerDbPath, OsmiumLogCallback logCallback);
@@ -279,6 +292,7 @@ OSMIUM_API int32_t Osmium_CreateLocalTransport(
 
 
 OSMIUM_API void Osmium_SetNatPunchConservative(int32_t enabled);
+OSMIUM_API void Osmium_SetAdvancedTuning(const OsmiumAdvancedTuning* tuning);
 
 
 OSMIUM_API void Osmium_ConfigureTransportP2pUpgrade(

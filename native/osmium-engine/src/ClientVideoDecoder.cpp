@@ -1,4 +1,5 @@
 #include "ClientVideoDecoder.h"
+#include "AdvancedTuning.h"
 #include "GpuAdapterHelper.h"
 
 #include <d3dcompiler.h>
@@ -786,7 +787,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                 scDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
                 scDesc.SampleDesc.Count = 1;
                 scDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-                scDesc.BufferCount = 2;
+                scDesc.BufferCount = static_cast<UINT>(
+                    std::clamp(GetAdvancedTuning().swapChainBufferCount.load(std::memory_order_relaxed), 2, 3));
                 scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 
                 HRESULT hr = m_Factory->CreateSwapChainForHwnd(m_Device.Get(), hwnd, &scDesc, nullptr, nullptr,
@@ -861,7 +863,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                 scDesc.Format = tryHdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
                 scDesc.SampleDesc.Count = 1;
                 scDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-                scDesc.BufferCount = 2;
+                scDesc.BufferCount = static_cast<UINT>(
+                    std::clamp(GetAdvancedTuning().swapChainBufferCount.load(std::memory_order_relaxed), 2, 3));
                 scDesc.Scaling = DXGI_SCALING_STRETCH;
                 scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
                 scDesc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
@@ -1312,7 +1315,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                 scDesc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
                 scDesc.SampleDesc.Count = 1;
                 scDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-                scDesc.BufferCount = 2;
+                scDesc.BufferCount = static_cast<UINT>(
+                    std::clamp(GetAdvancedTuning().swapChainBufferCount.load(std::memory_order_relaxed), 2, 3));
                 scDesc.Scaling = DXGI_SCALING_STRETCH;
                 scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
                 scDesc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
@@ -1585,7 +1589,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             m_CodecCtx->flags |= AV_CODEC_FLAG_LOW_DELAY | AV_CODEC_FLAG_OUTPUT_CORRUPT;
             m_CodecCtx->flags2 |= AV_CODEC_FLAG2_FAST | AV_CODEC_FLAG2_SHOW_ALL;
             m_CodecCtx->err_recognition = 0;
-            m_CodecCtx->thread_count = 4;
+            m_CodecCtx->thread_count = std::clamp(
+                GetAdvancedTuning().swDecodeThreads.load(std::memory_order_relaxed), 0, 16);
             m_CodecCtx->thread_type = FF_THREAD_SLICE;
 
             if (avcodec_open2(m_CodecCtx, decoder, nullptr) < 0)
@@ -2011,7 +2016,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             DrawOverlay(*stats);
         }
 
-        const HRESULT presentHr = m_SwapChain->Present(syncInterval, 0);
+        const int32_t syncMode = GetAdvancedTuning().presentSyncMode.load(std::memory_order_relaxed);
+        const UINT effectiveSyncInterval = (syncMode == 1) ? 0U : (syncMode == 2 ? 1U : syncInterval);
+        const HRESULT presentHr = m_SwapChain->Present(effectiveSyncInterval, 0);
         m_DiagLastPresentHr.store(static_cast<uint32_t>(presentHr), std::memory_order_relaxed);
         if (FAILED(presentHr))
         {
@@ -2225,7 +2232,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             DrawOverlay(*stats);
         }
 
-        const HRESULT presentHr = m_SwapChain->Present(syncInterval, 0);
+        const int32_t syncMode = GetAdvancedTuning().presentSyncMode.load(std::memory_order_relaxed);
+        const UINT effectiveSyncInterval = (syncMode == 1) ? 0U : (syncMode == 2 ? 1U : syncInterval);
+        const HRESULT presentHr = m_SwapChain->Present(effectiveSyncInterval, 0);
         m_DiagLastPresentHr.store(static_cast<uint32_t>(presentHr), std::memory_order_relaxed);
         if (FAILED(presentHr))
         {
@@ -2386,7 +2395,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             DrawOverlay(*stats);
         }
 
-        const HRESULT presentHr = m_SwapChain->Present(syncInterval, 0);
+        const int32_t syncMode = GetAdvancedTuning().presentSyncMode.load(std::memory_order_relaxed);
+        const UINT effectiveSyncInterval = (syncMode == 1) ? 0U : (syncMode == 2 ? 1U : syncInterval);
+        const HRESULT presentHr = m_SwapChain->Present(effectiveSyncInterval, 0);
         m_DiagLastPresentHr.store(static_cast<uint32_t>(presentHr), std::memory_order_relaxed);
         if (FAILED(presentHr))
         {

@@ -644,6 +644,18 @@ public sealed class OsmiumSettings
         set;
     } = false;
 
+    public bool HostPopupWindowOnConnect
+    {
+        get;
+        set;
+    } = false;
+
+    public bool HostPopupWindowOnlyNonSameAccount
+    {
+        get;
+        set;
+    } = false;
+
     public bool HostAllowFileTransfer
     {
         get;
@@ -703,6 +715,163 @@ public sealed class OsmiumSettings
         get;
         set;
     } = true;
+
+    public bool AdvancedSettingsUnlocked
+    {
+        get;
+        set;
+    } = false;
+
+    public int AdvStunProbeTimeoutMs
+    {
+        get;
+        set;
+    } = 3500;
+
+    public int AdvP2pPunchTimeoutMs
+    {
+        get;
+        set;
+    } = 1800;
+
+    public int AdvP2pMaxAttempts
+    {
+        get;
+        set;
+    } = 2;
+
+    public int AdvKcpMode
+    {
+        get;
+        set;
+    } = 0;
+
+    public int AdvKcpIntervalMs
+    {
+        get;
+        set;
+    } = 10;
+
+    public int AdvKcpMinRtoMs
+    {
+        get;
+        set;
+    } = 20;
+
+    public int AdvKcpWndSize
+    {
+        get;
+        set;
+    } = 128;
+
+    public bool AdvRelayAutoUpgradeP2p
+    {
+        get;
+        set;
+    } = true;
+
+    public int AdvRelayUpgradeInitialDelaySec
+    {
+        get;
+        set;
+    } = 38;
+
+    public int AdvRelayUpgradeIntervalSec
+    {
+        get;
+        set;
+    } = 45;
+
+    public int AdvRelayMaxVideoQueueKb
+    {
+        get;
+        set;
+    } = 512;
+
+    public int AdvRelaySendWindowMaxKb
+    {
+        get;
+        set;
+    } = 1024;
+
+    public int AdvRelayConnectTimeoutMs
+    {
+        get;
+        set;
+    } = 12000;
+
+    public int AdvRelaySilenceTimeoutMs
+    {
+        get;
+        set;
+    } = 4000;
+
+    public int AdvRelayMaxBitrateKbps
+    {
+        get;
+        set;
+    } = 16000;
+
+    public int AdvSwapChainBufferCount
+    {
+        get;
+        set;
+    } = 2;
+
+    public int AdvPresentSyncMode
+    {
+        get;
+        set;
+    } = 0;
+
+    public int AdvSwDecodeThreads
+    {
+        get;
+        set;
+    } = 4;
+
+    public bool AdvHostGpuZeroCopyEncode
+    {
+        get;
+        set;
+    } = true;
+
+    public int AdvHostFecMode
+    {
+        get;
+        set;
+    } = 0;
+
+    public int AdvHostCaptureMode
+    {
+        get;
+        set;
+    } = 0;
+
+    public void ResetAdvancedSettingsToDefaults()
+    {
+        AdvStunProbeTimeoutMs = 3500;
+        AdvP2pPunchTimeoutMs = 1800;
+        AdvP2pMaxAttempts = 2;
+        AdvKcpMode = 0;
+        AdvKcpIntervalMs = 10;
+        AdvKcpMinRtoMs = 20;
+        AdvKcpWndSize = 128;
+        AdvRelayAutoUpgradeP2p = true;
+        AdvRelayUpgradeInitialDelaySec = 38;
+        AdvRelayUpgradeIntervalSec = 45;
+        AdvRelayMaxVideoQueueKb = 512;
+        AdvRelaySendWindowMaxKb = 1024;
+        AdvRelayConnectTimeoutMs = 12000;
+        AdvRelaySilenceTimeoutMs = 4000;
+        AdvRelayMaxBitrateKbps = 16000;
+        AdvSwapChainBufferCount = 2;
+        AdvPresentSyncMode = 0;
+        AdvSwDecodeThreads = 4;
+        AdvHostGpuZeroCopyEncode = true;
+        AdvHostFecMode = 0;
+        AdvHostCaptureMode = 0;
+    }
 
     public bool ShowSameAccountDevicesInSidebar
     {

@@ -461,7 +461,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
 
                 string localCandidatesJson;
-                using (var probeTimeout = new CancellationTokenSource(ConnectionProbeTimeout))
+                using (var probeTimeout = new CancellationTokenSource(GetEffectiveProbeTimeout()))
                 {
                     var probe = preTransportTask;
                     preTransportTask = null;
@@ -507,8 +507,10 @@ public sealed partial class P2PCoordinator : IDisposable
                 bool skipDirectVideo = relayOnly || localCandidatesJson == "[]" ||
                                        string.IsNullOrWhiteSpace(bridge.CandidatesJson) ||
                                        bridge.CandidatesJson == "[]";
+                int maxDirectAttempts = GetEffectiveP2pMaxAttempts();
+                int p2pPunchTimeoutMs = GetEffectiveP2pPunchTimeoutMs();
                 int punchOk = 0;
-                for (int attempt = 1; !skipDirectVideo && attempt <= 2; attempt++)
+                for (int attempt = 1; !skipDirectVideo && attempt <= maxDirectAttempts; attempt++)
                 {
                     if (attempt > 1)
                     {
@@ -524,7 +526,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     long attemptStartMs = Environment.TickCount64;
                     epSb.Clear();
                     punchOk = await Task.Run(() => NativeMethods.Osmium_ConnectPeerP2P(
-                        transport, sessionToken, 2, bridge.CandidatesJson, 1800,
+                        transport, sessionToken, 2, bridge.CandidatesJson, p2pPunchTimeoutMs,
                         out transportRoute, epSb, epSb.Capacity));
                     if (punchOk != 0) break;
                     if (Environment.TickCount64 - attemptStartMs < 200 || relayFallbackTcs.Task.IsCompleted) break;
@@ -573,7 +575,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     var relayUri = CloudRelayTransport.BuildRelayUri(sigNorm, rPath, args.SessionId, "host", rToken);
                     hostRelay = new CloudRelayTransport(transport, "Extended Display Relay", _log);
                     bool ok = await hostRelay.ConnectAndBindAsync(
-                        relayUri, sessionToken, 2, 12000, CancellationToken.None, _signaling, allocation);
+                        relayUri, sessionToken, 2, GetEffectiveRelayConnectTimeoutMs(), CancellationToken.None, _signaling, allocation);
                     if (!ok)
                     {
                         hostRelay.Dispose();
@@ -582,9 +584,15 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
 
                     transportRoute = 4;
-                    var (upgStunHost, upgStunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
+                    bool allowUpgrade = GetEffectiveRelayAutoUpgrade(relayOnly);
+                    var (upgStunHost, upgStunPort) = allowUpgrade ? GetStunEndpoint() : (null, (ushort)0);
                     NativeMethods.Osmium_ConfigureTransportP2pUpgrade(
-                        transport, relayOnly ? 0 : 1, upgStunHost, upgStunPort, 0, 0);
+                        transport,
+                        allowUpgrade ? 1 : 0,
+                        upgStunHost,
+                        upgStunPort,
+                        GetEffectiveRelayUpgradeInitialDelayMs(),
+                        GetEffectiveRelayUpgradeIntervalMs());
                     return true;
                 }
 
@@ -593,7 +601,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     return;
                 }
 
-                NativeMethods.Osmium_SetTransportKcpEnabled(transport, (bridge.KcpEnabled && transportRoute != 4) ? 1 : 0);
+                NativeMethods.Osmium_SetTransportKcpEnabled(transport,
+                    (bridge.KcpEnabled && transportRoute != 4 && GetEffectiveKcpAllowed()) ? 1 : 0);
 
                 int hostAuthTimeoutMs = transportRoute == 4 ? 12000 : (relayFallbackTcs.Task.IsCompleted ? 2500 : 5500);
                 int authOk = NativeMethods.Osmium_WaitClientAuthHost(
@@ -632,9 +641,10 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 var s = _settings.Settings;
                 int maxBitrateKbps = s.HostLimitVideoRates ? s.HostMaxBitrateKbps : 0;
-                if (transportRoute == 4 && (maxBitrateKbps <= 0 || maxBitrateKbps > 16000))
+                int relayMaxBitrateKbps = GetEffectiveRelayMaxBitrateKbps();
+                if (transportRoute == 4 && (maxBitrateKbps <= 0 || maxBitrateKbps > relayMaxBitrateKbps))
                 {
-                    maxBitrateKbps = 16000;
+                    maxBitrateKbps = relayMaxBitrateKbps;
                 }
 
                 var hostCfg = new OsmiumHostConfig

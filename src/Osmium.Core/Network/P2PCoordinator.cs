@@ -709,7 +709,61 @@ public sealed partial class P2PCoordinator : IDisposable
         return (host, _signaling.AdvertisedStunPort);
     }
 
-    private static readonly TimeSpan ConnectionProbeTimeout = TimeSpan.FromMilliseconds(3500);
+    private TimeSpan GetEffectiveProbeTimeout()
+    {
+        var s = _settings.Settings;
+        int ms = s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvStunProbeTimeoutMs, 1000, 10000) : 3500;
+        return TimeSpan.FromMilliseconds(ms);
+    }
+
+    private int GetEffectiveP2pPunchTimeoutMs()
+    {
+        var s = _settings.Settings;
+        return s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvP2pPunchTimeoutMs, 600, 6000) : 1800;
+    }
+
+    private int GetEffectiveP2pMaxAttempts()
+    {
+        var s = _settings.Settings;
+        return s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvP2pMaxAttempts, 1, 5) : 2;
+    }
+
+    private bool GetEffectiveKcpAllowed()
+    {
+        var s = _settings.Settings;
+        return !s.AdvancedSettingsUnlocked || s.AdvKcpMode != 1;
+    }
+
+    private bool GetEffectiveRelayAutoUpgrade(bool relayOnly)
+    {
+        if (relayOnly) return false;
+        var s = _settings.Settings;
+        return !s.AdvancedSettingsUnlocked || s.AdvRelayAutoUpgradeP2p;
+    }
+
+    private int GetEffectiveRelayUpgradeInitialDelayMs()
+    {
+        var s = _settings.Settings;
+        return s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvRelayUpgradeInitialDelaySec, 5, 120) * 1000 : 38000;
+    }
+
+    private int GetEffectiveRelayUpgradeIntervalMs()
+    {
+        var s = _settings.Settings;
+        return s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvRelayUpgradeIntervalSec, 10, 180) * 1000 : 45000;
+    }
+
+    private int GetEffectiveRelayConnectTimeoutMs()
+    {
+        var s = _settings.Settings;
+        return s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvRelayConnectTimeoutMs, 4000, 30000) : 12000;
+    }
+
+    private int GetEffectiveRelayMaxBitrateKbps()
+    {
+        var s = _settings.Settings;
+        return s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvRelayMaxBitrateKbps, 2000, 60000) : 16000;
+    }
 
     private static (IntPtr Handle, string CandidatesJson) CreateSessionTransport(string? stunHost, ushort stunPort,
         bool interfaceOnly = false)
@@ -1194,7 +1248,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 string localAudioCandidatesJson;
                 using (var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
-                    probeTimeout.CancelAfter(ConnectionProbeTimeout);
+                    probeTimeout.CancelAfter(GetEffectiveProbeTimeout());
                     var videoProbe = preTransportTask;
                     preTransportTask = null;
                     (transport, localCandidatesJson) =
@@ -1360,7 +1414,8 @@ public sealed partial class P2PCoordinator : IDisposable
                                     "Skipping direct audio punch after failed double-hard-symmetric video punch to avoid extra router NAT pressure");
                             }
 
-                            int maxAudioAttempts = bothHardSym ? 1 : 2;
+                            int maxAudioAttempts = bothHardSym ? 1 : GetEffectiveP2pMaxAttempts();
+                            int audioPunchTimeoutMs = GetEffectiveP2pPunchTimeoutMs();
                             if (!skipDirectAudio)
                             {
                                 for (int aAttempt = 1;
@@ -1373,7 +1428,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                         audioSessionToken,
                                         1,
                                         bridge.AudioCandidatesJson,
-                                        1800,
+                                        audioPunchTimeoutMs,
                                         out audioRoute,
                                         audioEpSb,
                                         audioEpSb.Capacity);
@@ -1422,7 +1477,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                         sigNorm, arPath, sessionId, "client", arToken);
                                     var audioRelay = new CloudRelayTransport(audioTransport, "Audio Relay", _log);
                                     bool relayOk = await audioRelay.ConnectAndBindAsync(
-                                        relayUri, audioSessionToken, 1, 12000, audioCt, _signaling, allocation);
+                                        relayUri, audioSessionToken, 1, GetEffectiveRelayConnectTimeoutMs(), audioCt, _signaling, allocation);
                                     if (relayOk && !audioCt.IsCancellationRequested)
                                     {
                                         clientAudioRelay = audioRelay;
@@ -1474,7 +1529,8 @@ public sealed partial class P2PCoordinator : IDisposable
                 bool skipDirectVideo = relayOnly || localCandidatesJson == "[]" ||
                                        string.IsNullOrWhiteSpace(bridge.CandidatesJson) ||
                                        bridge.CandidatesJson == "[]";
-                const int maxDirectAttempts = 2;
+                int maxDirectAttempts = GetEffectiveP2pMaxAttempts();
+                int p2pPunchTimeoutMs = GetEffectiveP2pPunchTimeoutMs();
                 var epSb = new StringBuilder(128);
                 int transportRoute = 0;
                 int punchOk = 0;
@@ -1507,7 +1563,7 @@ public sealed partial class P2PCoordinator : IDisposable
                             sessionToken,
                             1,
                             bridge.CandidatesJson,
-                            1800,
+                            p2pPunchTimeoutMs,
                             out transportRoute,
                             epSb,
                             epSb.Capacity), ct);
@@ -1582,8 +1638,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     string sigNorm = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
                     var relayUri = CloudRelayTransport.BuildRelayUri(sigNorm, rPath, sessionId, "client", rToken);
                     clientRelay = new CloudRelayTransport(transport, "Relay", _log);
-                    bool relayOk = await clientRelay.ConnectAndBindAsync(relayUri, sessionToken, 1, 12000, ct,
-                        _signaling, allocation);
+                    bool relayOk = await clientRelay.ConnectAndBindAsync(relayUri, sessionToken, 1,
+                        GetEffectiveRelayConnectTimeoutMs(), ct, _signaling, allocation);
                     if (!relayOk)
                     {
                         clientRelay.Dispose();
@@ -1594,9 +1650,15 @@ public sealed partial class P2PCoordinator : IDisposable
                     transportRoute = 4;
                     epSb.Clear();
                     epSb.Append(clientRelay.EndpointLabel);
-                    var (upgStunHost, upgStunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
+                    bool allowUpgrade = GetEffectiveRelayAutoUpgrade(relayOnly);
+                    var (upgStunHost, upgStunPort) = allowUpgrade ? GetStunEndpoint() : (null, (ushort)0);
                     NativeMethods.Osmium_ConfigureTransportP2pUpgrade(
-                        transport, relayOnly ? 0 : 1, upgStunHost, upgStunPort, 0, 0);
+                        transport,
+                        allowUpgrade ? 1 : 0,
+                        upgStunHost,
+                        upgStunPort,
+                        GetEffectiveRelayUpgradeInitialDelayMs(),
+                        GetEffectiveRelayUpgradeIntervalMs());
                     return true;
                 }
 
@@ -1610,8 +1672,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                 }
 
-                NativeMethods.Osmium_SetTransportKcpEnabled(transport,
-                    (bridge.KcpEnabled && transportRoute != 4) ? 1 : 0);
+                bool effectiveKcp = bridge.KcpEnabled && transportRoute != 4 && GetEffectiveKcpAllowed();
+                NativeMethods.Osmium_SetTransportKcpEnabled(transport, effectiveKcp ? 1 : 0);
 
                 var s = _settings.Settings;
                 var profile = _settings.GetSessionProfile(normalizedTarget);
@@ -1671,6 +1733,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     {
                         if (await SwitchToCloudRelayAsync())
                         {
+                            effectiveKcp = false;
+                            NativeMethods.Osmium_SetTransportKcpEnabled(transport, 0);
                             clientCfg.BitrateKbps = Math.Min(clientCfg.BitrateKbps,
                                 _signaling.RelayBitrateLimitKbps(sessionId));
                             ClientStageUpdated?.Invoke(
@@ -1758,7 +1822,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         SignalingServerHost = sigHost,
                         SignalingServerIp = sigIp,
                         InitialConfig = clientCfg,
-                        KcpEnabled = bridge.KcpEnabled && transportRoute != 4,
+                        KcpEnabled = effectiveKcp,
                         ChatSupported = bridge.ChatSupported,
                         OnClientHandleReady = handle =>
                         {

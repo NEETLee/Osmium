@@ -22,10 +22,23 @@ public sealed class CloudRelayTransport : IDisposable
 
     private const int MaxPacketBytes = 32768;
     private const int MaxBatchPayloadBytes = 36864;
-    private const int MaxQueuedVideoBytes = 512 * 1024;
+    private const int DefaultMaxQueuedVideoBytes = 512 * 1024;
+    private const int DefaultMaxSendWindowBytes = 1024 * 1024;
+    private const int DefaultSilenceTimeoutMs = 4000;
     private const int MaxQueuedAudioPackets = 8;
     private const int MaxIncomingFrameBytes = 131072;
     private const int SocketBufferBytes = 1024 * 1024;
+
+    private static int s_maxQueuedVideoBytes = DefaultMaxQueuedVideoBytes;
+    private static int s_maxSendWindowBytes = DefaultMaxSendWindowBytes;
+    private static int s_silenceTimeoutMs = DefaultSilenceTimeoutMs;
+
+    public static void ConfigureAdvancedTuning(int maxQueuedVideoKb, int maxSendWindowKb, int silenceTimeoutMs)
+    {
+        Volatile.Write(ref s_maxQueuedVideoBytes, Math.Clamp(maxQueuedVideoKb, 128, 2048) * 1024);
+        Volatile.Write(ref s_maxSendWindowBytes, Math.Clamp(maxSendWindowKb, 256, 4096) * 1024);
+        Volatile.Write(ref s_silenceTimeoutMs, Math.Clamp(silenceTimeoutMs, 2000, 15000));
+    }
 
     private static readonly ConcurrentDictionary<string, (IPAddress[] Addrs, long ExpiresTickMs)> RelayDnsCache =
         new(StringComparer.OrdinalIgnoreCase);
@@ -44,7 +57,7 @@ public sealed class CloudRelayTransport : IDisposable
     private int _queuedAudioCount;
     private readonly object _videoQueueLock = new();
     private readonly Queue<(byte[] Buf, int Len, int GroupId, long QueuedAt)> _videoQueue = new();
-    private RelaySendWindow _sendWindow = new();
+    private RelaySendWindow _sendWindow = new(Volatile.Read(ref s_maxSendWindowBytes));
     private bool _flowControl;
     private bool _isHost;
     private long _lastAckBytes;
@@ -300,7 +313,7 @@ public sealed class CloudRelayTransport : IDisposable
                 _authenticatedRouteId = null;
                 _peerReadyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 Volatile.Write(ref _flowControl, false);
-                _sendWindow = new();
+                _sendWindow = new(Volatile.Read(ref s_maxSendWindowBytes));
                 _lastAckMs = _lastAckBytes = 0;
                 _receivedAtRouteStart = Interlocked.Read(ref _diagRxBytes);
                 Interlocked.Exchange(ref _pendingAckBytes, 0);
@@ -322,7 +335,8 @@ public sealed class CloudRelayTransport : IDisposable
 
     private async Task WaitForRelaySilenceAsync(CancellationToken ct)
     {
-        while (Environment.TickCount64 - Interlocked.Read(ref _lastRelayReceiveMs) < 4000)
+        int silenceTimeoutMs = Volatile.Read(ref s_silenceTimeoutMs);
+        while (Environment.TickCount64 - Interlocked.Read(ref _lastRelayReceiveMs) < silenceTimeoutMs)
             await Task.Delay(500, ct);
         _log.Warn($"Cloud relay is no longer receiving data ({_relayLabel}); requesting a replacement.");
     }
@@ -595,7 +609,8 @@ public sealed class CloudRelayTransport : IDisposable
                     return 1;
                 }
 
-                int byteLimit = isKeyframe ? MaxQueuedVideoBytes * 2 : MaxQueuedVideoBytes;
+                int maxQueuedVideoBytes = Volatile.Read(ref s_maxQueuedVideoBytes);
+                int byteLimit = isKeyframe ? maxQueuedVideoBytes * 2 : maxQueuedVideoBytes;
                 while (_queuedVideoBytes + length > byteLimit && _videoQueue.Count > 0)
                 {
                     int targetGroup = _videoQueue.Peek().GroupId;

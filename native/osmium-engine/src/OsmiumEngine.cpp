@@ -1,5 +1,6 @@
 #include "OsmiumNative.h"
 #include "OsmiumCommon.h"
+#include "AdvancedTuning.h"
 #include "OsmiumProtocol.h"
 #include "VideoDecodeGate.h"
 #include "OsmiumFec.h"
@@ -865,7 +866,8 @@ namespace
         uint64_t wanPacerNextSendUs = 0;
         int32_t drainSkipFrames = 0;
         bool lastPrivacyActivity = false;
-        bool allowGpuEncoderInput = true;
+        bool allowGpuEncoderInput =
+            (GetAdvancedTuning().hostGpuZeroCopyEncode.load(std::memory_order_relaxed) != 0);
         std::string pipelineFailReason;
 
 
@@ -1348,7 +1350,9 @@ namespace
                 const bool bitrateChangeForcesIdr = ctx->encoder.BitrateChangeForcesIdr();
 
 
-                const bool fecOn = !relayRoute && ctx->clientSupportsFec.load(std::memory_order_relaxed);
+                const bool fecOn = !relayRoute &&
+                    ctx->clientSupportsFec.load(std::memory_order_relaxed) &&
+                    GetAdvancedTuning().hostFecMode.load(std::memory_order_relaxed) != 1;
                 const bool severeCongestion = fecOn
                                                   ? ((lossPermille >= 100U) ||
                                                       (lossPermille >= 30U && highRttMildStreak >= 2U) ||
@@ -1672,7 +1676,9 @@ namespace
                             const int32_t congLevel = ctx->congestionLevel.load(std::memory_order_relaxed);
 
 
-                            const bool useFec = !isRelayRoute && ctx->clientSupportsFec.load(std::memory_order_relaxed);
+                            const bool useFec = !isRelayRoute &&
+                                ctx->clientSupportsFec.load(std::memory_order_relaxed) &&
+                                GetAdvancedTuning().hostFecMode.load(std::memory_order_relaxed) != 1;
                             const bool skipIdleCongestedFec =
                                 !isLanRoute && !ep.isKeyFrame && !capFrame.updated &&
                                 congLevel >= 2 && totalChunks == 1;
@@ -4594,6 +4600,34 @@ OSMIUM_API int32_t Osmium_CreateLocalTransport(void** outTransport, char* outLoc
 OSMIUM_API void Osmium_SetNatPunchConservative(int32_t enabled)
 {
     osmium::natpunch::SetConservativePunchMode(enabled != 0);
+}
+
+OSMIUM_API void Osmium_SetAdvancedTuning(const OsmiumAdvancedTuning* tuning)
+{
+    auto& state = osmium::GetAdvancedTuning();
+    if (!tuning)
+    {
+        state.kcpIntervalMs.store(10, std::memory_order_relaxed);
+        state.kcpMinRtoMs.store(20, std::memory_order_relaxed);
+        state.kcpWndSize.store(128, std::memory_order_relaxed);
+        state.swapChainBufferCount.store(2, std::memory_order_relaxed);
+        state.presentSyncMode.store(0, std::memory_order_relaxed);
+        state.swDecodeThreads.store(4, std::memory_order_relaxed);
+        state.hostGpuZeroCopyEncode.store(1, std::memory_order_relaxed);
+        state.hostFecMode.store(0, std::memory_order_relaxed);
+        state.hostCaptureMode.store(0, std::memory_order_relaxed);
+        return;
+    }
+
+    state.kcpIntervalMs.store(std::clamp(tuning->kcpIntervalMs, 5, 40), std::memory_order_relaxed);
+    state.kcpMinRtoMs.store(std::clamp(tuning->kcpMinRtoMs, 10, 100), std::memory_order_relaxed);
+    state.kcpWndSize.store(std::clamp(tuning->kcpWndSize, 32, 512), std::memory_order_relaxed);
+    state.swapChainBufferCount.store(std::clamp(tuning->swapChainBufferCount, 2, 3), std::memory_order_relaxed);
+    state.presentSyncMode.store(std::clamp(tuning->presentSyncMode, 0, 2), std::memory_order_relaxed);
+    state.swDecodeThreads.store(std::clamp(tuning->swDecodeThreads, 0, 16), std::memory_order_relaxed);
+    state.hostGpuZeroCopyEncode.store(tuning->hostGpuZeroCopyEncode != 0 ? 1 : 0, std::memory_order_relaxed);
+    state.hostFecMode.store(std::clamp(tuning->hostFecMode, 0, 1), std::memory_order_relaxed);
+    state.hostCaptureMode.store(std::clamp(tuning->hostCaptureMode, 0, 1), std::memory_order_relaxed);
 }
 
 OSMIUM_API void Osmium_ConfigureTransportP2pUpgrade(

@@ -384,8 +384,8 @@ public sealed partial class MainWindow : Window
             var appWindow = AppWindow.GetFromWindowId(windowId);
             _appWindow = appWindow;
 
-            WindowManagerHelper.ResizeWithDpi(appWindow, this, 1024, 726);
-            WindowManagerHelper.CenterWindowOnScreen(appWindow, 1024, 726);
+            WindowManagerHelper.ResizeWithDpi(appWindow, this, 1084, 760);
+            WindowManagerHelper.CenterWindowOnScreen(appWindow, 1084, 760);
 
             if (appWindow.Presenter is OverlappedPresenter op)
             {
@@ -498,13 +498,25 @@ public sealed partial class MainWindow : Window
         return LocalizationService.GetString("Tray_TooltipControlling");
     }
 
+    private static bool IsSameAccountHostSession(HostSessionActiveInfo info)
+    {
+        return info.IsSameAccount ||
+               (App.Engine.AccountService.IsLoggedIn &&
+                !string.IsNullOrWhiteSpace(info.ControllerUserId) &&
+                string.Equals(info.ControllerUserId, App.Engine.AccountService.CurrentUserId,
+                    StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool ShouldPopupHostWindowOnConnect(OsmiumSettings settings, HostSessionActiveInfo info)
+    {
+        if (!settings.HostPopupWindowOnConnect) return false;
+        if (settings.HostPopupWindowOnlyNonSameAccount && IsSameAccountHostSession(info)) return false;
+        return true;
+    }
+
     private static string ResolveControllerDisplayName(HostSessionActiveInfo info)
     {
-        bool isSameAccount = info.IsSameAccount ||
-                             (App.Engine.AccountService.IsLoggedIn &&
-                              !string.IsNullOrWhiteSpace(info.ControllerUserId) &&
-                              string.Equals(info.ControllerUserId, App.Engine.AccountService.CurrentUserId,
-                                  StringComparison.OrdinalIgnoreCase));
+        bool isSameAccount = IsSameAccountHostSession(info);
         string who = isSameAccount
             ? App.Engine.AccountService.ResolveAccountDeviceName(info.PeerDeviceId, info.ControllerDeviceName)
             : (string.IsNullOrWhiteSpace(info.ControllerDisplayName) ? info.PeerName : info.ControllerDisplayName);
@@ -520,7 +532,8 @@ public sealed partial class MainWindow : Window
         {
             EnterRemoteWindowLockMode(info);
         }
-        else if (!App.Engine.QuickLaunch.HasActiveSessionGuard)
+        else if (!App.Engine.QuickLaunch.HasActiveSessionGuard &&
+                 ShouldPopupHostWindowOnConnect(settings, info))
         {
             NavigateToLocalHome();
             RestoreFromTray();

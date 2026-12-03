@@ -384,6 +384,20 @@ public struct OsmiumHostCallbacks
     public IntPtr OnAuxData;
 }
 
+[StructLayout(LayoutKind.Sequential, Pack = 8)]
+public struct OsmiumAdvancedTuning
+{
+    public int KcpIntervalMs;
+    public int KcpMinRtoMs;
+    public int KcpWndSize;
+    public int SwapChainBufferCount;
+    public int PresentSyncMode;
+    public int SwDecodeThreads;
+    public int HostGpuZeroCopyEncode;
+    public int HostFecMode;
+    public int HostCaptureMode;
+}
+
 public static class NativeMethods
 {
     private const string DllName = "OsmiumEngine.dll";
@@ -489,6 +503,9 @@ public static class NativeMethods
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void Osmium_SetNatPunchConservative(int enabled);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void Osmium_SetAdvancedTuning(in OsmiumAdvancedTuning tuning);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     public static extern void Osmium_ConfigureTransportP2pUpgrade(

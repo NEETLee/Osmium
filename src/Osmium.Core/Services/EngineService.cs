@@ -229,6 +229,7 @@ public sealed class EngineService : IDisposable
             }
 
             _initialized = true;
+            ApplyAdvancedTuning();
             RefreshDisplays();
             RefreshGpus();
             _ = Task.Run(ProbeCapabilitiesSafe);
@@ -241,6 +242,41 @@ public sealed class EngineService : IDisposable
         {
             Logging.Error($"Native engine initialization failed: {ex.GetType().Name}: {ex.Message}");
             return false;
+        }
+    }
+
+    public void ApplyAdvancedTuning()
+    {
+        var s = SettingsService.Settings;
+        bool active = s.AdvancedSettingsUnlocked;
+
+        CloudRelayTransport.ConfigureAdvancedTuning(
+            active ? s.AdvRelayMaxVideoQueueKb : 512,
+            active ? s.AdvRelaySendWindowMaxKb : 1024,
+            active ? s.AdvRelaySilenceTimeoutMs : 4000);
+
+        if (!_initialized) return;
+
+        var native = new OsmiumAdvancedTuning
+        {
+            KcpIntervalMs = active ? Math.Clamp(s.AdvKcpIntervalMs, 5, 40) : 10,
+            KcpMinRtoMs = active ? Math.Clamp(s.AdvKcpMinRtoMs, 10, 100) : 20,
+            KcpWndSize = active ? Math.Clamp(s.AdvKcpWndSize, 32, 512) : 128,
+            SwapChainBufferCount = active ? Math.Clamp(s.AdvSwapChainBufferCount, 2, 3) : 2,
+            PresentSyncMode = active ? Math.Clamp(s.AdvPresentSyncMode, 0, 2) : 0,
+            SwDecodeThreads = active ? Math.Clamp(s.AdvSwDecodeThreads, 0, 16) : 4,
+            HostGpuZeroCopyEncode = active ? (s.AdvHostGpuZeroCopyEncode ? 1 : 0) : 1,
+            HostFecMode = active ? Math.Clamp(s.AdvHostFecMode, 0, 1) : 0,
+            HostCaptureMode = active ? Math.Clamp(s.AdvHostCaptureMode, 0, 1) : 0
+        };
+
+        try
+        {
+            NativeMethods.Osmium_SetAdvancedTuning(in native);
+        }
+        catch (Exception ex)
+        {
+            Logging.Warn($"Failed to apply native advanced tuning: {ex.Message}");
         }
     }
 

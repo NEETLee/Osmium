@@ -240,18 +240,18 @@ namespace osmium
         bool running = false;
         if (IsDeviceInstalled(hardwareId, &running))
         {
-            if (!running)
+            if (running)
             {
-                SetDeviceEnabled(hardwareId, true);
+                BOOL rebootReq = FALSE;
+                if (UpdateDriverForPlugAndPlayDevicesW(nullptr, hardwareId, infPath.c_str(),
+                                                       INSTALLFLAG_FORCE | INSTALLFLAG_NONINTERACTIVE, &rebootReq))
+                {
+                    return true;
+                }
+                IsDeviceInstalled(hardwareId, &running);
+                return running;
             }
-            BOOL rebootReq = FALSE;
-            if (UpdateDriverForPlugAndPlayDevicesW(nullptr, hardwareId, infPath.c_str(),
-                                                   INSTALLFLAG_FORCE | INSTALLFLAG_NONINTERACTIVE, &rebootReq))
-            {
-                return true;
-            }
-            IsDeviceInstalled(hardwareId, &running);
-            return running;
+            RemoveDeviceNode(hardwareId);
         }
 
         GUID classGuid{};

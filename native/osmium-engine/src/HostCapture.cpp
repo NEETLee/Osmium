@@ -1,4 +1,5 @@
 #include "HostCapture.h"
+#include "AdvancedTuning.h"
 #include "HostSystemAgent.h"
 #include "DriverSetupHelper.h"
 
@@ -359,7 +360,8 @@ float4 main(float4 pos : SV_POSITION) : SV_TARGET {
         m_TargetDeviceName = targetDeviceName;
         SetCaptureCursor(captureCursor);
 
-        if (InitDuplication())
+        const bool forceGdi = (GetAdvancedTuning().hostCaptureMode.load(std::memory_order_relaxed) == 1);
+        if (!forceGdi && InitDuplication())
         {
             OSM_LOG_INFO("HostCapture initialized DXGI Desktop Duplication on display %d (%dx%d)",
                          m_DisplayIndex, m_Width, m_Height);

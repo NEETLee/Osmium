@@ -5,7 +5,7 @@ ClassGuid={4d36e968-e325-11ce-bfc1-08002be10318}
 ClassVer=2.0
 Provider=%ManufacturerName%
 CatalogFile=OsmiumVdd.cat
-DriverVer=03/01/2026,1.3.0.0
+DriverVer=03/01/2026,1.3.1.0
 PnpLockdown=1
 
 [Manufacturer]
@@ -21,47 +21,46 @@ OsmiumVdd.dll=1
 1=%DiskName%
 
 [DestinationDirs]
-UMDriverCopy=13
+UMDriverCopy=12,UMDF
 
 [OsmiumVdd_Install.NT]
 CopyFiles=UMDriverCopy
-Include=wudfrd.inf
-Needs=WUDFRD.NT
 
 [OsmiumVdd_Install.NT.hw]
 AddReg=OsmiumVdd_HardwareDeviceSettings
-Include=wudfrd.inf
-Needs=WUDFRD.NT.HW
+
+[OsmiumVdd_HardwareDeviceSettings]
+HKR,,"UpperFilters",%REG_MULTI_SZ%,"IndirectKmd"
+HKR,"WUDF","DeviceGroupId",%REG_SZ%,"OsmiumVddGroup"
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;LS)(A;;GA;;;AU)"
 
 [OsmiumVdd_Install.NT.Services]
-Include=wudfrd.inf
-Needs=WUDFRD.NT.Services
+AddService=WUDFRd,0x000001fa,WUDFRD_ServiceInstall
 
 [OsmiumVdd_Install.NT.Wdf]
 UmdfService=OsmiumVdd,OsmiumVdd_Install
 UmdfServiceOrder=OsmiumVdd
 UmdfKernelModeClientPolicy=AllowKernelModeClients
-UmdfHostProcessSharing=ProcessSharingDisabled
 
 [OsmiumVdd_Install]
-UmdfLibraryVersion=2.27.0
-ServiceBinary=%13%\OsmiumVdd.dll
+UmdfLibraryVersion=2.25.0
+ServiceBinary=%12%\UMDF\OsmiumVdd.dll
 UmdfExtensions=IddCx0102
-AddReg=OsmiumVdd_Install.AddReg
+
+[WUDFRD_ServiceInstall]
+DisplayName=%WudfRdDisplayName%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%12%\WUDFRd.sys
 
 [UMDriverCopy]
-OsmiumVdd.dll,,,0x100
-
-[OsmiumVdd_HardwareDeviceSettings]
-HKR,,"UpperFilters",%REG_MULTI_SZ%,"IndirectKmd"
-HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;AU)"
-
-[OsmiumVdd_Install.AddReg]
-HKR,"WUDF","DeviceGroupId",%REG_SZ%,"OsmiumVddGroup"
+OsmiumVdd.dll
 
 [Strings]
 ManufacturerName="Osmium"
 DiskName="Osmium Virtual Display Driver Installation Disk"
+WudfRdDisplayName="Windows Driver Foundation - User-mode Driver Framework Reflector"
 DeviceName="Osmium Virtual Extended Display Adapter"
 REG_SZ=0x00000000
 REG_MULTI_SZ=0x00010000

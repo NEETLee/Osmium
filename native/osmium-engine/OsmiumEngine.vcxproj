@@ -124,6 +124,7 @@
         <ClInclude Include="include\OsmiumKcp.h"/>
         <ClInclude Include="include\OsmiumNative.h"/>
         <ClInclude Include="include\OsmiumProtocol.h"/>
+        <ClInclude Include="src\AdvancedTuning.h"/>
         <ClInclude Include="src\ClientAudioPlayer.h"/>
         <ClInclude Include="src\ClientInputCapture.h"/>
         <ClInclude Include="src\ClientMicCapture.h"/>

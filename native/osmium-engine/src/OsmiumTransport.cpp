@@ -1,4 +1,5 @@
 #include "OsmiumTransport.h"
+#include "AdvancedTuning.h"
 
 #include <mswsock.h>
 #include <iphlpapi.h>
@@ -3073,21 +3074,24 @@ namespace osmium
         bool needLaunch = false;
         {
             std::lock_guard<std::mutex> kl(m_KcpMutex);
+            const int kcpInterval = std::clamp(GetAdvancedTuning().kcpIntervalMs.load(std::memory_order_relaxed), 5, 40);
+            const int kcpMinRto = std::clamp(GetAdvancedTuning().kcpMinRtoMs.load(std::memory_order_relaxed), 10, 100);
+            const int kcpWnd = std::clamp(GetAdvancedTuning().kcpWndSize.load(std::memory_order_relaxed), 32, 512);
             if (!m_KcpCtrl)
             {
                 m_KcpCtrl = std::make_unique<kcp::KcpSession>(proto::kKcpConvControl);
                 m_KcpCtrl->SetMtu(proto::kKcpMtu);
-                m_KcpCtrl->SetNoDelay(1, 10, 2, 1);
-                m_KcpCtrl->SetMinRto(20);
-                m_KcpCtrl->SetWndSize(128, 128);
+                m_KcpCtrl->SetNoDelay(1, kcpInterval, 2, 1);
+                m_KcpCtrl->SetMinRto(kcpMinRto);
+                m_KcpCtrl->SetWndSize(kcpWnd, kcpWnd);
             }
             if (!m_KcpAux)
             {
                 m_KcpAux = std::make_unique<kcp::KcpSession>(proto::kKcpConvAux);
                 m_KcpAux->SetMtu(proto::kKcpMtu);
-                m_KcpAux->SetNoDelay(1, 10, 2, 0);
-                m_KcpAux->SetMinRto(30);
-                m_KcpAux->SetWndSize(128, 256);
+                m_KcpAux->SetNoDelay(1, kcpInterval, 2, 0);
+                m_KcpAux->SetMinRto(kcpMinRto + 10);
+                m_KcpAux->SetWndSize(kcpWnd, std::min(1024, kcpWnd * 2));
             }
             m_KcpStop = false;
             m_KcpActive.store(true, std::memory_order_release);

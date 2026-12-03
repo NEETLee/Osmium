@@ -60,6 +60,7 @@
                 <NavigationViewItem x:Name="NavTabAudioInput" Tag="AudioInput" />
                 <NavigationViewItem x:Name="NavTabNetwork" Tag="Network" />
                 <NavigationViewItem x:Name="NavTabDevices" Tag="Devices" />
+                <NavigationViewItem x:Name="NavTabAdvanced" Tag="Advanced" />
                 <NavigationViewItem x:Name="NavTabAbout" Tag="About" />
             </NavigationView.MenuItems>
         </NavigationView>
@@ -530,6 +531,25 @@
 
                                     <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
+                                    <controls:SettingsRowCard x:Name="RowHostPopupWindowOnConnect" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <ToggleSwitch x:Name="HostPopupWindowOnConnectSwitch"
+                                                      Style="{StaticResource OsmiumCompactToggleStyle}"
+                                                      Toggled="HostPopupWindowSwitch_Toggled" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowHostPopupWindowOnlyNonSameAccount"
+                                                              IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <ToggleSwitch x:Name="HostPopupWindowOnlyNonSameAccountSwitch"
+                                                      Style="{StaticResource OsmiumCompactToggleStyle}"
+                                                      Toggled="HostPopupWindowSwitch_Toggled" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
                                     <controls:SettingsRowCard x:Name="RowHostLockWindowDuringRemote" IsGrouped="True"
                                                               ShowIcon="False">
                                         <ToggleSwitch x:Name="HostLockWindowDuringRemoteSwitch"
@@ -965,6 +985,244 @@
                         </controls:SettingsRowCard>
 
                         <StackPanel x:Name="SettingsDevicesListPanel" Spacing="6" />
+                    </StackPanel>
+
+
+                    <StackPanel x:Name="PanelAdvanced" Spacing="10" Visibility="Collapsed">
+                        <StackPanel.RenderTransform>
+                            <TranslateTransform x:Name="PanelAdvancedTranslate" X="0" />
+                        </StackPanel.RenderTransform>
+
+                        <Border Style="{StaticResource OsmiumGroupedCardContainerStyle}">
+                            <StackPanel>
+                                <controls:SettingsRowCard x:Name="RowAdvancedEnable" IsGrouped="True" Glyph="&#xF588;">
+                                    <ToggleSwitch x:Name="EnableAdvancedSettingsSwitch"
+                                                  Style="{StaticResource OsmiumCompactToggleStyle}"
+                                                  Toggled="EnableAdvancedSettingsSwitch_Toggled" />
+                                </controls:SettingsRowCard>
+
+                                <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                <controls:SettingsRowCard x:Name="RowAdvancedReset" IsGrouped="True" ShowIcon="False">
+                                    <Button x:Name="ResetAdvancedDefaultsBtn"
+                                            CornerRadius="6"
+                                            Click="ResetAdvancedDefaultsBtn_Click" />
+                                </controls:SettingsRowCard>
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel x:Name="AdvancedControlsContainer" Spacing="10">
+                            <TextBlock x:Name="SecAdvP2pTitle" Style="{StaticResource OsmiumSectionHeaderStyle}" />
+                            <Border Style="{StaticResource OsmiumGroupedCardContainerStyle}">
+                                <StackPanel>
+                                    <controls:SettingsRowCard x:Name="RowAdvStunProbeTimeout" IsGrouped="True"
+                                                              Glyph="&#xE99A;">
+                                        <NumberBox x:Name="AdvStunProbeTimeoutBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="1000" Maximum="10000" SmallChange="500"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvP2pPunchTimeout" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvP2pPunchTimeoutBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="600" Maximum="6000" SmallChange="200"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvP2pMaxAttempts" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvP2pMaxAttemptsBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="1" Maximum="5" SmallChange="1"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvKcpMode" IsGrouped="True" ShowIcon="False">
+                                        <ComboBox x:Name="AdvKcpModeCombo"
+                                                  Style="{StaticResource OsmiumRowComboBoxStyle}"
+                                                  SelectionChanged="AdvancedCombo_SelectionChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvKcpInterval" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvKcpIntervalBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="5" Maximum="40" SmallChange="1"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvKcpMinRto" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvKcpMinRtoBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="10" Maximum="100" SmallChange="5"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvKcpWndSize" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvKcpWndSizeBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="32" Maximum="512" SmallChange="32"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock x:Name="SecAdvRelayTitle" Style="{StaticResource OsmiumSectionHeaderStyle}" />
+                            <Border Style="{StaticResource OsmiumGroupedCardContainerStyle}">
+                                <StackPanel>
+                                    <controls:SettingsRowCard x:Name="RowAdvRelayAutoUpgrade" IsGrouped="True"
+                                                              Glyph="&#xE968;">
+                                        <ToggleSwitch x:Name="AdvRelayAutoUpgradeSwitch"
+                                                      Style="{StaticResource OsmiumCompactToggleStyle}"
+                                                      Toggled="AdvancedSwitch_Toggled" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvRelayUpgradeDelay" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvRelayUpgradeDelayBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="5" Maximum="120" SmallChange="1"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvRelayUpgradeInterval" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvRelayUpgradeIntervalBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="10" Maximum="180" SmallChange="5"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvRelayMaxVideoQueue" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvRelayMaxVideoQueueBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="128" Maximum="2048" SmallChange="64"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvRelaySendWindow" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvRelaySendWindowBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="256" Maximum="4096" SmallChange="128"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvRelayConnectTimeout" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvRelayConnectTimeoutBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="4000" Maximum="30000" SmallChange="1000"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvRelaySilenceTimeout" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvRelaySilenceTimeoutBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="2000" Maximum="15000" SmallChange="500"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvRelayMaxBitrate" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvRelayMaxBitrateBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="2000" Maximum="60000" SmallChange="1000"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock x:Name="SecAdvRenderTitle" Style="{StaticResource OsmiumSectionHeaderStyle}" />
+                            <Border Style="{StaticResource OsmiumGroupedCardContainerStyle}">
+                                <StackPanel>
+                                    <controls:SettingsRowCard x:Name="RowAdvSwapChainBuffers" IsGrouped="True"
+                                                              Glyph="&#xF84D;">
+                                        <ComboBox x:Name="AdvSwapChainBuffersCombo"
+                                                  Style="{StaticResource OsmiumRowComboBoxStyle}"
+                                                  SelectionChanged="AdvancedCombo_SelectionChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvPresentSyncMode" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <ComboBox x:Name="AdvPresentSyncModeCombo"
+                                                  Style="{StaticResource OsmiumRowComboBoxStyle}"
+                                                  SelectionChanged="AdvancedCombo_SelectionChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvSwDecodeThreads" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <NumberBox x:Name="AdvSwDecodeThreadsBox"
+                                                   Style="{StaticResource OsmiumRowNumberBoxStyle}"
+                                                   Minimum="0" Maximum="16" SmallChange="1"
+                                                   ValueChanged="AdvancedNumberBox_ValueChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvHostGpuZeroCopy" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <ToggleSwitch x:Name="AdvHostGpuZeroCopySwitch"
+                                                      Style="{StaticResource OsmiumCompactToggleStyle}"
+                                                      Toggled="AdvancedSwitch_Toggled" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvHostFecMode" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <ComboBox x:Name="AdvHostFecModeCombo"
+                                                  Style="{StaticResource OsmiumRowComboBoxStyle}"
+                                                  SelectionChanged="AdvancedCombo_SelectionChanged" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                    <controls:SettingsRowCard x:Name="RowAdvHostCaptureMode" IsGrouped="True"
+                                                              ShowIcon="False">
+                                        <ComboBox x:Name="AdvHostCaptureModeCombo"
+                                                  Style="{StaticResource OsmiumRowComboBoxStyle}"
+                                                  SelectionChanged="AdvancedCombo_SelectionChanged" />
+                                    </controls:SettingsRowCard>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                     </StackPanel>
 
 

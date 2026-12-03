@@ -448,6 +448,7 @@ namespace
     EVT_WDF_OBJECT_CONTEXT_CLEANUP OsmiumVddMonitorContextCleanup;
 
     EVT_IDD_CX_DEVICE_IO_CONTROL OsmiumVddDeviceIoControl;
+    EVT_IDD_CX_PARSE_MONITOR_DESCRIPTION OsmiumVddParseMonitorDescription;
     EVT_IDD_CX_ADAPTER_INIT_FINISHED OsmiumVddAdapterInitFinished;
     EVT_IDD_CX_ADAPTER_COMMIT_MODES OsmiumVddAdapterCommitModes;
     EVT_IDD_CX_MONITOR_GET_DEFAULT_DESCRIPTION_MODES OsmiumVddMonitorGetDefaultDescriptionModes;
@@ -487,6 +488,7 @@ namespace
         IDD_CX_CLIENT_CONFIG iddConfig;
         IDD_CX_CLIENT_CONFIG_INIT(&iddConfig);
         iddConfig.EvtIddCxDeviceIoControl = OsmiumVddDeviceIoControl;
+        iddConfig.EvtIddCxParseMonitorDescription = OsmiumVddParseMonitorDescription;
         iddConfig.EvtIddCxAdapterInitFinished = OsmiumVddAdapterInitFinished;
         iddConfig.EvtIddCxAdapterCommitModes = OsmiumVddAdapterCommitModes;
         iddConfig.EvtIddCxMonitorGetDefaultDescriptionModes = OsmiumVddMonitorGetDefaultDescriptionModes;
@@ -629,6 +631,24 @@ namespace
     {
         UNREFERENCED_PARAMETER(AdapterObject);
         UNREFERENCED_PARAMETER(pInArgs);
+        return STATUS_SUCCESS;
+    }
+
+    NTSTATUS OsmiumVddParseMonitorDescription(
+        _In_ const IDARG_IN_PARSEMONITORDESCRIPTION* pInArgs,
+        _Out_ IDARG_OUT_PARSEMONITORDESCRIPTION* pOutArgs)
+    {
+        pOutArgs->MonitorModeBufferOutputCount = 1;
+        pOutArgs->PreferredMonitorModeIdx = 0;
+        if (pInArgs->MonitorModeBufferInputCount == 0 || !pInArgs->pMonitorModes)
+        {
+            return STATUS_SUCCESS;
+        }
+        pInArgs->pMonitorModes[0] = CreateMonitorMode(
+            1920,
+            1080,
+            60,
+            IDDCX_MONITOR_MODE_ORIGIN_MONITORDESCRIPTOR);
         return STATUS_SUCCESS;
     }
 

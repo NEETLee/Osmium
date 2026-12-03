@@ -1088,4 +1088,55 @@
   <data name="Host_VddDriverMissing" xml:space="preserve"><value>Not installed; required to extend Windows desktop to phones and tablets</value></data>
   <data name="Host_VddDriverUninstallTitle" xml:space="preserve"><value>Uninstall Virtual Display Driver</value></data>
   <data name="Host_VddDriverUninstallConfirm" xml:space="preserve"><value>Uninstall the Osmium virtual extended display driver? Active wireless extended displays will be disconnected first.</value></data>
+  <data name="Tab_Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Adv_EnableTitle" xml:space="preserve"><value>Enable Advanced Settings</value></data>
+  <data name="Adv_ResetTitle" xml:space="preserve"><value>Reset Parameters</value></data>
+  <data name="Adv_ResetBtn" xml:space="preserve"><value>Reset</value></data>
+  <data name="Adv_SecP2p" xml:space="preserve"><value>P2P Hole Punching</value></data>
+  <data name="Adv_StunProbeTimeout" xml:space="preserve"><value>STUN / NAT Probe Timeout (ms)</value></data>
+  <data name="Adv_P2pPunchTimeout" xml:space="preserve"><value>P2P Single Punch Timeout (ms)</value></data>
+  <data name="Adv_P2pMaxAttempts" xml:space="preserve"><value>P2P Direct Max Attempts</value></data>
+  <data name="Adv_KcpMode" xml:space="preserve"><value>KCP Control Channel</value></data>
+  <data name="Adv_KcpModeAuto" xml:space="preserve"><value>Auto</value></data>
+  <data name="Adv_KcpModeDisabled" xml:space="preserve"><value>Disabled</value></data>
+  <data name="Adv_KcpInterval" xml:space="preserve"><value>KCP Flush Interval (ms)</value></data>
+  <data name="Adv_KcpMinRto" xml:space="preserve"><value>KCP Min RTO (ms)</value></data>
+  <data name="Adv_KcpWndSize" xml:space="preserve"><value>KCP Window Size</value></data>
+  <data name="Adv_SecRelay" xml:space="preserve"><value>Relay Mode</value></data>
+  <data name="Adv_RelayAutoUpgrade" xml:space="preserve"><value>Auto Upgrade to P2P</value></data>
+  <data name="Adv_RelayUpgradeDelay" xml:space="preserve"><value>P2P Upgrade Initial Delay (s)</value></data>
+  <data name="Adv_RelayUpgradeInterval" xml:space="preserve"><value>P2P Upgrade Interval (s)</value></data>
+  <data name="Adv_RelayMaxVideoQueue" xml:space="preserve"><value>Relay Video Queue Limit (KB)</value></data>
+  <data name="Adv_RelaySendWindow" xml:space="preserve"><value>Relay Send Window Limit (KB)</value></data>
+  <data name="Adv_RelayConnectTimeout" xml:space="preserve"><value>Relay Handshake Timeout (ms)</value></data>
+  <data name="Adv_RelaySilenceTimeout" xml:space="preserve"><value>Relay Silence Threshold (ms)</value></data>
+  <data name="Adv_RelayMaxBitrate" xml:space="preserve"><value>Host Relay Max Bitrate (Kbps)</value></data>
+  <data name="Adv_SecRender" xml:space="preserve"><value>Rendering &amp; Display</value></data>
+  <data name="Adv_SwapChainBuffers" xml:space="preserve"><value>DXGI Swap-Chain Buffers</value></data>
+  <data name="Adv_SwapChain2" xml:space="preserve"><value>Double Buffer (2)</value></data>
+  <data name="Adv_SwapChain3" xml:space="preserve"><value>Triple Buffer (3)</value></data>
+  <data name="Adv_PresentSyncMode" xml:space="preserve"><value>Present Sync Mode</value></data>
+  <data name="Adv_PresentFollowVsync" xml:space="preserve"><value>Follow VSync</value></data>
+  <data name="Adv_PresentImmediate" xml:space="preserve"><value>Immediate</value></data>
+  <data name="Adv_PresentForceVsync" xml:space="preserve"><value>Force VSync</value></data>
+  <data name="Adv_SwDecodeThreads" xml:space="preserve"><value>Software Decode Threads</value></data>
+  <data name="Adv_HostGpuZeroCopy" xml:space="preserve"><value>Host GPU Zero-Copy Encode</value></data>
+  <data name="Adv_HostFecMode" xml:space="preserve"><value>Host Video FEC</value></data>
+  <data name="Adv_HostFecAuto" xml:space="preserve"><value>Auto</value></data>
+  <data name="Adv_HostFecOff" xml:space="preserve"><value>Off</value></data>
+  <data name="Adv_HostCaptureMode" xml:space="preserve"><value>Host Capture Mode</value></data>
+  <data name="Adv_HostCaptureDxgi" xml:space="preserve"><value>DXGI Desktop Duplication</value></data>
+  <data name="Adv_HostCaptureGdi" xml:space="preserve"><value>GDI</value></data>
+  <data name="Adv_WarnDialogTitle" xml:space="preserve"><value>Advanced Settings Risk Warning</value></data>
+  <data name="Adv_WarnIntro" xml:space="preserve"><value>Advanced Settings are intended for experienced users diagnosing network or rendering pipelines. Please read the risks carefully before enabling:</value></data>
+  <data name="Adv_WarnRiskP2p" xml:space="preserve"><value>Improper P2P &amp; KCP tuning may cause hole-punching failures, long handshake delays, severe input lag, frequent disconnects, or router NAT throttling.</value></data>
+  <data name="Adv_WarnRiskRelay" xml:space="preserve"><value>Improper Cloud Relay tuning may cause relay timeouts, unstable route switching, multi-second video queue buildup, or heavy frame drops.</value></data>
+  <data name="Adv_WarnRiskRender" xml:space="preserve"><value>Improper Rendering &amp; Display tuning may cause black screens, tearing, severe FPS drops, capture failures, or abnormally high CPU/GPU usage.</value></data>
+  <data name="Adv_WarnRecoveryHint" xml:space="preserve"><value>You can click "Reset to Defaults" at any time, or turn OFF "Enable Advanced Settings" to automatically restore every advanced parameter to factory defaults.</value></data>
+  <data name="Adv_WarnConfirmCountdownFmt" xml:space="preserve"><value>Please read the warning ({0}s)</value></data>
+  <data name="Adv_WarnConfirmReady" xml:space="preserve"><value>I Understand the Risks, Enable</value></data>
+  <data name="Host_RowPopupWindowOnConnect" xml:space="preserve"><value>Pop up app window on remote connect</value></data>
+  <data name="Host_RowPopupWindowOnConnectDesc" xml:space="preserve"><value>Automatically restore and show the Osmium main window whenever this computer is remotely controlled (off by default)</value></data>
+  <data name="Host_RowPopupWindowOnlyNonSameAccount" xml:space="preserve"><value>Skip popup for same-account connections</value></data>
+  <data name="Host_RowPopupWindowOnlyNonSameAccountDesc" xml:space="preserve"><value>Do not pop up the app window when a device signed into the same account connects; only pop up for other users</value></data>
 </root>

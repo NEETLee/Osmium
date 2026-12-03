@@ -1088,4 +1088,55 @@
   <data name="Host_VddDriverMissing" xml:space="preserve"><value>未安装，安装后可将同账号手机或平板扩展为 Windows 副屏</value></data>
   <data name="Host_VddDriverUninstallTitle" xml:space="preserve"><value>卸载虚拟扩展显示器驱动</value></data>
   <data name="Host_VddDriverUninstallConfirm" xml:space="preserve"><value>确定卸载 Osmium 虚拟扩展显示器驱动吗？卸载前将断开所有正在使用的无线扩展屏幕。</value></data>
+  <data name="Tab_Advanced" xml:space="preserve"><value>高级设置</value></data>
+  <data name="Adv_EnableTitle" xml:space="preserve"><value>启用高级设置</value></data>
+  <data name="Adv_ResetTitle" xml:space="preserve"><value>复原原始参数</value></data>
+  <data name="Adv_ResetBtn" xml:space="preserve"><value>一键复原</value></data>
+  <data name="Adv_SecP2p" xml:space="preserve"><value>P2P打洞</value></data>
+  <data name="Adv_StunProbeTimeout" xml:space="preserve"><value>STUN/NAT端口探测超时(ms)</value></data>
+  <data name="Adv_P2pPunchTimeout" xml:space="preserve"><value>P2P单次打洞超时 (ms)</value></data>
+  <data name="Adv_P2pMaxAttempts" xml:space="preserve"><value>P2P直连最大重试次数</value></data>
+  <data name="Adv_KcpMode" xml:space="preserve"><value>KCP 控制信道</value></data>
+  <data name="Adv_KcpModeAuto" xml:space="preserve"><value>自动</value></data>
+  <data name="Adv_KcpModeDisabled" xml:space="preserve"><value>关闭</value></data>
+  <data name="Adv_KcpInterval" xml:space="preserve"><value>KCP 刷新间隔 (ms)</value></data>
+  <data name="Adv_KcpMinRto" xml:space="preserve"><value>KCP 最小RTO (ms)</value></data>
+  <data name="Adv_KcpWndSize" xml:space="preserve"><value>KCP 收发窗口大小</value></data>
+  <data name="Adv_SecRelay" xml:space="preserve"><value>中转模式</value></data>
+  <data name="Adv_RelayAutoUpgrade" xml:space="preserve"><value>中转自动升级P2P</value></data>
+  <data name="Adv_RelayUpgradeDelay" xml:space="preserve"><value>P2P升级首次延迟(s)</value></data>
+  <data name="Adv_RelayUpgradeInterval" xml:space="preserve"><value>P2P升级轮询间隔 (s)</value></data>
+  <data name="Adv_RelayMaxVideoQueue" xml:space="preserve"><value>中转视频队列上限(KB)</value></data>
+  <data name="Adv_RelaySendWindow" xml:space="preserve"><value>中转滑动窗口上限(KB)</value></data>
+  <data name="Adv_RelayConnectTimeout" xml:space="preserve"><value>中转握手超时(ms)</value></data>
+  <data name="Adv_RelaySilenceTimeout" xml:space="preserve"><value>中转静默检测阈值(ms)</value></data>
+  <data name="Adv_RelayMaxBitrate" xml:space="preserve"><value>被控端中转码率上限(Kbps)</value></data>
+  <data name="Adv_SecRender" xml:space="preserve"><value>渲染与显示</value></data>
+  <data name="Adv_SwapChainBuffers" xml:space="preserve"><value>DXGI交换链缓冲数</value></data>
+  <data name="Adv_SwapChain2" xml:space="preserve"><value>双缓冲(2)</value></data>
+  <data name="Adv_SwapChain3" xml:space="preserve"><value>三缓冲(3)</value></data>
+  <data name="Adv_PresentSyncMode" xml:space="preserve"><value>画面呈现同步</value></data>
+  <data name="Adv_PresentFollowVsync" xml:space="preserve"><value>跟随垂直同步</value></data>
+  <data name="Adv_PresentImmediate" xml:space="preserve"><value>立即呈现</value></data>
+  <data name="Adv_PresentForceVsync" xml:space="preserve"><value>强制垂直同步</value></data>
+  <data name="Adv_SwDecodeThreads" xml:space="preserve"><value>软件解码线程数</value></data>
+  <data name="Adv_HostGpuZeroCopy" xml:space="preserve"><value>被控端GPU零拷贝编码</value></data>
+  <data name="Adv_HostFecMode" xml:space="preserve"><value>被控端视频FEC</value></data>
+  <data name="Adv_HostFecAuto" xml:space="preserve"><value>自动</value></data>
+  <data name="Adv_HostFecOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="Adv_HostCaptureMode" xml:space="preserve"><value>被控端抓屏模式</value></data>
+  <data name="Adv_HostCaptureDxgi" xml:space="preserve"><value>DXGI桌面复制</value></data>
+  <data name="Adv_HostCaptureGdi" xml:space="preserve"><value>GDI</value></data>
+  <data name="Adv_WarnDialogTitle" xml:space="preserve"><value>开启高级设置风险警告</value></data>
+  <data name="Adv_WarnIntro" xml:space="preserve"><value>高级设置面向熟悉网络协议与底层图形渲染的调试人员，请务必仔细阅读以下风险说明：</value></data>
+  <data name="Adv_WarnRiskP2p" xml:space="preserve"><value>P2P 打洞与KCP参数不当可能导致直连打洞失败、握手耗时大幅增加、控制输入延迟飙升、频繁断线或触发路由器NAT限流。</value></data>
+  <data name="Adv_WarnRiskRelay" xml:space="preserve"><value>中转模式参数不当可能导致云中转连接超时、链路频繁切换、视频队列堆积造成画面滞后或丢帧花屏。</value></data>
+  <data name="Adv_WarnRiskRender" xml:space="preserve"><value>渲染与显示参数不当可能导致远程黑屏、画面撕裂、帧率骤降、抓屏兼容性故障或CPU/GPU占用异常升高。</value></data>
+  <data name="Adv_WarnRecoveryHint" xml:space="preserve"><value>若出现异常，您可随时点击“一键复原”，或直接关闭“启用高级设置”总开关将自动复原全部高级参数至原始默认值。</value></data>
+  <data name="Adv_WarnConfirmCountdownFmt" xml:space="preserve"><value>请阅读风险提示 ({0}s)</value></data>
+  <data name="Adv_WarnConfirmReady" xml:space="preserve"><value>我已知晓风险，确认开启</value></data>
+  <data name="Host_RowPopupWindowOnConnect" xml:space="preserve"><value>被远控连接时弹出软件窗口</value></data>
+  <data name="Host_RowPopupWindowOnConnectDesc" xml:space="preserve"><value>开启后，每次被远程连接时自动从托盘或后台弹出并显示Osmium主窗口</value></data>
+  <data name="Host_RowPopupWindowOnlyNonSameAccount" xml:space="preserve"><value>同账户远程不弹出</value></data>
+  <data name="Host_RowPopupWindowOnlyNonSameAccountDesc" xml:space="preserve"><value>开启后，登录同一账号的设备远程连接时不弹出窗口，仅其他非同账户用户连接时自动弹出软件窗口</value></data>
 </root>
