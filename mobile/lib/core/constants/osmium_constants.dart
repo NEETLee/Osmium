@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 class OsmiumConstants {
   OsmiumConstants._();
 
-  static const String defaultSignalingUrl = 'wss://osmium.fufu.skin';
-  static const String defaultApiBaseUrl = 'https://osmium.fufu.skin';
+  static const String defaultSignalingUrl = 'wss://api.osmiumremote.org';
+  static const String defaultApiBaseUrl = 'https://api.osmiumremote.org';
   static const String protocolVersion = '1.3.0.0';
   static const String minimumSupportedVersion = '1.3.0.0';
   static const String userAgent = 'Osmium-Mobile/1.3.0.0';
@@ -46,6 +46,7 @@ class OsmiumErrorCode {
   static const int invalidUsername = 1007;
   static const int invalidAvatar = 1008;
   static const int oauthProviderInvalid = 1014;
+  static const int passwordMatchesAccount = 1015;
   static const int forbidden = 2001;
   static const int invalidCredentials = 2002;
   static const int emailAlreadyRegistered = 2003;

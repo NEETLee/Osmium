@@ -80,6 +80,8 @@ public sealed partial class AccountService : IDisposable
                     "Too many incorrect email verification attempts; please try again later"),
             OsmiumErrorCode.InvalidPassword
                 => Tr("Acc_ErrPasswordLength", "Password must be 8-128 characters"),
+            OsmiumErrorCode.PasswordMatchesAccount
+                => Tr("Acc_ErrPasswordMatchesAccount", "Password cannot match your username or email address"),
             OsmiumErrorCode.AccountNotFound
                 => Tr("Acc_ErrAccountNotFound", "Account not found"),
             OsmiumErrorCode.OtpExpired

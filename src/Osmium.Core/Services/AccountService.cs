@@ -140,7 +140,7 @@ public sealed partial class AccountService : IDisposable
         string sigUrl = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
         if (!Uri.TryCreate(sigUrl, UriKind.Absolute, out var wsUri))
         {
-            return new Uri("https://osmium.fufu.skin/", UriKind.Absolute);
+            return new Uri("https://api.osmiumremote.org/", UriKind.Absolute);
         }
 
         string scheme = string.Equals(wsUri.Scheme, "ws", StringComparison.OrdinalIgnoreCase) ? "http" : "https";
@@ -287,11 +287,24 @@ public sealed partial class AccountService : IDisposable
         string code)
     {
         string trimmedEmail = email.Trim();
+        string trimmedUsername = username.Trim();
+        string trimmedPassword = password.Trim();
+        if (trimmedPassword.Length > 0 &&
+            (string.Equals(trimmedPassword, trimmedEmail, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(trimmedPassword, trimmedUsername, StringComparison.OrdinalIgnoreCase)))
+        {
+            return new AccountApiResult<AccountLoginSessionData>
+            {
+                Code = OsmiumErrorCode.PasswordMatchesAccount,
+                HttpStatusCode = 400
+            };
+        }
+
         var result = await SendAnonymousJsonAsync<AccountLoginSessionData>(HttpMethod.Post,
             "/api/auth/register/confirm", new
             {
                 email = trimmedEmail,
-                username = username.Trim(),
+                username = trimmedUsername,
                 password,
                 code = code.Trim(),
                 device_id = _settings.Identity.DeviceId,

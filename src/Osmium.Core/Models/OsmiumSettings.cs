@@ -209,7 +209,7 @@ public sealed record RemoteSessionWindowSize(int Width, int Height);
 
 public sealed class OsmiumSettings
 {
-    public const string FixedSignalingServerUrl = "wss://osmium.fufu.skin";
+    public const string FixedSignalingServerUrl = "wss://api.osmiumremote.org";
     public const int MinStreamFps = 10;
     public const int MaxStreamFps = 240;
     public const int FollowHostFps = -1;

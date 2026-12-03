@@ -569,6 +569,7 @@
   <data name="Acc_MsgEmailUpdated" xml:space="preserve"><value>Email address updated</value></data>
   <data name="Acc_ErrInvalidEmail" xml:space="preserve"><value>Please enter a valid email address</value></data>
   <data name="Acc_ErrPasswordLength" xml:space="preserve"><value>Password must be between 8 and 128 characters</value></data>
+  <data name="Acc_ErrPasswordMatchesAccount" xml:space="preserve"><value>Password cannot match your username or email address</value></data>
   <data name="Acc_ErrPasswordMismatch" xml:space="preserve"><value>Passwords do not match</value></data>
   <data name="Acc_ErrEnterOtpFirst" xml:space="preserve"><value>Please enter the 6-digit email verification code</value></data>
   <data name="Acc_ErrLocked" xml:space="preserve"><value>Account is currently locked; please unlock it first</value></data>

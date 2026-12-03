@@ -194,6 +194,8 @@ class AccountService {
         return '邮箱错误次数过多，请稍后再试';
       case OsmiumErrorCode.invalidPassword:
         return '密码长度需在8至128位之间';
+      case OsmiumErrorCode.passwordMatchesAccount:
+        return '密码不能与用户名或邮箱相同';
       case OsmiumErrorCode.invalidUsername:
         return '请输入有效的用户名称';
       case OsmiumErrorCode.invalidAvatar:
@@ -411,6 +413,19 @@ class AccountService {
     required String username,
     required DeviceIdentity identity,
   }) async {
+    final normalizedPassword = password.trim().toLowerCase();
+    if (normalizedPassword.isNotEmpty &&
+        (normalizedPassword == email.trim().toLowerCase() ||
+            normalizedPassword == username.trim().toLowerCase())) {
+      const code = OsmiumErrorCode.passwordMatchesAccount;
+      return AccountApiResult(
+        ok: false,
+        httpStatusCode: 400,
+        code: code,
+        message: _formatAccountError(code, 400, ''),
+      );
+    }
+
     try {
       final resp = await _dio.post<dynamic>(
         '/api/auth/register/confirm',

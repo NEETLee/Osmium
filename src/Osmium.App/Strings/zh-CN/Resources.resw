@@ -569,6 +569,7 @@
   <data name="Acc_MsgEmailUpdated" xml:space="preserve"><value>绑定邮箱已成功更换</value></data>
   <data name="Acc_ErrInvalidEmail" xml:space="preserve"><value>请输入有效的电子邮箱地址</value></data>
   <data name="Acc_ErrPasswordLength" xml:space="preserve"><value>密码长度需在8至128位之间</value></data>
+  <data name="Acc_ErrPasswordMatchesAccount" xml:space="preserve"><value>密码不能与用户名或邮箱相同</value></data>
   <data name="Acc_ErrPasswordMismatch" xml:space="preserve"><value>两次输入的密码不一致</value></data>
   <data name="Acc_ErrEnterOtpFirst" xml:space="preserve"><value>请先输入6位邮箱验证码</value></data>
   <data name="Acc_ErrLocked" xml:space="preserve"><value>该账户当前处于安全锁定状态，请先解锁</value></data>
@@ -1071,7 +1072,7 @@
   <data name="ExtDisplay_AddBtn" xml:space="preserve"><value>添加扩展设备</value></data>
   <data name="ExtDisplay_OpenWinDisplayBtn" xml:space="preserve"><value>排列显示器</value></data>
   <data name="ExtDisplay_InstallDriverBtn" xml:space="preserve"><value>安装虚拟显示器驱动</value></data>
-  <data name="ExtDisplay_DriverMissingHint" xml:space="preserve"><value>尚未安装虚拟扩展显示器驱动，首次使用将自动申请管理员权限安装</value></data>
+  <data name="ExtDisplay_DriverMissingHint" xml:space="preserve"><value>尚未安装虚拟扩展显示器驱动</value></data>
   <data name="ExtDisplay_DisconnectBtn" xml:space="preserve"><value>断开</value></data>
   <data name="ExtDisplay_UseAsAction" xml:space="preserve"><value>作为扩展显示器</value></data>
   <data name="ExtDisplay_DisconnectAction" xml:space="preserve"><value>断开扩展显示器</value></data>
