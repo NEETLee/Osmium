@@ -1687,13 +1687,18 @@ public sealed partial class P2PCoordinator : IDisposable
                     localRefreshRate = Array.Find(displays, display => display.IsPrimary != 0).RefreshRate;
                 }
                 int fps = OsmiumSettings.ResolveStreamFps(fpsPreference, localRefreshRate);
-                int bitrateKbps = profile?.BitrateKbps > 0 ? profile.BitrateKbps : s.BitrateKbps;
+                int targetWidth = profile?.TargetWidth ?? s.TargetWidth;
+                int targetHeight = profile?.TargetHeight ?? s.TargetHeight;
+                bool enableYuv444 = profile?.EnableYuv444 ?? s.EnableYuv444;
+                int bitrateKbps = (profile?.AutoAdjustBitrate ?? s.AutoAdjustBitrate)
+                    ? OsmiumSettings.GetDefaultBitrateKbps(targetWidth, targetHeight, fps, enableYuv444)
+                    : profile?.BitrateKbps > 0 ? profile.BitrateKbps : s.BitrateKbps;
                 string micId = profile?.LocalMicDeviceId ?? s.PreferredLocalMicDeviceId;
                 var clientCfg = new OsmiumClientConfig
                 {
                     WindowTitle = $"Osmium - {challenge.HostName} ({DeviceIdentity.FormatDeviceId(normalizedTarget)})",
-                    TargetWidth = profile?.TargetWidth ?? s.TargetWidth,
-                    TargetHeight = profile?.TargetHeight ?? s.TargetHeight,
+                    TargetWidth = targetWidth,
+                    TargetHeight = targetHeight,
                     Fps = fps,
                     BitrateKbps = transportRoute == 4
                         ? Math.Min(bitrateKbps, _signaling.RelayBitrateLimitKbps(sessionId))
@@ -1704,7 +1709,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     CaptureSysKeysMode = (int)s.CaptureSysKeys,
                     EnableVsync = (profile?.EnableVsync ?? s.EnableVsync) ? 1 : 0,
                     EnableHdr = (profile?.EnableHdr ?? s.EnableHdr) ? 1 : 0,
-                    EnableYuv444 = (profile?.EnableYuv444 ?? s.EnableYuv444) ? 1 : 0,
+                    EnableYuv444 = enableYuv444 ? 1 : 0,
                     ShowPerformanceOverlay = 0,
                     AbsoluteMouseMode = s.AbsoluteMouseMode ? 1 : 0,
                     MouseMode = (int)(profile?.MouseMode ?? s.PreferredMouseMode),

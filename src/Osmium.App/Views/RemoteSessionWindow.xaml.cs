@@ -926,6 +926,14 @@ public sealed partial class RemoteSessionWindow : Window
         if (_sessionRestoreDone || !_firstVideoFrameSeen || _clientHandle == IntPtr.Zero) return;
         _sessionRestoreDone = true;
 
+        // Launch-time auto bitrate assumed 1080p for a native-size stream; correct it once the host size is known.
+        bool nativeTarget = _targetCustomWidth <= 0 || _targetCustomHeight <= 0;
+        if (_autoAdjustBitrate && nativeTarget && _hostStatus.NativeWidth > 0 && _hostStatus.NativeHeight > 0 &&
+            (_hostStatus.NativeWidth != 1920 || _hostStatus.NativeHeight != 1080))
+        {
+            SendUpdatedVideoParams();
+        }
+
         if (_displayIndex >= 0 && _displayIndex != _hostStatus.ActiveDisplayIndex &&
             _hostStatus.Displays.Any(d => d.Index == _displayIndex))
         {
