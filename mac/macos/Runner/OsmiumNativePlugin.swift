@@ -828,8 +828,8 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
       result(displays.map { $0.1 })
     case "hostPermissionStatus":
       result([
-        "screen": CGPreflightScreenCaptureAccess(),
-        "input": CGPreflightPostEventAccess(),
+        "screen": hasHostScreenAccess(request: false),
+        "input": hasHostInputAccess(request: false),
         "microphone": AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
       ])
     case "openHostPermissionSettings":
@@ -845,11 +845,9 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
     case "hostPermissions":
       guard #available(macOS 12.3, *) else { result("unsupported"); return }
       let request = args["request"] as? Bool ?? false
-      if !CGPreflightScreenCaptureAccess() {
-        if request { _ = CGRequestScreenCaptureAccess() }
+      if !hasHostScreenAccess(request: request) {
         result("screen")
-      } else if !CGPreflightPostEventAccess() {
-        if request { _ = CGRequestPostEventAccess() }
+      } else if !hasHostInputAccess(request: request) {
         result("input")
       } else { result("ready") }
     case "requestMicrophonePermission":
@@ -995,6 +993,19 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
       events.sink?(["kind": "system_key", "usage": usage, "isDown": false])
     }
     interceptedKeys.removeAll()
+  }
+
+  private func hasHostScreenAccess(request: Bool) -> Bool {
+    if CGPreflightScreenCaptureAccess() { return true }
+    guard request else { return false }
+    return CGRequestScreenCaptureAccess() || CGPreflightScreenCaptureAccess()
+  }
+
+  private func hasHostInputAccess(request: Bool) -> Bool {
+    if AXIsProcessTrusted() || CGPreflightPostEventAccess() { return true }
+    guard request else { return false }
+    let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+    return AXIsProcessTrustedWithOptions(options as CFDictionary) || CGPreflightPostEventAccess()
   }
 
   private func setSystemKeyCapture(_ enabled: Bool) -> Bool {

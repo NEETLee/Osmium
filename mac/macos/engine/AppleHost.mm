@@ -65,6 +65,10 @@ namespace {
 constexpr int64_t kRemoteInputTag = 0x4f534d49554d;
 constexpr uint32_t kMaxVirtualDisplaySlots = 8;
 
+bool HasHostInputAccess() {
+    return AXIsProcessTrusted() || CGPreflightPostEventAccess();
+}
+
 struct VirtualDisplayRegistry {
     std::mutex mutex;
     std::unordered_map<uint32_t, CGVirtualDisplay*> slots;
@@ -861,7 +865,7 @@ void Host::RunCapture() {
                         if (locked != screenLocked.exchange(locked)) SendStatus();
                     }
                     if (!reconfigure && now >= nextStatus) {
-                        if (!CGPreflightScreenCaptureAccess() || (!viewOnly && !CGPreflightPostEventAccess())) {
+                        if (!CGPreflightScreenCaptureAccess() || (!viewOnly && !HasHostInputAccess())) {
                             status.store(-2);
                             break;
                         }
@@ -1500,7 +1504,7 @@ int32_t StartHostInternal(void* handle, const uint8_t* tag, int32_t flags,
         const bool matched = SameTag(tag, req->authTag);
         if (!matched) { ReplyAuth(transport, false); return -1; }
         if (transport.IsHostCancelled()) return 0;
-        if (!CGPreflightScreenCaptureAccess() || (!viewOnly && !CGPreflightPostEventAccess())) return -2;
+        if (!CGPreflightScreenCaptureAccess() || (!viewOnly && !HasHostInputAccess())) return -2;
         try {
             auto host = std::make_unique<Host>(transport, viewOnly, showCursor, captureAudio, *req, capture,
                 allowPrivacy, wallpaper, isExtendedDisplay, targetDisplayId);
