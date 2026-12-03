@@ -13,7 +13,8 @@ public enum AuxTransferType : byte
     ClipboardText = 1,
     ClipboardImage = 2,
     FileBatch = 3,
-    DesktopWallpaper = 4
+    DesktopWallpaper = 4,
+    FileClipboard = 5
 }
 
 public enum AuxTransferRejectReason : byte
@@ -52,7 +53,8 @@ public sealed record AuxTransferProgress(
     long TotalBytes,
     AuxTransferState State,
     AuxTransferRejectReason RejectReason = AuxTransferRejectReason.None,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    bool PasteReplayed = false);
 
 public sealed class AuxTransferChannel : IDisposable
 {
@@ -104,6 +106,7 @@ public sealed class AuxTransferChannel : IDisposable
     private uint _activeClipboardOutId;
     private uint _activeFileOutId;
     private uint _activeWallpaperOutId;
+    private WindowsFileClipboard? _fileClipboard;
 
     private readonly Thread _pumpThread;
     private readonly AutoResetEvent _pumpWake = new(false);
@@ -159,6 +162,14 @@ public sealed class AuxTransferChannel : IDisposable
             return id != 0 && _outgoing.ContainsKey(id);
         }
     }
+
+    public void AttachWindowsFileClipboard(Func<long> outgoingLimit, Action<uint> clipboardWritten,
+        Func<IntPtr, bool>? isRemoteSessionWindow = null)
+    {
+        _fileClipboard = new WindowsFileClipboard(this, outgoingLimit, clipboardWritten, isRemoteSessionWindow, _log);
+    }
+
+    public bool PublishWindowsFileClipboard() => _fileClipboard?.PublishSelection() == true;
 
     public void SendFeatureConfig(AuxFeatureConfig config)
     {
@@ -227,7 +238,17 @@ public sealed class AuxTransferChannel : IDisposable
         return StartOutgoingMemoryTransfer(AuxTransferType.DesktopWallpaper, imageBytes, 1, "wallpaper.jpg");
     }
 
-    public Task<bool> StartSendFilesAsync(IReadOnlyList<string> sourcePaths, long maxTotalBytes)
+    internal bool SendFileClipboardMessage(byte[] message) =>
+        !_disposed && StartOutgoingMemoryTransfer(AuxTransferType.FileClipboard, message, 1, string.Empty);
+
+    internal bool HasIncomingFileRequest(uint requestId) =>
+        _incoming.Any(entry => entry.Value.ClipboardRequestId == requestId);
+
+    public Task<bool> StartSendFilesAsync(IReadOnlyList<string> sourcePaths, long maxTotalBytes) =>
+        StartSendFilesAsync(sourcePaths, maxTotalBytes, 0);
+
+    internal Task<bool> StartSendFilesAsync(IReadOnlyList<string> sourcePaths, long maxTotalBytes,
+        uint clipboardRequestId, Func<bool>? canStart = null)
     {
         if (_disposed || sourcePaths == null || sourcePaths.Count == 0)
             return Task.FromResult(false);
@@ -252,12 +273,19 @@ public sealed class AuxTransferChannel : IDisposable
                     return false;
                 }
 
+                if (_disposed || canStart?.Invoke() == false)
+                {
+                    buildResult.Stream.Dispose();
+                    return false;
+                }
+
                 StartOutgoingStreamTransfer(
                     AuxTransferType.FileBatch,
                     buildResult.Stream,
                     buildResult.Stream.Length,
                     buildResult.ItemCount,
-                    buildResult.SummaryName);
+                    buildResult.SummaryName,
+                    clipboardRequestId);
                 return true;
             }
             catch (Exception ex)
@@ -345,7 +373,8 @@ public sealed class AuxTransferChannel : IDisposable
         Stream stream,
         long totalBytes,
         int itemCount,
-        string summaryName)
+        string summaryName,
+        uint clipboardRequestId = 0)
     {
         uint id = AllocateTransferId();
         uint totalChunks = totalBytes <= 0 ? 0u : (uint)((totalBytes + ChunkPayloadSize - 1) / ChunkPayloadSize);
@@ -364,7 +393,7 @@ public sealed class AuxTransferChannel : IDisposable
                 prevIdToCancel = _activeWallpaperOutId;
                 _activeWallpaperOutId = id;
             }
-            else
+            else if (type != AuxTransferType.FileClipboard)
             {
                 prevIdToCancel = _activeClipboardOutId;
                 _activeClipboardOutId = id;
@@ -376,7 +405,10 @@ public sealed class AuxTransferChannel : IDisposable
             CancelOutgoing(prevIdToCancel, AuxTransferRejectReason.Cancelled, notifyPeer: true);
         }
 
-        var transfer = new OutgoingTransfer(id, type, stream, totalBytes, totalChunks, itemCount, safeSummary);
+        var transfer = new OutgoingTransfer(id, type, stream, totalBytes, totalChunks, itemCount, safeSummary)
+        {
+            ClipboardRequestId = clipboardRequestId
+        };
         _outgoing[id] = transfer;
 
         if (type == AuxTransferType.FileBatch)
@@ -563,10 +595,7 @@ public sealed class AuxTransferChannel : IDisposable
         int maxFileMb = Math.Clamp((int)BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(8, 2)), 1, 8192);
         int maxClipMb = Math.Clamp((int)BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(10, 2)), 1, 64);
 
-        bool hostAllows = GetHostAllowsFileTransfer?.Invoke() ?? true;
-        TransmitFeatureConfigAckPacket(seq, hostAllows);
-
-        if (seq != _lastRecvConfigSeq)
+        if (unchecked((int)(seq - _lastRecvConfigSeq)) > 0)
         {
             _lastRecvConfigSeq = seq;
             var cfg = new AuxFeatureConfig(sharedClipboard, fileTransfer, direction, maxFileMb, maxClipMb);
@@ -578,6 +607,8 @@ public sealed class AuxTransferChannel : IDisposable
             {
             }
         }
+        bool hostAllows = GetHostAllowsFileTransfer?.Invoke() ?? true;
+        TransmitFeatureConfigAckPacket(seq, hostAllows);
     }
 
     private void HandleFeatureConfigAckPacket(ReadOnlySpan<byte> data)
@@ -614,6 +645,10 @@ public sealed class AuxTransferChannel : IDisposable
         ushort summaryLen = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(22, 2));
         if (24 + summaryLen > data.Length) return;
         string summaryName = summaryLen > 0 ? Encoding.UTF8.GetString(data.Slice(24, summaryLen)) : string.Empty;
+        int requestOffset = 24 + summaryLen;
+        uint clipboardRequestId = type == AuxTransferType.FileBatch && data.Length >= requestOffset + 4
+            ? BinaryPrimitives.ReadUInt32LittleEndian(data[requestOffset..])
+            : 0;
 
         if (_recentlyCompletedIncoming.TryGetValue(transferId, out var completed))
         {
@@ -641,7 +676,16 @@ public sealed class AuxTransferChannel : IDisposable
             return;
         }
 
-        var reject = ValidateIncomingTransfer?.Invoke(type, totalBytes) ?? AuxTransferRejectReason.None;
+        var reject = type == AuxTransferType.FileClipboard
+            ? _fileClipboard != null && totalBytes == WindowsFileClipboard.MessageSize
+                ? AuxTransferRejectReason.None
+                : AuxTransferRejectReason.Disabled
+            : ValidateIncomingTransfer?.Invoke(type, totalBytes) ?? AuxTransferRejectReason.None;
+        if (reject == AuxTransferRejectReason.None && clipboardRequestId != 0 &&
+            _fileClipboard?.IsExpectedRequest(clipboardRequestId) != true)
+        {
+            reject = AuxTransferRejectReason.Cancelled;
+        }
         if (reject != AuxTransferRejectReason.None)
         {
             TransmitTransferStartAckPacket(transferId, accepted: false, reject);
@@ -665,7 +709,10 @@ public sealed class AuxTransferChannel : IDisposable
         try
         {
             incoming = new IncomingTransfer(
-                transferId, type, totalBytes, totalChunks, itemCount, summaryName, _stagingSubDir);
+                transferId, type, totalBytes, totalChunks, itemCount, summaryName, _stagingSubDir)
+            {
+                ClipboardRequestId = clipboardRequestId
+            };
         }
         catch (Exception ex)
         {
@@ -1064,8 +1111,13 @@ public sealed class AuxTransferChannel : IDisposable
                 {
                     DesktopWallpaperReceived?.Invoke(memBytes);
                 }
+                else if (inc.TransferType == AuxTransferType.FileClipboard && memBytes != null)
+                {
+                    _fileClipboard?.HandleMessage(memBytes);
+                }
                 else if (inc.TransferType == AuxTransferType.FileBatch && stagedRoots != null)
                 {
+                    bool pasteReplayed = _fileClipboard?.ReceiveFiles(stagedRoots, inc.ClipboardRequestId) == true;
                     FilesReceived?.Invoke(stagedRoots, inc.ItemCount, inc.TotalBytes);
                     RaiseProgress(new AuxTransferProgress(
                         IsOutgoing: false,
@@ -1074,7 +1126,8 @@ public sealed class AuxTransferChannel : IDisposable
                         ItemCount: inc.ItemCount,
                         TransferredBytes: inc.TotalBytes,
                         TotalBytes: inc.TotalBytes,
-                        State: AuxTransferState.Completed));
+                        State: AuxTransferState.Completed,
+                        PasteReplayed: pasteReplayed));
                 }
             }
             catch (Exception ex)
@@ -1233,7 +1286,8 @@ public sealed class AuxTransferChannel : IDisposable
     private void TransmitTransferStartPacket(OutgoingTransfer tr)
     {
         byte[] summaryBytes = Encoding.UTF8.GetBytes(tr.SummaryName);
-        byte[] buf = new byte[24 + summaryBytes.Length];
+        int requestOffset = 24 + summaryBytes.Length;
+        byte[] buf = new byte[requestOffset + (tr.ClipboardRequestId == 0 ? 0 : 4)];
         buf[0] = KindTransferStart;
         BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(1, 4), tr.TransferId);
         buf[5] = (byte)tr.TransferType;
@@ -1244,6 +1298,10 @@ public sealed class AuxTransferChannel : IDisposable
         if (summaryBytes.Length > 0)
         {
             Buffer.BlockCopy(summaryBytes, 0, buf, 24, summaryBytes.Length);
+        }
+        if (tr.ClipboardRequestId != 0)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(requestOffset), tr.ClipboardRequestId);
         }
 
         SafeSendRaw(buf, buf.Length);
@@ -1368,6 +1426,7 @@ public sealed class AuxTransferChannel : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _fileClipboard?.Dispose();
         try
         {
             _disposeCts.Cancel();
@@ -1615,6 +1674,8 @@ public sealed class AuxTransferChannel : IDisposable
 
     private sealed class OutgoingTransfer : IDisposable
     {
+        public uint ClipboardRequestId { get; init; }
+
         public object Sync
         {
             get;
@@ -1751,6 +1812,8 @@ public sealed class AuxTransferChannel : IDisposable
 
     private sealed class IncomingTransfer
     {
+        public uint ClipboardRequestId { get; init; }
+
         public object Sync
         {
             get;

@@ -13,7 +13,6 @@ namespace Osmium.App.Views;
 public sealed partial class RemoteSessionWindow : Window
 {
     private const uint WmClipboardUpdate = 0x031D;
-    private const long BackgroundAutoSendThresholdBytes = 10L * 1024 * 1024;
 
     private OsmiumAuxDataDelegate? _auxDataDel;
     private AuxTransferChannel? _auxChannel;
@@ -27,11 +26,6 @@ public sealed partial class RemoteSessionWindow : Window
     private long _lastClientWrittenClipboardSeq = -1;
     private long _lastProcessedClipboardSeq = -1;
     private byte[]? _lastSyncedClipboardHash;
-    private string? _lastSentFileDropSig;
-
-    private readonly object _pendingFileDropLock = new();
-    private List<string>? _pendingOutgoingFileDropPaths;
-    private string? _pendingOutgoingFileDropSig;
     private string _latestTransferStatusText = string.Empty;
     private AuxFeatureConfig? _lastSentFeatureConfig;
 
@@ -76,6 +70,9 @@ public sealed partial class RemoteSessionWindow : Window
     private void SetupAuxTransferChannel()
     {
         DisposeAuxTransferChannel();
+        _hasHostFilePolicy = false;
+        _hostAllowsFileTransfer = true;
+        _lastSentFeatureConfig = null;
         _ = Task.Run(() => WindowsClipboardHelper.CleanupOldStagingDirs(TimeSpan.FromHours(6)));
 
         var channel = new AuxTransferChannel(
@@ -172,6 +169,8 @@ public sealed partial class RemoteSessionWindow : Window
             {
                 if (_isClosed) return;
                 UpdateTransferStatusHintUi();
+                if (hostAllows && _fileTransferEnabled && (!hadBefore || !prev))
+                    TriggerControllerClipboardCheck(forceClipboardSync: false, isActivationTrigger: true);
                 if (!hostAllows && _fileTransferEnabled && (!hadBefore || prev))
                 {
                     ShowTopToast(LocalizationService.GetString("Session_ToastHostFileTransferDisabled"));
@@ -179,16 +178,12 @@ public sealed partial class RemoteSessionWindow : Window
             });
         };
 
-        channel.FilesReceived += (roots, itemCount, totalBytes) =>
-        {
-            if (_isClosed || _remoteSessionEnded) return;
-            if (WindowsClipboardHelper.TrySetDropFiles(roots,
-                    seq => Volatile.Write(ref _lastClientWrittenClipboardSeq, seq)))
-            {
-                App.Engine.Logging.Info(
-                    $"Client received {itemCount} file item(s) ({totalBytes} bytes) from host; ready to paste");
-            }
-        };
+        channel.AttachWindowsFileClipboard(
+            () => CanSendFilesToHostNow()
+                ? (long)Math.Clamp(App.Engine.SettingsService.Settings.FileTransferMaxSizeMb, 1, 4096) * 1024 * 1024
+                : 0,
+            seq => Volatile.Write(ref _lastClientWrittenClipboardSeq, seq),
+            window => window == _hwnd);
 
         channel.TransferProgressChanged += OnAuxTransferProgressChanged;
 
@@ -293,13 +288,9 @@ public sealed partial class RemoteSessionWindow : Window
         }
         else
         {
-            lock (_pendingFileDropLock)
-            {
-                _pendingOutgoingFileDropPaths = null;
-                _pendingOutgoingFileDropSig = null;
-            }
-
-            Volatile.Read(ref _auxChannel)?.CancelAllFileTransfers();
+            var channel = Volatile.Read(ref _auxChannel);
+            channel?.CancelAllFileTransfers();
+            if (channel != null) _ = Task.Run(() => channel.PublishWindowsFileClipboard());
             _latestTransferStatusText = string.Empty;
             UpdateTransferStatusHintUi();
             ShowTopToast(LocalizationService.GetString("Session_ToastFileTransferOff"));
@@ -320,33 +311,6 @@ public sealed partial class RemoteSessionWindow : Window
         SendAuxFeatureConfig(force: false);
 
 
-        List<string>? pendingPaths = null;
-        string? pendingSig = null;
-        lock (_pendingFileDropLock)
-        {
-            if (_pendingOutgoingFileDropPaths != null && _pendingOutgoingFileDropSig != null)
-            {
-                pendingPaths = _pendingOutgoingFileDropPaths;
-                pendingSig = _pendingOutgoingFileDropSig;
-                _pendingOutgoingFileDropPaths = null;
-                _pendingOutgoingFileDropSig = null;
-            }
-        }
-
-        if (pendingPaths != null && pendingSig != null && CanSendFilesToHostNow())
-        {
-            _lastSentFileDropSig = pendingSig;
-            var ch = Volatile.Read(ref _auxChannel);
-            if (ch != null)
-            {
-                long maxBytes = (long)Math.Clamp(App.Engine.SettingsService.Settings.FileTransferMaxSizeMb, 1, 4096) *
-                                1024 * 1024;
-                _ = ch.StartSendFilesAsync(pendingPaths, maxBytes);
-            }
-
-            return;
-        }
-
         if (_sharedClipboardEnabled || _fileTransferEnabled)
         {
             TriggerControllerClipboardCheck(forceClipboardSync: false, isActivationTrigger: true);
@@ -355,7 +319,8 @@ public sealed partial class RemoteSessionWindow : Window
 
     private bool CanSendFilesToHostNow()
     {
-        if (!_fileTransferEnabled || !_hostAllowsFileTransfer) return false;
+        if (_isClosed || _remoteSessionEnded || !_fileTransferEnabled ||
+            !_hasHostFilePolicy || !_hostAllowsFileTransfer) return false;
         var dir = App.Engine.SettingsService.Settings.FileTransferDirection;
         return dir == FileTransferDirection.Bidirectional || dir == FileTransferDirection.ControllerToHostOnly;
     }
@@ -378,36 +343,10 @@ public sealed partial class RemoteSessionWindow : Window
                 return;
 
 
-            if (WindowsClipboardHelper.HasDropFiles() && CanSendFilesToHostNow())
+            if (ch.PublishWindowsFileClipboard())
             {
-                if (WindowsClipboardHelper.TryReadDropFiles(out var paths) && paths.Count > 0)
-                {
-                    Volatile.Write(ref _lastProcessedClipboardSeq, seq);
-                    if (paths.Any(WindowsClipboardHelper.IsInsideStagingDir)) return;
-
-                    string sig = $"{seq}|{string.Join('|', paths)}";
-                    if (string.Equals(sig, _lastSentFileDropSig, StringComparison.Ordinal)) return;
-
-                    bool shouldSendNow = _isWindowFocused || isActivationTrigger ||
-                                         IsSmallFileSelection(paths, BackgroundAutoSendThresholdBytes);
-                    if (!shouldSendNow)
-                    {
-                        lock (_pendingFileDropLock)
-                        {
-                            _pendingOutgoingFileDropPaths = paths;
-                            _pendingOutgoingFileDropSig = sig;
-                        }
-
-                        return;
-                    }
-
-                    _lastSentFileDropSig = sig;
-                    long maxBytes =
-                        (long)Math.Clamp(App.Engine.SettingsService.Settings.FileTransferMaxSizeMb, 1, 4096) *
-                        1024 * 1024;
-                    _ = ch.StartSendFilesAsync(paths, maxBytes);
-                    return;
-                }
+                Volatile.Write(ref _lastProcessedClipboardSeq, seq);
+                return;
             }
 
 
@@ -451,26 +390,6 @@ public sealed partial class RemoteSessionWindow : Window
         });
     }
 
-    private static bool IsSmallFileSelection(IReadOnlyList<string> paths, long thresholdBytes)
-    {
-        long total = 0;
-        foreach (string p in paths)
-        {
-            if (Directory.Exists(p)) return false;
-            try
-            {
-                total += new FileInfo(p).Length;
-                if (total > thresholdBytes) return false;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     private void OnAuxTransferProgressChanged(AuxTransferProgress p)
     {
         if (_isClosed || _remoteSessionEnded) return;
@@ -490,7 +409,7 @@ public sealed partial class RemoteSessionWindow : Window
                 return;
             }
 
-            if (p.TransferType != AuxTransferType.FileBatch) return;
+            if (p.TransferType != AuxTransferType.FileBatch || !_fileTransferEnabled) return;
 
             int pct = p.TotalBytes > 0
                 ? Math.Clamp((int)Math.Round(p.TransferredBytes * 100.0 / p.TotalBytes), 0, 100)
@@ -500,28 +419,26 @@ public sealed partial class RemoteSessionWindow : Window
             switch (p.State)
             {
                 case AuxTransferState.Started:
-                    _latestTransferStatusText = p.IsOutgoing
-                        ? LocalizationService.Format("Session_FileSendingFmt", name, 0)
-                        : LocalizationService.Format("Session_FileReceivingFmt", name, 0);
-                    ShowTopToast(_latestTransferStatusText);
-                    break;
-
                 case AuxTransferState.Progress:
-                    _latestTransferStatusText = p.IsOutgoing
+                    string status = p.IsOutgoing
                         ? LocalizationService.Format("Session_FileSendingFmt", name, pct)
                         : LocalizationService.Format("Session_FileReceivingFmt", name, pct);
-                    ShowTopToast(_latestTransferStatusText);
+                    if (status == _latestTransferStatusText) return;
+                    _latestTransferStatusText = status;
+                    ShowTopToast(status, persistent: true);
                     break;
 
                 case AuxTransferState.Completed:
                     _latestTransferStatusText = string.Empty;
                     ShowTopToast(p.IsOutgoing
-                        ? LocalizationService.Format("Session_FileSentReadyFmt", p.ItemCount)
-                        : LocalizationService.Format("Session_FileReceivedReadyFmt", p.ItemCount));
+                        ? LocalizationService.Format("Session_FileSentFmt", p.ItemCount)
+                        : LocalizationService.Format(p.PasteReplayed
+                            ? "Session_FileReceivedFmt"
+                            : "Session_FileReceivedReadyFmt", p.ItemCount));
                     break;
 
                 case AuxTransferState.Rejected:
-                    _latestTransferStatusText = string.Empty;
+                    ClearFileTransferStatus();
                     if (p.RejectReason == AuxTransferRejectReason.TooLarge)
                     {
                         int maxMb = Math.Clamp(App.Engine.SettingsService.Settings.FileTransferMaxSizeMb, 1, 4096);
@@ -544,12 +461,19 @@ public sealed partial class RemoteSessionWindow : Window
                     break;
 
                 case AuxTransferState.Cancelled:
-                    _latestTransferStatusText = string.Empty;
+                    ClearFileTransferStatus();
                     break;
             }
 
             UpdateTransferStatusHintUi();
         });
+    }
+
+    private void ClearFileTransferStatus()
+    {
+        if (_latestTransferStatusText.Length > 0 && TopToastText.Text == _latestTransferStatusText)
+            HideTopToastAnimated();
+        _latestTransferStatusText = string.Empty;
     }
 
     private void UpdateTransferStatusHintUi()

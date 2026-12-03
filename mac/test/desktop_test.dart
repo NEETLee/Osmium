@@ -1,6 +1,7 @@
 import 'dart:ffi' show Pointer, Void;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,7 +89,7 @@ void main() {
                 wallpaper: null,
                 wallpaperAction: DockAction(
                   CupertinoIcons.desktopcomputer,
-                  '远程控制',
+                  '开始远控',
                   canConnect ? () => connections++ : null,
                 ),
                 actions: [
@@ -102,22 +103,53 @@ void main() {
       ),
     );
 
-    Future<void> tapWallpaper() {
+    Offset wallpaperCenter() {
       final hero = tester.getRect(find.byType(DeviceHero));
-      return tester.tapAt(Offset(hero.center.dx, hero.top + 100));
+      return Offset(hero.center.dx, hero.top + 100);
     }
 
     await showHero(canConnect: true);
-    await tapWallpaper();
+    expect(find.text('开始远控'), findsNothing);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(wallpaperCenter());
+    await tester.pump();
+    expect(find.text('开始远控'), findsOneWidget);
+    expect(
+      tester.getCenter(find.text('开始远控')).dy,
+      closeTo(tester.getTopLeft(find.byType(DeviceHero)).dy + 120, 1),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(DeviceHero),
+        matching: find.byType(ShaderMask),
+      ),
+      findsOneWidget,
+    );
+    await tester.tapAt(wallpaperCenter());
     expect(connections, 1);
+    await mouse.moveTo(Offset.zero);
+    await tester.pump();
+    expect(find.text('开始远控'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(DeviceHero),
+        matching: find.byType(ShaderMask),
+      ),
+      findsNothing,
+    );
 
     await tester.tap(find.text('仅观看'));
     expect(viewOnly, 1);
     expect(connections, 1);
 
     await showHero(canConnect: false);
-    await tapWallpaper();
+    await mouse.moveTo(wallpaperCenter());
+    await tester.pump();
+    expect(find.text('开始远控'), findsNothing);
+    await tester.tapAt(wallpaperCenter());
     expect(connections, 1);
+    await mouse.removePointer();
   });
 
   test('privacy wallpaper only applies to an opted-in input session', () {

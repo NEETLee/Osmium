@@ -14,12 +14,26 @@ namespace osmium::video
     };
 
     inline constexpr WanVideoProfile kWanVideoProfiles[] = {
-        {2500, 854, 480, 30},
-        {5000, 1280, 720, 45},
-        {12000, 1920, 1080, 60},
+        // Below the start bitrate only; at or above it the user's resolution is kept.
+        {250, 426, 240, 15},
+        {450, 640, 360, 24},
         {0, 0, 0, 0},
     };
-    inline constexpr int kWanFullProfile = 3;
+    inline constexpr int kWanFullProfile = 2;
+    inline constexpr int kWanMinBitrateKbps = 180;
+    inline constexpr int kWanStartBitrateKbps = 500;
+
+    constexpr int DecreaseWanBitrateKbps(int bitrateKbps, int percent)
+    {
+        return (std::max)(kWanMinBitrateKbps, bitrateKbps * percent / 100);
+    }
+
+    // Startup (no congestion seen yet) doubles per step; after a cut it probes +25%.
+    constexpr int IncreaseWanBitrateKbps(int bitrateKbps, int configuredBitrateKbps, bool startup)
+    {
+        const int stepKbps = startup ? bitrateKbps : std::clamp(bitrateKbps / 4, 60, 3000);
+        return (std::min)(configuredBitrateKbps, bitrateKbps + stepKbps);
+    }
 
     constexpr int SelectWanVideoProfile(int current, int bitrateKbps, bool allowIncrease,
                                         int configuredBitrateKbps)
@@ -36,7 +50,7 @@ namespace osmium::video
 
     constexpr uint64_t WanPacingRateKbps(int bitrateKbps, int congestionLevel)
     {
-        const auto rateKbps = static_cast<uint64_t>((std::max)(600, bitrateKbps));
+        const auto rateKbps = static_cast<uint64_t>((std::max)(kWanMinBitrateKbps, bitrateKbps));
         if (congestionLevel >= 2) return rateKbps;
         if (congestionLevel == 1) return rateKbps * 12 / 10;
         return rateKbps * 15 / 10;

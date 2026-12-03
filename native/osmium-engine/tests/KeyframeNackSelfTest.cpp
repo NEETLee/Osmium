@@ -35,13 +35,25 @@ int main()
     assert(reassembler.CollectKeyframeNack(1500, 186, nack, first) == 0);
 
     using namespace osmium::video;
-    static_assert(SelectWanVideoProfile(kWanFullProfile, 12000, false, 24000) == 2);
-    static_assert(SelectWanVideoProfile(kWanFullProfile, 1500, false, 24000) == 0);
-    static_assert(SelectWanVideoProfile(0, 2700, true, 24000) == 0);
-    static_assert(SelectWanVideoProfile(0, 3200, false, 24000) == 0);
-    static_assert(SelectWanVideoProfile(0, 3200, true, 24000) == 1);
-    static_assert(SelectWanVideoProfile(2, 14000, true, 14000) == kWanFullProfile);
+    static_assert(SelectWanVideoProfile(kWanFullProfile, kWanStartBitrateKbps, false, 24000) == kWanFullProfile);
+    static_assert(SelectWanVideoProfile(kWanFullProfile, 400, false, 24000) == 1);
+    static_assert(SelectWanVideoProfile(kWanFullProfile, kWanMinBitrateKbps, false, 24000) == 0);
+    static_assert(SelectWanVideoProfile(1, 500, true, 24000) == 1);
+    static_assert(SelectWanVideoProfile(1, 600, false, 24000) == 1);
+    static_assert(SelectWanVideoProfile(1, 600, true, 24000) == kWanFullProfile);
+    static_assert(IncreaseWanBitrateKbps(kWanStartBitrateKbps, 24000, true) == 1000);
+    static_assert(IncreaseWanBitrateKbps(16000, 20000, true) == 20000);
+    static_assert(IncreaseWanBitrateKbps(800, 24000, false) == 1000);
+    static_assert(IncreaseWanBitrateKbps(795, 900, false) == 900);
+    static_assert(DecreaseWanBitrateKbps(kWanStartBitrateKbps, 55) == 275);
+    static_assert(DecreaseWanBitrateKbps(240, 55) == kWanMinBitrateKbps);
+    static_assert(WanPacingRateKbps(kWanMinBitrateKbps, 2) == 180);
     static_assert(WanPacingRateKbps(600, 2) == 600);
+    static_assert(IsVideoReassemblyStalled(2200, 1000, 2190, 60));
+    static_assert(!IsVideoReassemblyStalled(1700, 1000, 1690, 60));
+    static_assert(!IsVideoReassemblyStalled(2200, 1000, 1000, 60));
+    static_assert(!IsVideoReassemblyStalled(3500, 1000, 1100, 60));
+    static_assert(!IsVideoReassemblyStalled(2200, 0, 2190, 60));
 
     // Reproduce a large keyframe on the 1.5 Mbps route with two lost chunks.
     reassembler.Reset();

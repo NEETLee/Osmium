@@ -283,7 +283,11 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
           ),
         DeviceHero(
           wallpaper: app.wallpaperPathFor(deviceId),
-          wallpaperAction: remoteControl,
+          wallpaperAction: DockAction(
+            remoteControl.icon,
+            '开始远控',
+            remoteControl.onPressed,
+          ),
           overlayTitle: title,
           overlaySince: d.sessionStartedAt > 0
               ? DateTime.fromMillisecondsSinceEpoch(d.sessionStartedAt)

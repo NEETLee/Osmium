@@ -5,6 +5,14 @@
 
 namespace osmium::video
 {
+    constexpr bool IsVideoReassemblyStalled(uint64_t nowMs, uint64_t lastRenderedMs,
+                                           uint64_t lastVideoPacketMs, uint64_t rttMs)
+    {
+        const uint64_t stallMs = (std::clamp)(rttMs * 4 + 500, uint64_t{1000}, uint64_t{2500});
+        return lastRenderedMs != 0 && lastVideoPacketMs > lastRenderedMs && lastVideoPacketMs <= nowMs &&
+               nowMs - lastVideoPacketMs < stallMs && nowMs - lastRenderedMs >= stallMs;
+    }
+
     inline uint64_t KeyframeRepairTimeoutMs(uint64_t rttMs)
     {
         return (std::clamp)(rttMs * 4 + 350, uint64_t{500}, uint64_t{1400});

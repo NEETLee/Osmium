@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart';
 import 'package:macos_ui/macos_ui.dart';
@@ -75,7 +76,7 @@ class DockAction {
 
 /// Windows hero card: 240pt wallpaper with an optional "being controlled"
 /// overlay, over a 50pt dock of evenly split actions and a trailing ⋯ menu.
-class DeviceHero extends StatelessWidget {
+class DeviceHero extends StatefulWidget {
   const DeviceHero({
     super.key,
     required this.wallpaper,
@@ -94,10 +95,31 @@ class DeviceHero extends StatelessWidget {
   final List<MacosPulldownMenuEntry> more;
 
   @override
+  State<DeviceHero> createState() => _DeviceHeroState();
+}
+
+class _DeviceHeroState extends State<DeviceHero> {
+  bool _wallpaperHovered = false;
+
+  @override
+  void didUpdateWidget(covariant DeviceHero oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.wallpaperAction?.onPressed == null) _wallpaperHovered = false;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final brand = OsmiumMacTheme.brand(context);
     final divider = OsmiumMacTheme.divider(context);
-    final action = wallpaperAction;
+    final action = widget.wallpaperAction;
+    final wallpaper = widget.wallpaper;
+    final wallpaperImage = wallpaper == null
+        ? null
+        : Image.file(
+            File(wallpaper),
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          );
     Widget vline() => Container(
       width: 1,
       margin: const EdgeInsets.symmetric(vertical: 10),
@@ -130,13 +152,8 @@ class DeviceHero extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (wallpaper != null)
-                  Image.file(
-                    File(wallpaper!),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                if (overlayTitle != null)
+                if (wallpaperImage != null) wallpaperImage,
+                if (widget.overlayTitle != null && !_wallpaperHovered)
                   ColoredBox(
                     color: const Color(0x59000000),
                     child: Column(
@@ -146,7 +163,7 @@ class DeviceHero extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 24),
                           child: Text(
-                            overlayTitle!,
+                            widget.overlayTitle!,
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               color: Color(0xFFFFFFFF),
@@ -155,10 +172,52 @@ class DeviceHero extends StatelessWidget {
                             ),
                           ),
                         ),
-                        _Elapsed(since: overlaySince ?? DateTime.now()),
+                        _Elapsed(since: widget.overlaySince ?? DateTime.now()),
                       ],
                     ),
                   ),
+                if (_wallpaperHovered && action != null) ...[
+                  ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (bounds) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.28, 0.52, 1],
+                      colors: [
+                        Color(0x00FFFFFF),
+                        Color(0xC0FFFFFF),
+                        Color(0xE6FFFFFF),
+                      ],
+                    ).createShader(bounds),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (wallpaperImage != null)
+                          ImageFiltered(
+                            imageFilter: ImageFilter.blur(
+                              sigmaX: 12,
+                              sigmaY: 12,
+                              tileMode: TileMode.clamp,
+                            ),
+                            child: wallpaperImage,
+                          ),
+                        const ColoredBox(color: Color(0xAE161D25)),
+                      ],
+                    ),
+                  ),
+                  Center(
+                    child: ExcludeSemantics(
+                      child: Text(
+                        action.label,
+                        style: const TextStyle(
+                          color: Color(0xFFFFFFFF),
+                          fontSize: 23,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 if (action != null && action.onPressed != null)
                   Semantics(
                     label: action.label,
@@ -166,15 +225,16 @@ class DeviceHero extends StatelessWidget {
                     onTap: action.onPressed,
                     child: GlassFocus(
                       onActivate: action.onPressed,
-                      child: MacosTooltip(
-                        message: action.label,
-                        child: MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            excludeFromSemantics: true,
-                            onTap: action.onPressed,
-                          ),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        onEnter: (_) =>
+                            setState(() => _wallpaperHovered = true),
+                        onExit: (_) =>
+                            setState(() => _wallpaperHovered = false),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onTap: action.onPressed,
                         ),
                       ),
                     ),
@@ -189,7 +249,7 @@ class DeviceHero extends StatelessWidget {
             ),
             child: Row(
               children: [
-                for (final a in actions) ...[
+                for (final a in widget.actions) ...[
                   Expanded(child: _DockButton(action: a)),
                   vline(),
                 ],
@@ -198,7 +258,7 @@ class DeviceHero extends StatelessWidget {
                   child: Center(
                     child: MacosPulldownButton(
                       icon: CupertinoIcons.ellipsis,
-                      items: more,
+                      items: widget.more,
                     ),
                   ),
                 ),

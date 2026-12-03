@@ -503,6 +503,7 @@
   <data name="Conn_CaptchaRequired" xml:space="preserve"><value>为保障连接安全，请先完成安全验证</value></data>
   <data name="Conn_CaptchaCancelled" xml:space="preserve"><value>已取消安全验证</value></data>
   <data name="Peer_ConnectAction" xml:space="preserve"><value>远程控制</value></data>
+  <data name="Peer_StartControlAction" xml:space="preserve"><value>开始远控</value></data>
   <data name="Peer_ViewOnlyAction" xml:space="preserve"><value>仅观看</value></data>
   <data name="Peer_CopyIdAction" xml:space="preserve"><value>复制识别码</value></data>
   <data name="Peer_BlacklistControllerBtn" xml:space="preserve"><value>拉黑控制方</value></data>
@@ -650,7 +651,8 @@
   <data name="Session_ToastClipboardTooLargeFmt" xml:space="preserve"><value>剪切板内容超出单次同步上限（{0} MB）</value></data>
   <data name="Session_FileSendingFmt" xml:space="preserve"><value>正在发送到被控端：{0}（{1}%）</value></data>
   <data name="Session_FileReceivingFmt" xml:space="preserve"><value>正在从被控端接收：{0}（{1}%）</value></data>
-  <data name="Session_FileSentReadyFmt" xml:space="preserve"><value>已发送{0}个项目到被控端，可直接Ctrl+V粘贴</value></data>
+  <data name="Session_FileSentFmt" xml:space="preserve"><value>已发送 {0} 个项目到被控端</value></data>
+  <data name="Session_FileReceivedFmt" xml:space="preserve"><value>已从被控端接收 {0} 个项目</value></data>
   <data name="Session_FileReceivedReadyFmt" xml:space="preserve"><value>已从被控端接收{0}个项目，可在本地Ctrl+V粘贴</value></data>
   <data name="Session_ToastFileTooLargeFmt" xml:space="preserve"><value>文件总大小超出单次传输上限（{0} MB）</value></data>
   <data name="Session_ToastFileDirectionBlocked" xml:space="preserve"><value>当前文件传输方向设置不允许该方向传输</value></data>

@@ -132,6 +132,10 @@ namespace osmium
 
         struct DiagStats
         {
+            uint64_t udpTxDatagrams = 0;
+            uint64_t udpTxBytes = 0;
+            uint64_t udpRxDatagrams = 0;
+            uint64_t udpRxBytes = 0;
             uint64_t txErrCount = 0;
             int32_t lastTxErr = 0;
             uint64_t rxErrCount = 0;
@@ -263,6 +267,10 @@ namespace osmium
         std::atomic<uint32_t> m_RecentLossX100{0};
         std::atomic<uint64_t> m_RecvPacketCount{0};
         std::atomic<uint64_t> m_LostPacketCount{0};
+        std::atomic<uint64_t> m_UdpTxDatagrams{0};
+        std::atomic<uint64_t> m_UdpTxBytes{0};
+        std::atomic<uint64_t> m_UdpRxDatagrams{0};
+        std::atomic<uint64_t> m_UdpRxBytes{0};
         std::atomic<uint64_t> m_TxErrCount{0};
         std::atomic<int32_t> m_LastTxErr{0};
         std::atomic<uint64_t> m_RxErrCount{0};

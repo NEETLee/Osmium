@@ -949,6 +949,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     {
                         auxChannel.CancelAllFileTransfers();
                     }
+                    _ = Task.Run(() => auxChannel.PublishWindowsFileClipboard());
                 };
 
                 auxChannel.ClipboardTextReceived += text =>
@@ -967,15 +968,14 @@ public sealed partial class P2PCoordinator : IDisposable
                         seq => Volatile.Write(ref _lastHostWrittenClipboardSeq, seq));
                 };
 
-                auxChannel.FilesReceived += (roots, itemCount, totalBytes) =>
-                {
-                    if (_hostViewOnlySession || !_settings.Settings.HostAllowFileTransfer) return;
-                    if (WindowsClipboardHelper.TrySetDropFiles(roots,
-                            seq => Volatile.Write(ref _lastHostWrittenClipboardSeq, seq)))
-                    {
-                        _log.Info($"Host staged {itemCount} file item(s) ({totalBytes} bytes) to clipboard");
-                    }
-                };
+                auxChannel.AttachWindowsFileClipboard(
+                    () => !_hostViewOnlySession && _hostRemoteFileTransferEnabled &&
+                          _settings.Settings.HostAllowFileTransfer &&
+                          (FileTransferDirection)_hostRemoteFileTransferDirection is
+                              FileTransferDirection.Bidirectional or FileTransferDirection.HostToControllerOnly
+                        ? (long)Math.Clamp(_hostRemoteMaxFileTransferMb, 1, 4096) * 1024 * 1024
+                        : 0,
+                    seq => Volatile.Write(ref _lastHostWrittenClipboardSeq, seq));
 
                 _hostStatsDelegate = (in OsmiumHostStats stats) => HostStatsUpdated?.Invoke(stats);
                 _hostEndedDelegate = (code, msg) =>
@@ -1458,7 +1458,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
         _ = Task.Run(async () =>
         {
-            uint lastSeq = WindowsClipboardHelper.GetSequenceNumber();
+            uint? lastSeq = null;
             while (!ct.IsCancellationRequested)
             {
                 try
@@ -1479,33 +1479,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 if (_hostViewOnlySession) continue;
 
-                bool canSendFiles = _hostRemoteFileTransferEnabled && _settings.Settings.HostAllowFileTransfer;
-                var dir = (FileTransferDirection)_hostRemoteFileTransferDirection;
-                bool fileDirAllows = dir == FileTransferDirection.Bidirectional ||
-                                     dir == FileTransferDirection.HostToControllerOnly;
-
-                if (canSendFiles && fileDirAllows && WindowsClipboardHelper.HasDropFiles())
-                {
-                    try
-                    {
-                        await Task.Delay(40, ct);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
-
-                    if (WindowsClipboardHelper.TryReadDropFiles(out var paths) && paths.Count > 0)
-                    {
-                        if (!paths.Any(WindowsClipboardHelper.IsInsideStagingDir))
-                        {
-                            long maxBytes = (long)Math.Clamp(_hostRemoteMaxFileTransferMb, 1, 4096) * 1024 * 1024;
-                            _ = channel.StartSendFilesAsync(paths, maxBytes);
-                        }
-
-                        continue;
-                    }
-                }
+                if (channel.PublishWindowsFileClipboard()) continue;
 
                 if (!_hostRemoteSharedClipboardEnabled) continue;
 

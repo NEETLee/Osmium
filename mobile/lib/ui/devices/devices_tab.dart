@@ -49,8 +49,8 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
   final Map<String, GlobalKey> _cardKeys = {};
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final ValueNotifier<bool> _scrolled = ValueNotifier(false);
 
-  bool _scrolled = false;
   bool _gridMode = false;
   bool _onlineOnly = false;
   bool _sectionExpanded = true;
@@ -87,6 +87,7 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
   @override
   void dispose() {
     _dockHidden?.value = false;
+    _scrolled.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
     _renameCtrl.dispose();
@@ -354,11 +355,8 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
               padding: EdgeInsets.only(bottom: keyboardInset),
               child: NotificationListener<ScrollNotification>(
                 onNotification: (n) {
-                  if (n.metrics.axis == Axis.vertical) {
-                    final next = n.metrics.pixels > 4;
-                    if (next != _scrolled) {
-                      setState(() => _scrolled = next);
-                    }
+                  if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
+                    _scrolled.value = n.metrics.pixels > 4;
                   }
                   return false;
                 },
@@ -380,7 +378,60 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                       final hPad = responsiveHorizontalPadding(
                         constraints.maxWidth,
                       );
-                      return ListView(
+                      final leadingItems = <Widget>[
+                        if (!app.isLoggedIn)
+                          _UnloggedHeroCard(onLogin: _openLogin)
+                        else if (!hasAnyDevices && app.refreshingDevices) ...[
+                          for (var i = 0; i < 2; i++)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: _DevicePlaceholder(index: i),
+                            ),
+                        ] else if (!hasAnyDevices)
+                          _EmptyDevicesCard(onOpenConnect: widget.onOpenConnect)
+                        else ...[
+                          _DeviceToolbar(
+                            gridMode: _gridMode,
+                            sortMode: _sortMode,
+                            onlineOnly: _onlineOnly,
+                            onGridModeChanged: (v) {
+                              setState(() => _gridMode = v);
+                            },
+                            onSortModeChanged: (v) {
+                              setState(() => _sortMode = v);
+                            },
+                            onOnlineOnlyChanged: (v) {
+                              setState(() => _onlineOnly = v);
+                            },
+                          ),
+                          const SizedBox(height: 6),
+                          _CollapsibleSectionHeader(
+                            title: '电脑连接',
+                            expanded: _sectionExpanded,
+                            onTap: () {
+                              OsmiumHaptics.selection();
+                              setState(
+                                () => _sectionExpanded = !_sectionExpanded,
+                              );
+                            },
+                          ),
+                          if (_sectionExpanded && visibleDevices.isEmpty)
+                            _NoMatchCard(
+                              onReset: () {
+                                OsmiumHaptics.selection();
+                                setState(() {
+                                  _onlineOnly = false;
+                                  _searchCtrl.clear();
+                                });
+                              },
+                            ),
+                        ],
+                      ];
+                      final devicesPerRow = _gridMode ? 2 : 1;
+                      final deviceCount = app.isLoggedIn && _sectionExpanded
+                          ? visibleDevices.length
+                          : 0;
+                      return ListView.builder(
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         physics: const AlwaysScrollableScrollPhysics(
@@ -392,70 +443,29 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                           hPad,
                           scrollBottom,
                         ),
-                        children: [
-                          if (!app.isLoggedIn)
-                            _UnloggedHeroCard(onLogin: _openLogin)
-                          else if (!hasAnyDevices && app.refreshingDevices) ...[
-                            for (var i = 0; i < 2; i++)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 14),
-                                child: _DevicePlaceholder(index: i),
-                              ),
-                          ] else if (!hasAnyDevices)
-                            _EmptyDevicesCard(
-                              onOpenConnect: widget.onOpenConnect,
-                            )
-                          else ...[
-                            _DeviceToolbar(
-                              gridMode: _gridMode,
-                              sortMode: _sortMode,
-                              onlineOnly: _onlineOnly,
-                              onGridModeChanged: (v) {
-                                setState(() => _gridMode = v);
-                              },
-                              onSortModeChanged: (v) {
-                                setState(() => _sortMode = v);
-                              },
-                              onOnlineOnlyChanged: (v) {
-                                setState(() => _onlineOnly = v);
-                              },
-                            ),
-                            const SizedBox(height: 6),
-                            _CollapsibleSectionHeader(
-                              title: '电脑连接',
-                              expanded: _sectionExpanded,
-                              onTap: () {
-                                OsmiumHaptics.selection();
-                                setState(
-                                  () => _sectionExpanded = !_sectionExpanded,
-                                );
-                              },
-                            ),
-                            AnimatedSize(
-                              duration: OsmiumMotion.durationOr(
-                                context,
-                                OsmiumMotion.tabSwitch,
-                              ),
-                              curve: MiuixMotion.standardDecelerate,
-                              alignment: Alignment.topCenter,
-                              child: !_sectionExpanded
-                                  ? const SizedBox.shrink()
-                                  : visibleDevices.isEmpty
-                                  ? _NoMatchCard(
-                                      onReset: () {
-                                        OsmiumHaptics.selection();
-                                        setState(() {
-                                          _onlineOnly = false;
-                                          _searchCtrl.clear();
-                                        });
-                                      },
-                                    )
-                                  : _gridMode
-                                  ? _buildGridDevices(app, visibleDevices)
-                                  : _buildListDevices(app, visibleDevices),
-                            ),
-                          ],
-                        ],
+                        itemCount:
+                            leadingItems.length +
+                            (deviceCount + devicesPerRow - 1) ~/ devicesPerRow,
+                        findChildIndexCallback: (key) {
+                          if (key is! ValueKey<String>) return null;
+                          final index = visibleDevices.indexWhere(
+                            (device) => device.deviceId == key.value,
+                          );
+                          if (index < 0 ||
+                              index >= deviceCount ||
+                              index % devicesPerRow != 0) {
+                            return null;
+                          }
+                          return leadingItems.length + index ~/ devicesPerRow;
+                        },
+                        itemBuilder: (context, index) {
+                          if (index < leadingItems.length) {
+                            return leadingItems[index];
+                          }
+                          final start =
+                              (index - leadingItems.length) * devicesPerRow;
+                          return _buildDeviceRow(app, visibleDevices, start);
+                        },
                       );
                     },
                   ),
@@ -466,102 +476,105 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
               top: 0,
               left: 0,
               right: 0,
-              child: OsmiumTopHeader(
-                title: '设备',
-                scrolled: _scrolled,
-                leading: _ProfileAvatarButton(
-                  avatarBytes: avatarBytes,
-                  isDark: isDark,
-                  onTap: () {
-                    OsmiumHaptics.selection();
-                    if (app.isLoggedIn) {
-                      widget.onOpenMe?.call();
-                    } else {
-                      _openLogin();
-                    }
-                  },
-                ),
-                actions: [
-                  if (app.isLoggedIn)
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _scrolled,
+                builder: (context, scrolled, _) => OsmiumTopHeader(
+                  title: '设备',
+                  scrolled: scrolled,
+                  leading: _ProfileAvatarButton(
+                    avatarBytes: avatarBytes,
+                    isDark: isDark,
+                    onTap: () {
+                      OsmiumHaptics.selection();
+                      if (app.isLoggedIn) {
+                        widget.onOpenMe?.call();
+                      } else {
+                        _openLogin();
+                      }
+                    },
+                  ),
+                  actions: [
+                    if (app.isLoggedIn)
+                      MiuixIconButton(
+                        onPressed: () {
+                          OsmiumHaptics.selection();
+                          Navigator.of(context).push<bool>(
+                            MaterialPageRoute(
+                              builder: (_) => const QrScannerPage(),
+                            ),
+                          );
+                        },
+                        minWidth: 40,
+                        minHeight: 40,
+                        child: Icon(
+                          Icons.qr_code_scanner_rounded,
+                          size: 21,
+                          color: colors.onSurface,
+                          semanticLabel: '扫码登录',
+                        ),
+                      ),
                     MiuixIconButton(
                       onPressed: () {
                         OsmiumHaptics.selection();
-                        Navigator.of(context).push<bool>(
-                          MaterialPageRoute(
-                            builder: (_) => const QrScannerPage(),
-                          ),
-                        );
+                        widget.onOpenConnect();
                       },
                       minWidth: 40,
                       minHeight: 40,
                       child: Icon(
-                        Icons.qr_code_scanner_rounded,
-                        size: 21,
+                        Icons.add_rounded,
+                        size: 25,
                         color: colors.onSurface,
-                        semanticLabel: '扫码登录',
+                        semanticLabel: '通过设备码连接',
                       ),
                     ),
-                  MiuixIconButton(
-                    onPressed: () {
-                      OsmiumHaptics.selection();
-                      widget.onOpenConnect();
-                    },
-                    minWidth: 40,
-                    minHeight: 40,
-                    child: Icon(
-                      Icons.add_rounded,
-                      size: 25,
-                      color: colors.onSurface,
-                      semanticLabel: '通过设备码连接',
-                    ),
-                  ),
-                  if (app.isLoggedIn)
-                    MiuixIconButton(
-                      onPressed: _toggleSearch,
-                      minWidth: 40,
-                      minHeight: 40,
-                      child: Icon(
-                        _searchVisible
-                            ? Icons.close_rounded
-                            : Icons.search_rounded,
-                        size: 22,
-                        color: _searchVisible
-                            ? colors.primary
-                            : colors.onSurface,
-                        semanticLabel: '搜索设备',
-                      ),
-                    ),
-                ],
-                bottom: _searchVisible
-                    ? Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                        child: MiuixTextField(
-                          cornerRadius: OsmiumFieldDefaults.cornerRadius,
-                          controller: _searchCtrl,
-                          focusNode: _searchFocus,
-                          label: '搜索设备',
-                          useLabelAsPlaceholder: true,
-                          singleLine: true,
-                          insideMargin: OsmiumFieldDefaults.compactMargin,
-                          onChanged: (_) => setState(() {}),
-                          trailingIcon: _searchCtrl.text.isNotEmpty
-                              ? MiuixIconButton(
-                                  onPressed: () {
-                                    _searchCtrl.clear();
-                                    setState(() {});
-                                  },
-                                  minWidth: 32,
-                                  minHeight: 32,
-                                  child: Icon(
-                                    Icons.close_rounded,
-                                    size: 16,
-                                    color: colors.onSurfaceVariantSummary,
-                                  ),
-                                )
-                              : null,
+                    if (app.isLoggedIn)
+                      MiuixIconButton(
+                        onPressed: _toggleSearch,
+                        minWidth: 40,
+                        minHeight: 40,
+                        child: Icon(
+                          _searchVisible
+                              ? Icons.close_rounded
+                              : Icons.search_rounded,
+                          size: 22,
+                          color: _searchVisible
+                              ? colors.primary
+                              : colors.onSurface,
+                          semanticLabel: '搜索设备',
                         ),
-                      )
-                    : null,
+                      ),
+                  ],
+                  bottom: _searchVisible
+                      ? Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                          child: MiuixTextField(
+                            cornerRadius: OsmiumFieldDefaults.cornerRadius,
+                            controller: _searchCtrl,
+                            focusNode: _searchFocus,
+                            label: '搜索设备',
+                            useLabelAsPlaceholder: true,
+                            singleLine: true,
+                            insideMargin: OsmiumFieldDefaults.compactMargin,
+                            onChanged: (_) => setState(() {}),
+                            trailingIcon: _searchCtrl.text.isNotEmpty
+                                ? MiuixIconButton(
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() {});
+                                    },
+                                    minWidth: 32,
+                                    minHeight: 32,
+                                    child: Icon(
+                                      Icons.close_rounded,
+                                      size: 16,
+                                      color: colors.onSurfaceVariantSummary,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        )
+                      : null,
+                ),
               ),
             ),
             _buildDeviceSheet(context, app, colors, isDark),
@@ -574,75 +587,48 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
     );
   }
 
-  Widget _buildListDevices(AppController app, List<AccountDeviceDto> devices) {
-    return Column(
-      children: [
-        for (final device in devices)
-          OsmiumCollapse(
-            key: ValueKey('row_${device.deviceId}'),
-            collapsed: _removingDeviceId == device.deviceId,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: _DeviceWallpaperCard(
-                key: _cardKey(device.deviceId),
-                device: device,
-                wallpaperPath: app.wallpaperPathFor(device.deviceId),
-                compact: false,
-                powerBusy: _powerBusy,
-                onConnect: () => _connectDevice(device),
-                onMore: () => _showDeviceActions(device),
-                onPowerAction: (action) => _handlePowerMenuTap(device, action),
-              ),
-            ),
-          ),
-      ],
+  Widget _buildDeviceRow(
+    AppController app,
+    List<AccountDeviceDto> devices,
+    int index,
+  ) {
+    Widget card(AccountDeviceDto device) => _DeviceWallpaperCard(
+      key: _cardKey(device.deviceId),
+      device: device,
+      wallpaperPath: app.wallpaperPathFor(device.deviceId),
+      compact: _gridMode,
+      powerBusy: _powerBusy,
+      onConnect: () => _connectDevice(device),
+      onMore: () => _showDeviceActions(device),
+      onPowerAction: (action) => _handlePowerMenuTap(device, action),
     );
-  }
 
-  Widget _buildGridDevices(AppController app, List<AccountDeviceDto> devices) {
-    final rows = <Widget>[];
-    for (var i = 0; i < devices.length; i += 2) {
-      final left = devices[i];
-      final right = i + 1 < devices.length ? devices[i + 1] : null;
-      rows.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: _DeviceWallpaperCard(
-                  key: _cardKey(left.deviceId),
-                  device: left,
-                  wallpaperPath: app.wallpaperPathFor(left.deviceId),
-                  compact: true,
-                  powerBusy: _powerBusy,
-                  onConnect: () => _connectDevice(left),
-                  onMore: () => _showDeviceActions(left),
-                  onPowerAction: (action) => _handlePowerMenuTap(left, action),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: right != null
-                    ? _DeviceWallpaperCard(
-                        key: _cardKey(right.deviceId),
-                        device: right,
-                        wallpaperPath: app.wallpaperPathFor(right.deviceId),
-                        compact: true,
-                        powerBusy: _powerBusy,
-                        onConnect: () => _connectDevice(right),
-                        onMore: () => _showDeviceActions(right),
-                        onPowerAction: (action) =>
-                            _handlePowerMenuTap(right, action),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-            ],
-          ),
+    final first = devices[index];
+    if (!_gridMode) {
+      return OsmiumCollapse(
+        key: ValueKey(first.deviceId),
+        collapsed: _removingDeviceId == first.deviceId,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: card(first),
         ),
       );
     }
-    return Column(children: rows);
+    return Padding(
+      key: ValueKey(first.deviceId),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Expanded(child: card(first)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: index + 1 < devices.length
+                ? card(devices[index + 1])
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildDeviceSheet(
@@ -664,8 +650,8 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
     final powerDisabledTag = profileIncomplete
         ? '需完善账号'
         : (!device.allowRemotePower
-            ? '未开启'
-            : (!device.isOnline && device.wolMacs.isEmpty ? '无MAC' : null));
+              ? '未开启'
+              : (!device.isOnline && device.wolMacs.isEmpty ? '无MAC' : null));
 
     return MiuixOverlayBottomSheet(
       show: _sheetVisible,
@@ -851,10 +837,7 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
             Row(
               children: [
                 Expanded(
-                  child: MiuixTextButton(
-                    '取消',
-                    onPressed: _dismissRename,
-                  ),
+                  child: MiuixTextButton('取消', onPressed: _dismissRename),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -1241,27 +1224,34 @@ class _DeviceWallpaperCard extends StatelessWidget {
         ? (shortViewport ? 126 : 156)
         : (shortViewport ? 128 : 202);
 
+    final fallback = OsmiumWaveBackdrop(
+      isDark: isDark,
+      online: online,
+      controlled: controlled,
+    );
     Widget backdrop = hasWallpaper
         ? Image(
             image: FileImage(File(wallpaperPath!)),
             fit: BoxFit.cover,
             gaplessPlayback: true,
             filterQuality: FilterQuality.medium,
-            errorBuilder: (_, _, _) => OsmiumWaveBackdrop(
-              isDark: isDark,
-              online: online,
-              controlled: controlled,
-            ),
+            errorBuilder: (_, _, _) => fallback,
           )
-        : OsmiumWaveBackdrop(
-            isDark: isDark,
-            online: online,
-            controlled: controlled,
-          );
+        : fallback;
     if (!online) {
-      backdrop = ColorFiltered(
-        colorFilter: OsmiumColors.grayscaleFilter,
-        child: backdrop,
+      backdrop = Stack(
+        fit: StackFit.expand,
+        children: [
+          ColorFiltered(
+            colorFilter: OsmiumColors.grayscaleFilter,
+            child: backdrop,
+          ),
+          ColoredBox(
+            color: (isDark ? Colors.black : Colors.white).withValues(
+              alpha: isDark ? 0.28 : 0.20,
+            ),
+          ),
+        ],
       );
     }
 
@@ -1275,12 +1265,6 @@ class _DeviceWallpaperCard extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             backdrop,
-            if (!online)
-              ColoredBox(
-                color: (isDark ? Colors.black : Colors.white).withValues(
-                  alpha: isDark ? 0.28 : 0.20,
-                ),
-              ),
             if (showWakeBtn || showOnlinePowerBtns)
               Positioned(
                 top: compact ? 8 : 10,
@@ -1329,10 +1313,28 @@ class _DeviceWallpaperCard extends StatelessWidget {
               left: 0,
               right: 0,
               bottom: 0,
-              child: ClipRect(
-                child: BackdropFilter(
-                  filter: OsmiumGlass.filter(18, saturation: online ? 1.6 : 1.0),
-                  child: Container(
+              child: Stack(
+                children: [
+                  // The artwork moves with the card, so it can be filtered independently of the scrolling page.
+                  Positioned.fill(
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.bottomCenter,
+                        minHeight: cardHeight,
+                        maxHeight: cardHeight,
+                        child: RepaintBoundary(
+                          child: ImageFiltered(
+                            imageFilter: OsmiumGlass.filter(
+                              18,
+                              saturation: online ? 1.6 : 1.0,
+                            ),
+                            child: backdrop,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Container(
                     padding: compact
                         ? const EdgeInsets.fromLTRB(12, 9, 4, 10)
                         : const EdgeInsets.fromLTRB(16, 11, 6, 12),
@@ -1346,7 +1348,9 @@ class _DeviceWallpaperCard extends StatelessWidget {
                               : OsmiumColors.frostedOverlayOffline(isDark),
                           online
                               ? OsmiumColors.frostedOverlayBottom(isDark)
-                              : OsmiumColors.frostedOverlayOfflineBottom(isDark),
+                              : OsmiumColors.frostedOverlayOfflineBottom(
+                                  isDark,
+                                ),
                         ],
                       ),
                       border: Border(
@@ -1413,7 +1417,7 @@ class _DeviceWallpaperCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ],
@@ -1452,8 +1456,8 @@ class _CardPowerButton extends StatelessWidget {
         : (accent ? colors.primary : colors.onSurface);
     final Color effectiveFg = enabled ? fg : fg.withValues(alpha: 0.45);
     final Color bg = isDark
-        ? Colors.black.withValues(alpha: 0.46)
-        : Colors.white.withValues(alpha: 0.82);
+        ? Colors.black.withValues(alpha: 0.54)
+        : Colors.white.withValues(alpha: 0.86);
     final Color border = isDark
         ? Colors.white.withValues(alpha: 0.16)
         : Colors.black.withValues(alpha: 0.08);
@@ -1461,43 +1465,36 @@ class _CardPowerButton extends StatelessWidget {
 
     return ClipRRect(
       borderRadius: radius,
-      child: BackdropFilter(
-        filter: OsmiumGlass.filter(16, saturation: 1.4),
-        child: MiuixPressable(
-          onPressed: enabled ? onTap : null,
-          borderRadius: radius,
-          feedbackType: MiuixPressFeedbackType.sink,
-          sinkAmount: 0.94,
-          child: Container(
-            padding: compact
-                ? const EdgeInsets.symmetric(horizontal: 8, vertical: 5)
-                : const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: radius,
-              border: Border.all(color: border, width: 0.75),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  icon,
-                  size: compact ? 13.5 : 14.5,
+      child: MiuixPressable(
+        onPressed: enabled ? onTap : null,
+        borderRadius: radius,
+        feedbackType: MiuixPressFeedbackType.sink,
+        sinkAmount: 0.94,
+        child: Container(
+          padding: compact
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 5)
+              : const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: radius,
+            border: Border.all(color: border, width: 0.75),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: compact ? 13.5 : 14.5, color: effectiveFg),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: OsmiumTheme.fontFamily,
+                  fontSize: compact ? 11.5 : 12,
+                  fontWeight: FontWeight.w600,
+                  height: 1.1,
                   color: effectiveFg,
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontFamily: OsmiumTheme.fontFamily,
-                    fontSize: compact ? 11.5 : 12,
-                    fontWeight: FontWeight.w600,
-                    height: 1.1,
-                    color: effectiveFg,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

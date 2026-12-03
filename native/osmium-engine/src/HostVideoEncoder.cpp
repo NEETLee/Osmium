@@ -1,5 +1,6 @@
 #include "HostVideoEncoder.h"
 #include "GpuAdapterHelper.h"
+#include "WanVideoPolicy.h"
 
 #include <algorithm>
 #include <array>
@@ -304,14 +305,16 @@ namespace osmium
 
     int HostVideoEncoder::ComputeVbvBufferBits(int bitrateKbps, int fps, bool isWanRoute)
     {
-        const int64_t bps = static_cast<int64_t>(std::clamp(bitrateKbps, 500, 500000)) * 1000LL;
+        const int minKbps = isWanRoute ? video::kWanMinBitrateKbps : 500;
+        const int64_t bps = static_cast<int64_t>(std::clamp(bitrateKbps, minKbps, 500000)) * 1000LL;
         const int safeFps = std::max(1, fps);
         if (isWanRoute)
         {
             const int64_t minFramesVbv = (bps * 3LL) / safeFps;
             const int64_t windowVbv = (bps * 50LL) / 1000LL;
+            const int64_t minVbv = bitrateKbps < 500 ? bps / 5 : 160000;
             return static_cast<int>(std::clamp<int64_t>(
-                std::max<int64_t>(minFramesVbv, windowVbv), 160000LL, 720000LL));
+                std::max<int64_t>(minFramesVbv, windowVbv), minVbv, 720000LL));
         }
 
 
@@ -404,7 +407,8 @@ namespace osmium
     void HostVideoEncoder::UpdateBitrate(int bitrateKbps)
     {
         if (!m_CodecCtx || !m_RuntimeBitrate) return;
-        const int clamped = std::clamp(bitrateKbps, 500, 500000);
+        const int minKbps = m_IsWanRoute ? video::kWanMinBitrateKbps : 500;
+        const int clamped = std::clamp(bitrateKbps, minKbps, 500000);
         if (clamped == m_ActiveBitrateKbps) return;
         const int64_t bps = static_cast<int64_t>(clamped) * 1000LL;
         m_CodecCtx->bit_rate = bps;
@@ -915,7 +919,9 @@ namespace osmium
         ctx->height = m_OutHeight;
         ctx->time_base = AVRational{1, std::max(1, fps)};
         ctx->framerate = AVRational{std::max(1, fps), 1};
-        ctx->bit_rate = static_cast<int64_t>(std::max(500, bitrateKbps)) * 1000LL;
+        const int minKbps = m_IsWanRoute ? video::kWanMinBitrateKbps : 500;
+        const int targetBitrateKbps = std::clamp(bitrateKbps, minKbps, 500000);
+        ctx->bit_rate = static_cast<int64_t>(targetBitrateKbps) * 1000LL;
 
 
         ctx->rc_max_rate = m_IsWanRoute ? ((ctx->bit_rate * 23LL) / 20LL) : ((ctx->bit_rate * 6LL) / 5LL);
@@ -1136,7 +1142,7 @@ namespace osmium
         m_CodecCtx = ctx;
         m_D3dFramesCtx = pendingD3dFrames;
         m_ActiveFps = std::max(1, fps);
-        m_ActiveBitrateKbps = std::max(500, bitrateKbps);
+        m_ActiveBitrateKbps = targetBitrateKbps;
         m_EncoderName = cand.ffmpegName;
         m_CodecName = cand.codecDisplay;
         m_CodecId = cand.codecId;

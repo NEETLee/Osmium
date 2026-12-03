@@ -839,9 +839,9 @@ namespace
         int32_t activeFps = 60;
         int32_t configuredBitrateKbps = 20000;
         int32_t effectiveBitrateKbps = 20000;
-        int32_t lastConfiguredBitrateKbps = 0;
         bool pipelineInitialized = false;
         uint64_t lastFeedbackSeq = 0;
+        uint64_t lastFeedbackMs = 0;
         uint32_t baselineRttMs = 0;
         uint32_t highRttMildStreak = 0;
         uint32_t highRttSevereStreak = 0;
@@ -928,28 +928,15 @@ namespace
             }
             else if (isWanP2p)
             {
-                const int32_t slowStartCapKbps =
-                    (routeAtOpen == static_cast<int32_t>(TransportRoute::P2pIPv4)) ? 12000 : 20000;
                 if (!pipelineInitialized)
                 {
-                    openBitrateKbps = std::min(settings.bitrateKbps, slowStartCapKbps);
-                }
-                else if (settings.bitrateKbps == lastConfiguredBitrateKbps)
-                {
-                    openBitrateKbps = std::clamp(effectiveBitrateKbps, 600, settings.bitrateKbps);
-                    preserveCongestion = true;
-                }
-                else if (settings.bitrateKbps > lastConfiguredBitrateKbps)
-                {
-                    openBitrateKbps = std::min(settings.bitrateKbps,
-                                               std::max(effectiveBitrateKbps, slowStartCapKbps));
-                    preserveCongestion = (ctx->congestionLevel.load(std::memory_order_relaxed) > 0);
+                    openBitrateKbps = std::min(settings.bitrateKbps, video::kWanStartBitrateKbps);
                 }
                 else
                 {
-                    openBitrateKbps = std::min(settings.bitrateKbps,
-                                               std::max(600, effectiveBitrateKbps));
-                    preserveCongestion = (ctx->congestionLevel.load(std::memory_order_relaxed) > 0);
+                    // A settings change does not invalidate the current estimate of the path's capacity.
+                    openBitrateKbps = std::min(settings.bitrateKbps, effectiveBitrateKbps);
+                    preserveCongestion = true;
                 }
             }
             const int nextWanProfile = isWanP2p
@@ -1004,7 +991,6 @@ namespace
             activeWanProfile = nextWanProfile;
             activeFps = outFps;
             configuredBitrateKbps = settings.bitrateKbps;
-            lastConfiguredBitrateKbps = settings.bitrateKbps;
             effectiveBitrateKbps = openBitrateKbps;
             pipelineInitialized = true;
             if (!preserveCongestion)
@@ -1293,11 +1279,11 @@ namespace
             const int32_t route = ctx->transport->GetTransportRoute();
             const bool relayRoute = route == static_cast<int32_t>(TransportRoute::CloudRelay);
             const bool lanRoute = route == static_cast<int32_t>(TransportRoute::LanIPv4);
+            const bool wanP2pRoute = !lanRoute && !relayRoute;
             const int32_t floorKbps = relayRoute
                                           ? 500
-                                          : (lanRoute
-                                                 ? std::clamp(configuredBitrateKbps / 8, 2000, 6000)
-                                                 : std::clamp(configuredBitrateKbps / 16, 600, 1500));
+                                          : (lanRoute ? std::clamp(configuredBitrateKbps / 8, 2000, 6000)
+                                                      : video::kWanMinBitrateKbps);
 
 
             if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel) &&
@@ -1318,10 +1304,12 @@ namespace
             }
 
 
+            if (wanP2pRoute && nowMs - lastFeedbackMs >= 1000ULL) cleanSinceMs = 0;
             const uint64_t fbSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
             if (fbSeq != lastFeedbackSeq)
             {
                 lastFeedbackSeq = fbSeq;
+                lastFeedbackMs = nowMs;
                 const uint32_t rttMs = ctx->clientFeedbackRttMs.load(std::memory_order_relaxed);
                 const uint32_t lossPermille = ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed);
 
@@ -1380,8 +1368,10 @@ namespace
                     if (lastCongestionCutMs == 0 || (nowMs - lastCongestionCutMs) >= severeCutGapMs)
                     {
                         lastCongestionCutMs = nowMs;
-                        const int32_t cutFactor = (!lanRoute && !relayRoute && lossPermille >= 100U) ? 55 : 65;
-                        const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * cutFactor) / 100);
+                        const int32_t cutFactor = (wanP2pRoute && lossPermille >= 100U) ? 55 : 65;
+                        const int32_t nextKbps = wanP2pRoute
+                            ? video::DecreaseWanBitrateKbps(effectiveBitrateKbps, cutFactor)
+                            : std::max(floorKbps, (effectiveBitrateKbps * cutFactor) / 100);
                         if (nextKbps < effectiveBitrateKbps)
                         {
                             effectiveBitrateKbps = nextKbps;
@@ -1426,14 +1416,16 @@ namespace
                     {
                         cleanSinceMs = nowMs;
                     }
-                    const bool inWanSlowStart =
-                        !lanRoute && !relayRoute && effectiveBitrateKbps < std::min(configuredBitrateKbps, 20000);
-                    const uint64_t cleanHoldMs = inWanSlowStart
-                                                     ? 3500ULL
-                                                     : (bitrateChangeForcesIdr ? 6000ULL : 3500ULL);
-                    const uint64_t bumpIntervalMs = inWanSlowStart
-                                                        ? 3000ULL
-                                                        : (bitrateChangeForcesIdr ? 5000ULL : 2500ULL);
+                    const bool wanStartupRamp = wanP2pRoute && lastCongestionCutMs == 0;
+                    const bool inWanSlowStart = wanP2pRoute && effectiveBitrateKbps < 20000;
+                    const bool firstProbeAfterCut = wanP2pRoute && lastCongestionCutMs != 0 &&
+                                                    lastBitrateBumpMs <= lastCongestionCutMs;
+                    const uint64_t cleanHoldMs = wanStartupRamp ? 500ULL
+                        : firstProbeAfterCut ? 4000ULL
+                        : (inWanSlowStart ? 2000ULL : (bitrateChangeForcesIdr ? 6000ULL : 3500ULL));
+                    const uint64_t bumpIntervalMs = wanStartupRamp ? (bitrateChangeForcesIdr ? 1000ULL : 500ULL)
+                        : inWanSlowStart ? (bitrateChangeForcesIdr ? 1800ULL : 1000ULL)
+                        : (bitrateChangeForcesIdr ? 5000ULL : 2500ULL);
                     if (nowMs - cleanSinceMs >= cleanHoldMs)
                     {
                         ctx->congestionLevel.store(0, std::memory_order_relaxed);
@@ -1444,13 +1436,21 @@ namespace
                             const int32_t step = bitrateChangeForcesIdr
                                                      ? std::max(1500, effectiveBitrateKbps / 3)
                                                      : std::max(1000, effectiveBitrateKbps / 4);
-                            int32_t nextKbps = std::min(configuredBitrateKbps, effectiveBitrateKbps + step);
-                            if (configuredBitrateKbps - nextKbps <= (configuredBitrateKbps * 20) / 100)
+                            int32_t nextKbps = wanP2pRoute
+                                ? video::IncreaseWanBitrateKbps(effectiveBitrateKbps, configuredBitrateKbps,
+                                                               wanStartupRamp)
+                                : std::min(configuredBitrateKbps, effectiveBitrateKbps + step);
+                            if (!wanP2pRoute && configuredBitrateKbps - nextKbps <= (configuredBitrateKbps * 20) / 100)
                             {
                                 nextKbps = configuredBitrateKbps;
                             }
                             effectiveBitrateKbps = nextKbps;
                             ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
+                            if (wanP2pRoute)
+                            {
+                                OSM_LOG_INFO("WAN probing available bitrate: target %d kbps (rtt=%ums loss=%.1f%%)",
+                                             effectiveBitrateKbps, rttMs, lossPermille / 10.0);
+                            }
                         }
                     }
                 }
@@ -1919,9 +1919,12 @@ namespace
             {
                 const double seconds = (nowMs - lastTimingMs) / 1000.0;
                 const uint32_t encoded = ctx->totalEncodedFrames.load();
+                const auto transportDiag = ctx->transport->GetDiagStats();
                 OSM_LOG_INFO(
                     "Host video timing (%s, route=%d, eff=%dkbps, cong=%d): target=%d fps, fresh=%.1f fps, encoded=%.1f fps, "
-                    "idr=%u, nackRetx=%u, sendErrors=%u, fec=%d/%u (on/parity), loss=%.1f%%, maxFrame=%zuB, maxKey=%zuB, capture=%.2f/%.2f ms, convert+encode=%.2f/%.2f ms, send=%.2f/%.2f ms (avg/max)",
+                    "idr=%u, nackRetx=%u, sendErrors=%u, fec=%d/%u (on/parity), loss=%.1f%%, maxFrame=%zuB, maxKey=%zuB, "
+                    "capture=%.2f/%.2f ms, convert+encode=%.2f/%.2f ms, send=%.2f/%.2f ms (avg/max), "
+                    "udpTx=%llu/%lluB",
                     ctx->encoder.GetEncoderName().c_str(), ctx->transport->GetTransportRoute(),
                     effectiveBitrateKbps, ctx->congestionLevel.load(std::memory_order_relaxed),
                     activeFps, freshCaptureCount / seconds,
@@ -1930,7 +1933,7 @@ namespace
                     ctx->clientFeedbackLossPermille.load(std::memory_order_relaxed) / 10.0,
                     timingMaxFrameBytes, timingMaxKeyBytes, captureTiming.MeanMs(),
                     captureTiming.MaxMs(), encodeTiming.MeanMs(), encodeTiming.MaxMs(),
-                    sendTiming.MeanMs(), sendTiming.MaxMs());
+                    sendTiming.MeanMs(), sendTiming.MaxMs(), transportDiag.udpTxDatagrams, transportDiag.udpTxBytes);
                 lastTimingMs = nowMs;
                 lastTimingEncodedFrames = encoded;
                 freshCaptureCount = 0;
@@ -3941,7 +3944,11 @@ namespace
             {
                 ctx->decoder.RepaintIfResized();
                 const bool linkIsBack = lastRx != 0 && lastRx <= nowMs && nowMs - lastRx < 1000ULL;
-                if (!hasRenderedFirstFrame || gateWaiting || (needsVideoAfterLinkGap && linkIsBack))
+                const bool reassemblyStalled = video::IsVideoReassemblyStalled(
+                    nowMs, ctx->lastRenderOkMs.load(std::memory_order_relaxed),
+                    ctx->lastRecvVideoChunkMs.load(std::memory_order_relaxed), rttMs);
+                if (!hasRenderedFirstFrame || gateWaiting || (needsVideoAfterLinkGap && linkIsBack) ||
+                    reassemblyStalled)
                 {
                     requestIdrBackoff(nowMs, rttMs);
                 }
@@ -4097,6 +4104,7 @@ namespace
                         "evict=(K:%u P:%u), stale=(K:%u P:%u), gate=(waitK=%d q=%zu lastFed=%u head=%u qDrop=%u selDrop=%u), "
                         "dec=(ok=%u fail=%u pres=%u eag=%u fl=%u needK=%d/%u hwF=%u swF=%u presF=%u presHr=0x%08X), "
                         "tx=(txE=%llu/%d rxE=%llu/%d decF=%llu/%d/0x%08X seqRej=%llu rDrop=%llu kcp=%llu/%llu), "
+                        "udpRx=%llu/%lluB, "
                         "idrReq=%u keyNack=%u fec=(rx=%u rec=%u/%uf), idleMs=(any=%llu vid=%llu ren=%llu), pong=%llu status=%llu",
                         stats.transportRoute, stats.peerEndpoint, diagFps, stats.bitrateMbps, stats.rttMs,
                         stats.packetLossPercent, rxPkts, lostPkts, txDiag.maxRecvSeq,
@@ -4126,6 +4134,7 @@ namespace
                         txDiag.txErrCount, txDiag.lastTxErr, txDiag.rxErrCount, txDiag.lastRxErr,
                         txDiag.decryptFailCount, txDiag.lastDecryptFailStage, txDiag.lastDecryptNtStatus,
                         txDiag.seqRejectCount, txDiag.relayQueueDropCount, txDiag.kcpTxSegs, txDiag.kcpRxSegs,
+                        txDiag.udpRxDatagrams, txDiag.udpRxBytes,
                         ctx->idrReqSent.load(std::memory_order_relaxed),
                         ctx->keyNackSent.load(std::memory_order_relaxed),
                         ctx->reasmDiag.fecParityRecv.load(std::memory_order_relaxed),

@@ -3454,17 +3454,21 @@ namespace osmium
                 }
                 return false;
             }
-            return true;
         }
-
-        sockaddr_storage peer{};
-        int peerLen = 0;
+        else
         {
-            std::lock_guard<std::mutex> pl(m_PeerAddrMutex);
-            peer = m_PeerDirectAddr;
-            peerLen = m_PeerDirectAddrLen;
+            sockaddr_storage peer{};
+            int peerLen = 0;
+            {
+                std::lock_guard<std::mutex> pl(m_PeerAddrMutex);
+                peer = m_PeerDirectAddr;
+                peerLen = m_PeerDirectAddrLen;
+            }
+            if (!RawSendTo(sendSock, peer, peerLen, wireBuf, wireLen)) return false;
         }
-        return RawSendTo(sendSock, peer, peerLen, wireBuf, wireLen);
+        m_UdpTxDatagrams.fetch_add(1, std::memory_order_relaxed);
+        m_UdpTxBytes.fetch_add(wireLen, std::memory_order_relaxed);
+        return true;
     }
 
     void OsmiumTransport::OpenPathForMigrationIfSilent(SOCKET sock, uint64_t nowMs)
@@ -3681,6 +3685,8 @@ namespace osmium
                 if (m_Closed.load()) return -1;
                 continue;
             }
+            m_UdpRxDatagrams.fetch_add(1, std::memory_order_relaxed);
+            m_UdpRxBytes.fetch_add(static_cast<uint64_t>(n), std::memory_order_relaxed);
             if (n < 8 || memcmp(buf, proto::kMagic, 4) != 0) continue;
 
             auto wireType = static_cast<proto::WireMsgType>(buf[5]);
@@ -3814,6 +3820,10 @@ namespace osmium
     OsmiumTransport::DiagStats OsmiumTransport::GetDiagStats() const
     {
         DiagStats d{};
+        d.udpTxDatagrams = m_UdpTxDatagrams.load(std::memory_order_relaxed);
+        d.udpTxBytes = m_UdpTxBytes.load(std::memory_order_relaxed);
+        d.udpRxDatagrams = m_UdpRxDatagrams.load(std::memory_order_relaxed);
+        d.udpRxBytes = m_UdpRxBytes.load(std::memory_order_relaxed);
         d.txErrCount = m_TxErrCount.load(std::memory_order_relaxed);
         d.lastTxErr = m_LastTxErr.load(std::memory_order_relaxed);
         d.rxErrCount = m_RxErrCount.load(std::memory_order_relaxed);

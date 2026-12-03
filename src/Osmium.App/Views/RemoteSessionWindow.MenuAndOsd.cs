@@ -269,13 +269,24 @@ public sealed partial class RemoteSessionWindow : Window
         ShowTopToast(LocalizationService.Format("Session_ToastLinkInterruptedFmt", elapsedSeconds));
     }
 
-    private void ShowTopToast(string text)
+    private bool _topToastHiding;
+
+    private void ShowTopToast(string text) => ShowTopToast(text, persistent: false);
+
+    private void ShowTopToast(string text, bool persistent)
     {
         _toastHideTimer.Stop();
+        TopToastText.Text = text;
+        if (TopToastBanner.Visibility == Visibility.Visible && !_topToastHiding)
+        {
+            if (!persistent) _toastHideTimer.Start();
+            return;
+        }
+
+        _topToastHiding = false;
         _toastStoryboard?.Stop();
         _toastStoryboard = null;
 
-        TopToastText.Text = text;
         if (TopToastBanner.Visibility != Visibility.Visible)
         {
             TopToastTranslate.Y = -72;
@@ -318,12 +329,13 @@ public sealed partial class RemoteSessionWindow : Window
         };
         sb.Begin();
 
-        _toastHideTimer.Start();
+        if (!persistent) _toastHideTimer.Start();
     }
 
     private void HideTopToastAnimated()
     {
-        if (_isClosed || TopToastBanner.Visibility != Visibility.Visible) return;
+        if (_isClosed || _topToastHiding || TopToastBanner.Visibility != Visibility.Visible) return;
+        _topToastHiding = true;
         _toastStoryboard?.Stop();
 
         var sb = new Storyboard();
@@ -354,6 +366,7 @@ public sealed partial class RemoteSessionWindow : Window
         {
             if (!ReferenceEquals(_toastStoryboard, sb)) return;
             _toastStoryboard = null;
+            _topToastHiding = false;
             TopToastTranslate.Y = -72;
             TopToastBanner.Opacity = 0;
             TopToastBanner.Visibility = Visibility.Collapsed;

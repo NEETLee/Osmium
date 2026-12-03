@@ -503,6 +503,7 @@
   <data name="Conn_CaptchaRequired" xml:space="preserve"><value>Please complete the security verification to continue</value></data>
   <data name="Conn_CaptchaCancelled" xml:space="preserve"><value>Security verification cancelled</value></data>
   <data name="Peer_ConnectAction" xml:space="preserve"><value>Remote Control</value></data>
+  <data name="Peer_StartControlAction" xml:space="preserve"><value>Start remote control</value></data>
   <data name="Peer_ViewOnlyAction" xml:space="preserve"><value>View Only</value></data>
   <data name="Peer_CopyIdAction" xml:space="preserve"><value>Copy Device ID</value></data>
   <data name="Peer_BlacklistControllerBtn" xml:space="preserve"><value>Blacklist Controller</value></data>
@@ -650,7 +651,8 @@
   <data name="Session_ToastClipboardTooLargeFmt" xml:space="preserve"><value>Clipboard content exceeds max sync size ({0} MB)</value></data>
   <data name="Session_FileSendingFmt" xml:space="preserve"><value>Sending to host: {0} ({1}%)</value></data>
   <data name="Session_FileReceivingFmt" xml:space="preserve"><value>Receiving from host: {0} ({1}%)</value></data>
-  <data name="Session_FileSentReadyFmt" xml:space="preserve"><value>Sent {0} item(s) to host; press Ctrl+V on host to paste</value></data>
+  <data name="Session_FileSentFmt" xml:space="preserve"><value>Sent {0} item(s) to host</value></data>
+  <data name="Session_FileReceivedFmt" xml:space="preserve"><value>Received {0} item(s) from host</value></data>
   <data name="Session_FileReceivedReadyFmt" xml:space="preserve"><value>Received {0} item(s) from host; press Ctrl+V locally to paste</value></data>
   <data name="Session_ToastFileTooLargeFmt" xml:space="preserve"><value>Selected files exceed max transfer size ({0} MB)</value></data>
   <data name="Session_ToastFileDirectionBlocked" xml:space="preserve"><value>Blocked by current file transfer direction setting</value></data>
