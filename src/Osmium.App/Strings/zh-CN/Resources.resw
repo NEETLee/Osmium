@@ -212,7 +212,17 @@
   <data name="Set_PerfOverlay" xml:space="preserve"><value>默认显示性能监控悬浮窗</value></data>
   <data name="Set_BypassProxy" xml:space="preserve"><value>绕过本地代理</value></data>
   <data name="Set_SignalingServer" xml:space="preserve"><value>服务器地址</value></data>
-  <data name="Set_SignalingServerDesc" xml:space="preserve"><value>留空使用官方服务器，填写后立即生效</value></data>
+  <data name="Set_SignalingServerDesc" xml:space="preserve"><value>填写自建实例的主机名或 HTTPS 地址，留空使用官方服务器。重启后登录所选服务器，即可使用该实例的设备和中继。</value></data>
+  <data name="Acc_OfficialServer" xml:space="preserve"><value>官方服务器</value></data>
+  <data name="Acc_ServerLabelFmt" xml:space="preserve"><value>服务器 · {0}</value></data>
+  <data name="Acc_ChangeServer" xml:space="preserve"><value>更换服务器</value></data>
+  <data name="Acc_SaveServerRestart" xml:space="preserve"><value>保存并重启</value></data>
+  <data name="Acc_ServerInvalid" xml:space="preserve"><value>请填写主机名，可带端口，例如 https://remote.example.com:8443。请去掉路径、账号信息和查询参数。</value></data>
+  <data name="Acc_ServerSessionActive" xml:space="preserve"><value>请先结束当前远控会话，再更换服务器。</value></data>
+  <data name="Acc_ServerSaveFailed" xml:space="preserve"><value>保存服务器地址失败，请检查客户端是否有权写入设置后重试。</value></data>
+  <data name="Acc_SelfHostRegisterDesc" xml:space="preserve"><value>在此服务器的网站上使用邀请码注册</value></data>
+  <data name="Acc_SelfHostRecoverDesc" xml:space="preserve"><value>在此服务器的网站上使用恢复码找回账号</value></data>
+  <data name="Acc_PortalOpenFailed" xml:space="preserve"><value>无法在浏览器中打开此服务器的网站。</value></data>
   <data name="Set_RelayOnly" xml:space="preserve"><value>仅使用云端中继</value></data>
   <data name="Set_ConservativeNatPunch" xml:space="preserve"><value>保守打洞模式</value></data>
   <data name="Set_ConservativeNatPunchDesc" xml:space="preserve"><value>路由器易断流或卡顿时开启，降低本端 P2P 探测并发</value></data>

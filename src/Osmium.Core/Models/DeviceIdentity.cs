@@ -13,6 +13,8 @@ public sealed class DeviceIdentity
 {
     private const string CodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
+    public string? ServerOrigin { get; set; }
+
     public string DeviceId
     {
         get;

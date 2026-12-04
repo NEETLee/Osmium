@@ -529,6 +529,9 @@ public sealed partial class AccountService : IDisposable
 
             var session = JsonSerializer.Deserialize<AccountPersistedSession>(json, JsonOptions);
             if (session == null) return;
+            if (session.ServerOrigin == null ? _settings.ActiveServer.IsCustom :
+                !string.Equals(session.ServerOrigin, GetServiceBaseUri().AbsoluteUri, StringComparison.Ordinal))
+                return;
 
             _userId = session.UserId ?? string.Empty;
             _hasEmail = session.HasEmail ?? true;
@@ -564,7 +567,7 @@ public sealed partial class AccountService : IDisposable
                 if (File.Exists(_sessionFilePath)) File.Delete(_sessionFilePath);
                 if (!_settings.IsServiceHostMode)
                 {
-                    ServiceAutoStartHelper.RemoveServiceSessionFile();
+                    ServiceAutoStartHelper.RemoveServiceSessionFile(_settings.ActiveServer);
                 }
 
                 return;
@@ -572,6 +575,7 @@ public sealed partial class AccountService : IDisposable
 
             var session = new AccountPersistedSession
             {
+                ServerOrigin = GetServiceBaseUri().AbsoluteUri,
                 UserId = _userId,
                 Email = _email,
                 RecoveryEmail = _recoveryEmail,
@@ -611,12 +615,12 @@ public sealed partial class AccountService : IDisposable
                             byte[]? svcCipher = ProtectBytes(plain, ServiceEntropyBytes, localMachineScope: true);
                             if (svcCipher != null)
                             {
-                                ServiceAutoStartHelper.WriteServiceSessionBytes(svcCipher);
+                                ServiceAutoStartHelper.WriteServiceSessionBytes(svcCipher, _settings.ActiveServer);
                             }
                         }
                         else
                         {
-                            ServiceAutoStartHelper.RemoveServiceSessionFile();
+                            ServiceAutoStartHelper.RemoveServiceSessionFile(_settings.ActiveServer);
                         }
                     }
                 }
@@ -651,6 +655,7 @@ public sealed partial class AccountService : IDisposable
 
         var session = new AccountPersistedSession
         {
+            ServerOrigin = GetServiceBaseUri().AbsoluteUri,
             UserId = _userId,
             Email = _email,
             RecoveryEmail = _recoveryEmail,

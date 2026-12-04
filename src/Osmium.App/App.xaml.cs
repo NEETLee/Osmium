@@ -210,6 +210,8 @@ public partial class App : Application
         });
     }
 
+    internal void RestartAfterServerChange() => ScheduleRestartNow(delayMs: 0);
+
     private void ExecuteRestartOnUiThread()
     {
         if (IsRemoteControlInProgress)

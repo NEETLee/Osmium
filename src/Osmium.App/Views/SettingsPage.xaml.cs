@@ -467,12 +467,15 @@ public sealed partial class SettingsPage : Page
         RefreshHostDriverRowStatus();
         RefreshHostRemotePowerRowStatus();
 
-        SignalingServerBox.Text = s.SignalingServerOverride;
+        bool customServer = App.Engine.SettingsService.ActiveServer.IsCustom;
         StunPortBox.Value = s.StunPortOverride;
+        StunPortBox.IsEnabled = !customServer;
         PacketSizeBox.Value = Math.Clamp(s.PacketSize, 512, 1460);
         BypassProxySwitch.IsOn = s.BypassLocalProxy;
-        RelayOnlySwitch.IsOn = s.RelayOnly;
+        RelayOnlySwitch.IsOn = customServer || s.RelayOnly;
+        RelayOnlySwitch.IsEnabled = !customServer;
         ConservativeNatPunchSwitch.IsOn = s.ConservativeNatPunch;
+        ConservativeNatPunchSwitch.IsEnabled = !customServer;
         EnableEncryptionSwitch.IsOn = s.EnableEncryption;
 
         PopulateResolutionCombo(s.TargetWidth, s.TargetHeight);
@@ -754,8 +757,8 @@ public sealed partial class SettingsPage : Page
             ("Set_SysKeysOff", "0"), ("Set_SysKeysFull", "1"), ("Set_SysKeysAlways", "2"));
 
         RowSignalingServer.Title = LocalizationService.GetString("Set_SignalingServer");
-        RowSignalingServer.Description = LocalizationService.GetString("Set_SignalingServerDesc");
-        SignalingServerBox.PlaceholderText = OsmiumSettings.FixedSignalingServerUrl;
+        RowSignalingServer.Description = ServerAddressDialog.CurrentAddress;
+        BtnChangeServer.Content = LocalizationService.GetString("Acc_WizardChangeBtn");
         RowBypassProxy.Title = LocalizationService.GetString("Set_BypassProxy");
         RowRelayOnly.Title = LocalizationService.GetString("Set_RelayOnly");
         RowConservativeNatPunch.Title = LocalizationService.GetString("Set_ConservativeNatPunch");

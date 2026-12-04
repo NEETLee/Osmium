@@ -73,7 +73,7 @@ public sealed partial class AccountService : IDisposable
 
         var handler = new HttpClientHandler
         {
-            Proxy = Osmium.Core.Network.LocalProxyPolicy.Instance,
+            Proxy = LocalProxyPolicy.Instance,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             AllowAutoRedirect = false
         };
@@ -135,46 +135,14 @@ public sealed partial class AccountService : IDisposable
         return sb.ToString();
     }
 
-    public Uri GetServiceBaseUri()
-    {
-        string sigUrl = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
-        if (!Uri.TryCreate(sigUrl, UriKind.Absolute, out var wsUri))
-        {
-            return new Uri("https://api.osmiumremote.org/", UriKind.Absolute);
-        }
-
-        string scheme = string.Equals(wsUri.Scheme, "ws", StringComparison.OrdinalIgnoreCase) ? "http" : "https";
-        var builder = new UriBuilder(wsUri)
-        {
-            Scheme = scheme,
-            Path = "/",
-            Query = string.Empty,
-            Fragment = string.Empty
-        };
-        if ((scheme == "https" && wsUri.Port == 443) || (scheme == "http" && wsUri.Port == 80))
-        {
-            builder.Port = -1;
-        }
-
-        return builder.Uri;
-    }
+    public Uri GetServiceBaseUri() => _settings.ActiveServer.HttpOrigin;
 
     public Uri ResolveServiceUri(string relativeOrAbsoluteUrl)
     {
         var baseUri = GetServiceBaseUri();
-        if (Uri.TryCreate(relativeOrAbsoluteUrl, UriKind.Absolute, out var absolute))
-        {
-            if (string.Equals(absolute.Scheme, baseUri.Scheme, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(absolute.Host, baseUri.Host, StringComparison.OrdinalIgnoreCase) &&
-                absolute.Port == baseUri.Port)
-            {
-                return absolute;
-            }
-
-            return new Uri(baseUri, absolute.PathAndQuery.TrimStart('/'));
-        }
-
-        return new Uri(baseUri, relativeOrAbsoluteUrl.TrimStart('/'));
+        var uri = new Uri(baseUri, relativeOrAbsoluteUrl);
+        // Poll and verification paths can be supplied by the service. Keep even absolute links on this instance.
+        return new UriBuilder(baseUri) { Path = uri.AbsolutePath, Query = uri.Query, Fragment = uri.Fragment }.Uri;
     }
 
     public async Task InitializeOnStartupAsync()

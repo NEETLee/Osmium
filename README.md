@@ -38,6 +38,14 @@
 - Android Mobile: Flutter, C++, MediaCodec
 - Web Client: WebRTC, WebCodecs, AudioWorklet
 
+## Connect Windows to a self-hosted server
+
+On both Windows computers, open this build and go to **Account → Change server**. Enter the same instance address, such as `https://remote.example.com`, then choose **Save and restart**. A hostname without a scheme uses HTTPS. Ports are supported. For a development instance running on the same computer, enter `http://127.0.0.1:18780`.
+
+Choose **Register** to open the instance's invitation-based registration page. Sign in to both clients with the same email and password, enable remote access on the host, then connect from the controller's device list. Device discovery, signaling, and both media relay channels use the selected instance. Each instance has its own device identity, account session, and recent devices.
+
+To use your instance from the first launch of a portable build, create `OsmiumData/server-origin.txt` next to `Osmium.exe` and put the server address on its own line. The portable directory should contain `portable.dat`.
+
 ## How to Use
 
 - Download and install the latest release from [Releases](https://github.com/OsmiumRemote/Osmium/releases) on your host and client devices, or open the [Web Client](https://web.osmium.fufu.skin) directly

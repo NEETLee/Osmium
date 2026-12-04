@@ -909,10 +909,7 @@
                         </StackPanel.RenderTransform>
 
                         <controls:SettingsRowCard x:Name="RowSignalingServer" Glyph="&#xE753;">
-                            <TextBox x:Name="SignalingServerBox"
-                                     Style="{StaticResource OsmiumRowTextBoxStyle}"
-                                     LostFocus="SignalingServerBox_LostFocus"
-                                     KeyDown="SignalingServerBox_KeyDown" />
+                            <Button x:Name="BtnChangeServer" CornerRadius="6" Click="BtnChangeServer_Click" />
                         </controls:SettingsRowCard>
 
                         <controls:SettingsRowCard x:Name="RowBypassProxy" Glyph="&#xE774;">

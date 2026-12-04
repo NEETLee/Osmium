@@ -18,7 +18,7 @@ internal static class StaggeredTcpConnect
     public static async Task<Socket> ConnectAsync(
         IReadOnlyList<IPAddress> addresses,
         int port,
-        Func<Socket> createSocket,
+        Func<AddressFamily, Socket> createSocket,
         CancellationToken ct)
     {
         if (addresses.Count == 0) throw new SocketException((int)SocketError.HostNotFound);
@@ -33,8 +33,9 @@ internal static class StaggeredTcpConnect
             {
                 if (next < addresses.Count && attempts.Count < MaxParallel)
                 {
-                    var socket = createSocket();
-                    attempts.Add((socket, DialAsync(socket, addresses[next++], port, winnerCts.Token)));
+                    var address = addresses[next++];
+                    var socket = createSocket(address.AddressFamily);
+                    attempts.Add((socket, DialAsync(socket, address, port, winnerCts.Token)));
                 }
 
                 if (attempts.Count == 0)

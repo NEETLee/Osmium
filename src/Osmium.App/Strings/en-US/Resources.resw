@@ -212,7 +212,17 @@
   <data name="Set_PerfOverlay" xml:space="preserve"><value>Show Performance HUD by Default</value></data>
   <data name="Set_BypassProxy" xml:space="preserve"><value>Bypass local proxy</value></data>
   <data name="Set_SignalingServer" xml:space="preserve"><value>Server address</value></data>
-  <data name="Set_SignalingServerDesc" xml:space="preserve"><value>Leave empty for the official server. Takes effect immediately.</value></data>
+  <data name="Set_SignalingServerDesc" xml:space="preserve"><value>Enter the host or HTTPS address of your instance, or leave it empty to use the official server. After restarting, sign in to that server to access its devices and relay.</value></data>
+  <data name="Acc_OfficialServer" xml:space="preserve"><value>Official server</value></data>
+  <data name="Acc_ServerLabelFmt" xml:space="preserve"><value>Server · {0}</value></data>
+  <data name="Acc_ChangeServer" xml:space="preserve"><value>Change server</value></data>
+  <data name="Acc_SaveServerRestart" xml:space="preserve"><value>Save and restart</value></data>
+  <data name="Acc_ServerInvalid" xml:space="preserve"><value>Enter a host and optional port, such as https://remote.example.com:8443. Omit paths, credentials, and query parameters.</value></data>
+  <data name="Acc_ServerSessionActive" xml:space="preserve"><value>End the current remote session before changing servers.</value></data>
+  <data name="Acc_ServerSaveFailed" xml:space="preserve"><value>Couldn’t save the server address. Check that the client can write its settings and try again.</value></data>
+  <data name="Acc_SelfHostRegisterDesc" xml:space="preserve"><value>Register with an invitation code on this server’s website</value></data>
+  <data name="Acc_SelfHostRecoverDesc" xml:space="preserve"><value>Use your recovery code on this server’s website</value></data>
+  <data name="Acc_PortalOpenFailed" xml:space="preserve"><value>Couldn’t open this server’s website in your browser.</value></data>
   <data name="Set_RelayOnly" xml:space="preserve"><value>Cloud relay only</value></data>
   <data name="Set_ConservativeNatPunch" xml:space="preserve"><value>Conservative NAT Punch</value></data>
   <data name="Set_ConservativeNatPunchDesc" xml:space="preserve"><value>Lower local P2P probe concurrency if your router drops packets or stalls</value></data>

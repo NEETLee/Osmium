@@ -38,6 +38,14 @@
 - Android移动端：Flutter、C++、MediaCodec
 - Web网页端：WebRTC、WebCodecs、AudioWorklet
 
+## Windows 连接自建服务器
+
+在主控和被控电脑上打开本分支的 Windows 客户端，进入「账号 → 更换服务器」，填写同一实例的地址，例如 `https://remote.example.com`，选择「保存并重启」。只填写域名时默认使用 HTTPS，也可以指定端口。本机开发实例可以填写 `http://127.0.0.1:18780`。
+
+在账号页选择注册，浏览器会打开该实例的邀请码注册页。完成注册后，在两台客户端用相同邮箱和密码登录，在被控电脑开启远控权限，再从主控的设备列表连接。设备发现、远控信令以及画面和声音的中继均使用已选实例。每个实例单独保存设备身份、账号会话和最近设备。
+
+如需便携版首次启动就连接自己的服务器，在 `Osmium.exe` 同目录创建 `OsmiumData/server-origin.txt`，文件里只写服务器地址。便携目录应包含 `portable.dat`。
+
 ## 怎么用
 
 - 前往[Releases](https://github.com/OsmiumRemote/Osmium/releases)下载最新版本并安装到被控与主控设备，也可直接使用[Web网页端](https://web.osmium.fufu.skin)

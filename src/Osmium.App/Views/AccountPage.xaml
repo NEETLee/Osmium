@@ -12,10 +12,17 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock x:Name="AccountTitleText"
-                   Grid.Row="0"
-                   Style="{StaticResource OsmiumPageTitleStyle}"
-                   Margin="0,0,0,8" />
+        <Grid Grid.Row="0" ColumnSpacing="12" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="AccountTitleText" Style="{StaticResource OsmiumPageTitleStyle}" />
+            <Button x:Name="BtnAccountServer" Grid.Column="1" MaxWidth="235" VerticalAlignment="Center"
+                    Click="BtnAccountServer_Click">
+                <TextBlock x:Name="AccountServerText" TextTrimming="CharacterEllipsis" />
+            </Button>
+        </Grid>
 
         <ScrollViewer x:Name="UnauthScrollViewer"
                       Grid.Row="1"
@@ -84,7 +91,7 @@
                             </Grid>
                         </Button>
 
-                        <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+                        <Border x:Name="DividerQrLogin" Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
                         <Button x:Name="BtnChooseQrLogin"
                                 Tag="3"
@@ -131,7 +138,7 @@
                             </Grid>
                         </Button>
 
-                        <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+                        <Border x:Name="DividerLoginKey" Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
                         <Button x:Name="BtnChooseLoginKey"
                                 Tag="4"

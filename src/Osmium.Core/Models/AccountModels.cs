@@ -1185,6 +1185,8 @@ public sealed class AccountBlacklistData
 
 public sealed class AccountPersistedSession
 {
+    public string? ServerOrigin { get; set; }
+
     public string UserId
     {
         get;

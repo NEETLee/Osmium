@@ -196,6 +196,10 @@ public sealed partial class AccountPage : Page
     private void ApplyLocalization()
     {
         AccountTitleText.Text = LocalizationService.GetString("Acc_PageTitle");
+        var server = App.Engine.SettingsService.ActiveServer;
+        string address = server.IsCustom ? server.HttpOrigin.Authority : ServerAddressDialog.CurrentAddress;
+        AccountServerText.Text = LocalizationService.Format("Acc_ServerLabelFmt", address);
+        ToolTipService.SetToolTip(BtnAccountServer, ServerAddressDialog.CurrentAddress);
 
         ModeLoginTitleText.Text = LocalizationService.GetString("Acc_ModeLogin");
         ModeLoginDescText.Text = LocalizationService.GetString("Acc_ModeLoginDesc");
@@ -204,9 +208,9 @@ public sealed partial class AccountPage : Page
         ModeLoginKeyTitleText.Text = LocalizationService.GetString("Acc_ModeLoginKey");
         ModeLoginKeyDescText.Text = LocalizationService.GetString("Acc_ModeLoginKeyDesc");
         ModeRegisterTitleText.Text = LocalizationService.GetString("Acc_ModeRegister");
-        ModeRegisterDescText.Text = LocalizationService.GetString("Acc_ModeRegisterDesc");
+        ModeRegisterDescText.Text = LocalizationService.GetString(server.IsCustom ? "Acc_SelfHostRegisterDesc" : "Acc_ModeRegisterDesc");
         ModeResetTitleText.Text = LocalizationService.GetString("Acc_ModeReset");
-        ModeResetDescText.Text = LocalizationService.GetString("Acc_ModeResetDesc");
+        ModeResetDescText.Text = LocalizationService.GetString(server.IsCustom ? "Acc_SelfHostRecoverDesc" : "Acc_ModeResetDesc");
         OAuthSectionTitleText.Text = LocalizationService.GetString("Acc_OAuthSectionTitle");
         OAuthGoogleBtnText.Text = LocalizationService.GetString("Acc_OAuthGoogleBtn");
         OAuthQqBtnText.Text = LocalizationService.GetString("Acc_OAuthQqBtn");
@@ -495,10 +499,33 @@ public sealed partial class AccountPage : Page
         }
     }
 
-    private void ModeChoiceButton_Click(object sender, RoutedEventArgs e)
+    private async void BtnAccountServer_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanAttemptAuth) return;
+        if (_isBusy) return;
+        await ServerAddressDialog.ShowAsync(XamlRoot, ActualTheme);
+    }
+
+    private async void ModeChoiceButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
         if (sender is not Button btn || !int.TryParse(btn.Tag?.ToString(), out int mode)) return;
+
+        var server = App.Engine.SettingsService.ActiveServer;
+        if (server.IsCustom && mode is 1 or 2)
+        {
+            var page = new Uri(server.HttpOrigin, mode == 1 ? "/home?access=register" : "/home?access=recover");
+            try
+            {
+                if (await Launcher.LaunchUriAsync(page)) return;
+            }
+            catch (COMException ex)
+            {
+                App.Engine.Logging.Warn($"Cannot open instance portal (0x{ex.HResult:X8})");
+            }
+            ShowStatus(InfoBarSeverity.Error, LocalizationService.GetString("Acc_PortalOpenFailed"));
+            return;
+        }
+        if (!CanAttemptAuth) return;
 
         if (mode == 2)
         {

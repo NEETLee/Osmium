@@ -24,6 +24,7 @@ public sealed class SettingsService
     };
 
     private readonly string _dataDir;
+    private readonly string _profileRoot;
     private readonly string _settingsPath;
     private readonly string _identityPath;
     private readonly string _legacyIdentityPath;
@@ -31,6 +32,7 @@ public sealed class SettingsService
     private readonly object _lock = new();
 
     public string DataDirectory => _dataDir;
+    public ServerEndpoint ActiveServer { get; }
     public bool IsServiceHostMode => _isServiceHostMode;
 
     public OsmiumSettings Settings
@@ -53,17 +55,19 @@ public sealed class SettingsService
         _isServiceHostMode = isServiceHostMode;
         if (!string.IsNullOrWhiteSpace(overrideDataDirectory))
         {
-            _dataDir = overrideDataDirectory.Trim();
+            _profileRoot = overrideDataDirectory.Trim();
         }
         else
         {
             string exeDir = AppContext.BaseDirectory;
             bool portable = File.Exists(Path.Combine(exeDir, "portable.dat"));
-            _dataDir = portable
+            _profileRoot = portable
                 ? Path.Combine(exeDir, "OsmiumData")
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Osmium");
         }
 
+        ActiveServer = ServerEndpoint.ReadSelection(_profileRoot);
+        _dataDir = ActiveServer.GetProfileDirectory(_profileRoot);
         Directory.CreateDirectory(_dataDir);
         _settingsPath = Path.Combine(_dataDir, "settings.json");
         _identityPath = Path.Combine(
@@ -94,6 +98,7 @@ public sealed class SettingsService
             {
                 Settings = new OsmiumSettings();
             }
+            Settings.SignalingServerOverride = ActiveServer.IsCustom ? ActiveServer.SignalingUrl : string.Empty;
 
             if (Settings.SettingsSchemaVersion < 2)
             {
@@ -113,12 +118,16 @@ public sealed class SettingsService
             }
 
             DeviceIdentity? loadedIdentity = TryLoadEncryptedIdentity(_identityPath, _isServiceHostMode);
-            if (loadedIdentity == null && File.Exists(_legacyIdentityPath))
+            if (loadedIdentity == null && !ActiveServer.IsCustom && File.Exists(_legacyIdentityPath))
             {
                 loadedIdentity = TryLoadLegacyPlaintextIdentity(_legacyIdentityPath);
             }
 
-            Identity = loadedIdentity ?? new DeviceIdentity();
+            // Untagged identities predate profiles and can only belong to the original official profile.
+            bool sameOrigin = loadedIdentity != null && (loadedIdentity.ServerOrigin == ActiveServer.HttpOrigin.AbsoluteUri ||
+                (string.IsNullOrEmpty(loadedIdentity.ServerOrigin) && !ActiveServer.IsCustom && _dataDir == _profileRoot));
+            Identity = sameOrigin ? loadedIdentity! : new DeviceIdentity();
+            Identity.ServerOrigin = ActiveServer.HttpOrigin.AbsoluteUri;
 
             if (Identity.RefreshPolicy == AccessCodeRefreshPolicy.OnAppStartup)
             {
@@ -136,10 +145,29 @@ public sealed class SettingsService
         lock (_lock)
         {
             string json = JsonSerializer.Serialize(Settings, JsonOptions);
-            File.WriteAllText(_settingsPath, json);
+            DpapiStorageHelper.WriteBytesAtomic(_settingsPath, Encoding.UTF8.GetBytes(json));
             if (!_isServiceHostMode)
             {
-                ServiceAutoStartHelper.SyncProfileFileToService(_settingsPath, "settings.json");
+                ServiceAutoStartHelper.SyncProfileFileToService(_settingsPath, "settings.json", ActiveServer);
+            }
+        }
+    }
+
+    public void SaveServerForRestart(ServerEndpoint endpoint)
+    {
+        lock (_lock)
+        {
+            if (_isServiceHostMode) throw new InvalidOperationException("Select the server from the desktop app.");
+            var previous = ServerEndpoint.ReadSelection(_profileRoot);
+            endpoint.WriteSelection(_profileRoot);
+            try
+            {
+                ServiceAutoStartHelper.SelectServer(endpoint);
+            }
+            catch
+            {
+                previous.WriteSelection(_profileRoot);
+                throw;
             }
         }
     }
@@ -187,7 +215,7 @@ public sealed class SettingsService
                             localMachineScope: true);
                         if (svcCipher != null)
                         {
-                            ServiceAutoStartHelper.WriteServiceIdentityBytes(svcCipher);
+                            ServiceAutoStartHelper.WriteServiceIdentityBytes(svcCipher, ActiveServer);
                         }
                     }
                 }

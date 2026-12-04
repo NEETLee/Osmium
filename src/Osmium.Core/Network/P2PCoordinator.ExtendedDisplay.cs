@@ -342,7 +342,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 return;
             }
 
-            bool relayOnly = _settings.Settings.RelayOnly || args.RelayOnly;
+            bool relayOnly = _settings.ActiveServer.IsCustom || _settings.Settings.RelayOnly || args.RelayOnly;
             bool hostEncrypt = args.EncryptionRequired || _settings.Settings.EnableEncryption;
             if (args.EnableEncryption != hostEncrypt)
             {
@@ -571,7 +571,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     if (string.IsNullOrWhiteSpace(rToken)) return false;
 
                     hostRelay?.Dispose();
-                    string sigNorm = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
+                    string sigNorm = _settings.ActiveServer.SignalingUrl;
                     var relayUri = CloudRelayTransport.BuildRelayUri(sigNorm, rPath, args.SessionId, "host", rToken);
                     hostRelay = new CloudRelayTransport(transport, "Extended Display Relay", _log);
                     bool ok = await hostRelay.ConnectAndBindAsync(

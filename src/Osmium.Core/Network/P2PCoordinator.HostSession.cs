@@ -40,7 +40,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 return;
             }
 
-            bool relayOnly = _settings.Settings.RelayOnly || args.RelayOnly;
+            bool relayOnly = _settings.ActiveServer.IsCustom || _settings.Settings.RelayOnly || args.RelayOnly;
             bool hostEncrypt = args.EncryptionRequired || _settings.Settings.EnableEncryption;
             if (args.EnableEncryption != hostEncrypt)
             {
@@ -437,7 +437,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
 
                     aesKey = DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
-                    chatSupported = bridge.ChatSupported;
+                    chatSupported = bridge.ChatSupported && !_settings.ActiveServer.IsCustom;
                     chatStunHost = !string.IsNullOrWhiteSpace(bridge.StunHost) ? bridge.StunHost : (stunHost ?? string.Empty);
                     chatStunPort = bridge.StunPort > 0 ? bridge.StunPort : stunPort;
                     chatSamePublicNetwork = bridge.SamePublicNetwork;
@@ -587,8 +587,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                                     if (!string.IsNullOrWhiteSpace(arToken) && !audioCt.IsCancellationRequested)
                                     {
-                                        string sigNorm = SignalingClient.NormalizeServerUrl(
-                                            _settings.Settings.SignalingServerUrl);
+                                        string sigNorm = _settings.ActiveServer.SignalingUrl;
                                         var relayUri = CloudRelayTransport.BuildRelayUri(
                                             sigNorm, arPath, sidForAudio, "host", arToken);
                                         var aRelay = new CloudRelayTransport(audioTxLocal, "Audio Relay", _log);
@@ -757,7 +756,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         if (string.IsNullOrWhiteSpace(rToken)) return false;
 
                         hostRelay?.Dispose();
-                        string sigNorm = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
+                        string sigNorm = _settings.ActiveServer.SignalingUrl;
                         var relayUri =
                             CloudRelayTransport.BuildRelayUri(sigNorm, rPath, args.SessionId, "host", rToken);
                         hostRelay = new CloudRelayTransport(transport, "Relay", _log);

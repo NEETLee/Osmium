@@ -863,7 +863,8 @@ public sealed partial class SignalingClient : IDisposable
     private TaskCompletionSource<bool>? _pendingRegister;
     private TaskCompletionSource<bool>? _pendingPong;
 
-    private string _serverUrl = "wss://api.osmiumremote.org";
+    private ServerEndpoint? _server;
+    internal ServerEndpoint Server => _server ?? ServerEndpoint.Official;
     private string _deviceId = string.Empty;
     private string _deviceSecret = string.Empty;
     private string _pendingFallbackDeviceSecret = string.Empty;
@@ -1016,36 +1017,18 @@ public sealed partial class SignalingClient : IDisposable
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
     }
 
-    public static string NormalizeServerUrl(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return "wss://api.osmiumremote.org";
-        }
-
-        string trimmed = raw.Trim();
-        if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = "wss://" + trimmed["https://".Length..];
-        }
-        else if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = "ws://" + trimmed["http://".Length..];
-        }
-        else if (!trimmed.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) &&
-                 !trimmed.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = "wss://" + trimmed;
-        }
-
-        return trimmed.TrimEnd('/');
-    }
+    public static string NormalizeServerUrl(string? raw) => ServerEndpoint.TryParse(raw, out var endpoint)
+        ? endpoint.SignalingUrl : throw new UriFormatException("Invalid signaling server address.");
 
     public void Start(string serverUrl, string deviceId, string deviceName, bool allowRemote, string? ltoken = null,
         LocalPowerProfile? powerProfile = null, bool allowQuickLaunch = false, string? deviceSecret = null)
     {
+        if (!ServerEndpoint.TryParse(serverUrl, out var endpoint))
+            throw new UriFormatException("Invalid signaling server address.");
+        if (_server != null && _server != endpoint)
+            throw new InvalidOperationException("A signaling client belongs to a single server.");
         StopInternal(resetState: false);
-        _serverUrl = NormalizeServerUrl(serverUrl);
+        _server = endpoint;
         _deviceId = deviceId;
         if (deviceSecret != null) _deviceSecret = deviceSecret;
         _deviceName = deviceName;
@@ -1580,7 +1563,7 @@ public sealed partial class SignalingClient : IDisposable
 
     internal async Task<bool> VerifyRelayProofAsync(RelayFallbackEventArgs route, string proof, CancellationToken ct)
     {
-        if (!Uri.TryCreate(_serverUrl, UriKind.Absolute, out var server) || server.Scheme != "wss") return false;
+        if (!Uri.TryCreate(Server.SignalingUrl, UriKind.Absolute, out var server) || server.Scheme != "wss") return false;
         var key = (route.SessionId.ToUpperInvariant(), route.Channel, route.RouteId);
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_relayProofChecks.TryAdd(key, completion)) return false;

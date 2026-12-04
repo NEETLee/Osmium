@@ -697,7 +697,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
     private (string host, ushort stunPort) GetStunEndpoint()
     {
-        var uri = new Uri(SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl));
+        var uri = _settings.ActiveServer.HttpOrigin;
         if (_settings.Settings.StunPortOverride > 0)
         {
             return (uri.Host, (ushort)_settings.Settings.StunPortOverride);
@@ -995,7 +995,7 @@ public sealed partial class P2PCoordinator : IDisposable
         byte[] sessionToken = RandomNumberGenerator.GetBytes(16);
         byte[] audioSessionToken = DeriveAudioSessionToken(sessionToken);
         string sessionId = Convert.ToHexString(sessionToken);
-        bool relayOnly = _settings.Settings.RelayOnly;
+        bool relayOnly = _settings.ActiveServer.IsCustom || _settings.Settings.RelayOnly;
         IntPtr transport = IntPtr.Zero;
         IntPtr audioTransport = IntPtr.Zero;
         Task<(IntPtr Handle, string CandidatesJson)>? preTransportTask = null;
@@ -1331,6 +1331,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                 }
 
+                // The separate upstream chat transport requires peer discovery; fixed-relay instances use only the session.
+                bool chatSupported = bridge.ChatSupported && !_settings.ActiveServer.IsCustom;
                 NativeMethods.Osmium_SetNatPunchConservative(_settings.Settings.ConservativeNatPunch ? 1 : 0);
                 NativeMethods.Osmium_SetTransportPunchHint(transport, bridge.PunchDelayMs,
                     bridge.SamePublicNetwork ? 1 : 0);
@@ -1472,8 +1474,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                                 if (!string.IsNullOrWhiteSpace(arToken) && !audioCt.IsCancellationRequested)
                                 {
-                                    string sigNorm =
-                                        SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
+                                    string sigNorm = _settings.ActiveServer.SignalingUrl;
                                     var relayUri = CloudRelayTransport.BuildRelayUri(
                                         sigNorm, arPath, sessionId, "client", arToken);
                                     var audioRelay = new CloudRelayTransport(audioTransport, "Audio Relay", _log);
@@ -1636,7 +1637,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     ClientStageUpdated?.Invoke(Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…"));
 
                     clientRelay?.Dispose();
-                    string sigNorm = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
+                    string sigNorm = _settings.ActiveServer.SignalingUrl;
                     var relayUri = CloudRelayTransport.BuildRelayUri(sigNorm, rPath, sessionId, "client", rToken);
                     clientRelay = new CloudRelayTransport(transport, "Relay", _log);
                     bool relayOk = await clientRelay.ConnectAndBindAsync(relayUri, sessionToken, 1,
@@ -1759,7 +1760,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         }
                     }
 
-                    if (authRes == 1 && bridge.ChatSupported)
+                    if (authRes == 1 && chatSupported)
                     {
                         chatAesKey = DeriveChatAesKey(aesKey);
                     }
@@ -1809,7 +1810,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 if (LaunchRemoteSessionAsync != null)
                 {
-                    string sigUrl = SignalingClient.NormalizeServerUrl(s.SignalingServerUrl);
+                    string sigUrl = _settings.ActiveServer.SignalingUrl;
                     string sigHost = new Uri(sigUrl).Host;
                     string sigIp = sigHost;
                     string controllerWho = isSameAccountSession
@@ -1842,7 +1843,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         SignalingServerIp = sigIp,
                         InitialConfig = clientCfg,
                         KcpEnabled = effectiveKcp,
-                        ChatSupported = bridge.ChatSupported,
+                        ChatSupported = chatSupported,
                         OnClientHandleReady = handle =>
                         {
                             bool attachNow = false;
@@ -1890,7 +1891,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                 IsHost = false,
                                 PeerDeviceId = normalizedTarget,
                                 PeerName = hostWhom,
-                                ChatSupported = bridge.ChatSupported,
+                                ChatSupported = chatSupported,
                                 ChatSessionToken16 = DeriveChatSessionToken(sessionToken),
                                 ChatAesKey32 = chatAesKey,
                                 StunHost = chatStunHost ?? string.Empty,

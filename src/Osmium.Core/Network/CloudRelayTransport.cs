@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Osmium.Core.Interop;
+using Osmium.Core.Models;
 using Osmium.Core.Services;
 
 namespace Osmium.Core.Network;
@@ -115,6 +116,9 @@ public sealed class CloudRelayTransport : IDisposable
     public static Uri BuildRelayUri(string signalingServerUrl, string relayPath, string sessionId, string role,
         string relayToken, string? routeId = null)
     {
+        if (!ServerEndpoint.TryParse(signalingServerUrl, out var server))
+            throw new UriFormatException("Invalid signaling server address.");
+
         string rawPath = string.IsNullOrWhiteSpace(relayPath) ? "/relay" : relayPath.Trim();
         string admission = routeId == null
             ? $"token={Uri.EscapeDataString(relayToken)}"
@@ -141,11 +145,14 @@ public sealed class CloudRelayTransport : IDisposable
                 Query = query
             };
             if (absUri.IsDefaultPort) absBuilder.Port = -1;
+            if (!IsAllowedRelay(server, absBuilder.Uri))
+                throw new UriFormatException("The relay must belong to the configured server.");
             return absBuilder.Uri;
         }
 
-        string normalized = SignalingClient.NormalizeServerUrl(signalingServerUrl);
-        var baseUri = new Uri(normalized);
+        if (server.IsCustom && (rawPath.StartsWith("//", StringComparison.Ordinal) || rawPath.Contains('\\')))
+            throw new UriFormatException("Invalid relay path.");
+        var baseUri = new Uri(server.SignalingUrl);
         string path = rawPath.StartsWith('/') ? rawPath : "/" + rawPath;
 
         var ub = new UriBuilder(baseUri)
@@ -154,6 +161,16 @@ public sealed class CloudRelayTransport : IDisposable
             Query = query
         };
         return ub.Uri;
+    }
+
+    private static bool IsAllowedRelay(ServerEndpoint server, Uri relay)
+    {
+        if (!server.IsCustom) return true;
+        var origin = new Uri(server.SignalingUrl);
+        return string.IsNullOrEmpty(relay.UserInfo)
+            && string.Equals(relay.Scheme, origin.Scheme, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(relay.IdnHost, origin.IdnHost, StringComparison.OrdinalIgnoreCase)
+            && relay.Port == origin.Port;
     }
 
     public async Task<bool> ConnectAndBindAsync(
@@ -168,7 +185,7 @@ public sealed class CloudRelayTransport : IDisposable
         bool ok;
         if (signaling == null || allocation == null || string.IsNullOrEmpty(allocation.RouteId))
         {
-            ok = await ConnectPathAsync(relayUri, sessionToken16, localRole, peerReadyTimeoutMs, ct, _cts.Token);
+            ok = await ConnectPathAsync(relayUri, sessionToken16, localRole, peerReadyTimeoutMs, ct, _cts.Token, signaling);
         }
         else
         {
@@ -256,9 +273,9 @@ public sealed class CloudRelayTransport : IDisposable
                 var ticket = route.Channel == "audio" ? route.AudioRelayToken : route.RelayToken;
                 var next = NextRouteAsync(updates.Reader, seen, lifetime.Token);
                 if (Uri.TryCreate(path, UriKind.Absolute, out var endpoint) && endpoint.Scheme == "wss" &&
-                    !string.IsNullOrEmpty(ticket))
+                    !string.IsNullOrEmpty(ticket) && IsAllowedRelay(signaling.Server, endpoint))
                 {
-                    var uri = BuildRelayUri("", path, route.SessionId, localRole == 2 ? "host" : "client", ticket,
+                    var uri = BuildRelayUri(signaling.Server.SignalingUrl, path, route.SessionId, localRole == 2 ? "host" : "client", ticket,
                         route.RouteId);
                     var opening = ConnectPathAsync(uri, sessionToken, localRole, timeoutMs, lifetime.Token,
                         lifetime.Token,
@@ -394,6 +411,7 @@ public sealed class CloudRelayTransport : IDisposable
         int peerReadyTimeoutMs, CancellationToken ct, CancellationToken connectionLifetime,
         SignalingClient? signaling = null, RelayFallbackEventArgs? allocation = null, string? ticket = null)
     {
+        if (signaling != null && !IsAllowedRelay(signaling.Server, relayUri)) return false;
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
@@ -404,7 +422,7 @@ public sealed class CloudRelayTransport : IDisposable
             using var handler = new SocketsHttpHandler
             {
                 Proxy = LocalProxyPolicy.Instance,
-                AllowAutoRedirect = allocation == null,
+                AllowAutoRedirect = allocation == null && signaling?.Server.IsCustom != true,
                 ConnectCallback = async (context, token) =>
                 {
                     string host = context.DnsEndPoint.Host;
@@ -434,7 +452,7 @@ public sealed class CloudRelayTransport : IDisposable
                         if (v4Addrs.Length > 0)
                         {
                             socket = await StaggeredTcpConnect.ConnectAsync(v4Addrs, port,
-                                () => new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
+                                family => new Socket(family, SocketType.Stream, ProtocolType.Tcp)
                                 {
                                     NoDelay = true,
                                     SendBufferSize = SocketBufferBytes,

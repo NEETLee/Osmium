@@ -1401,15 +1401,11 @@ public sealed partial class SignalingClient : IDisposable
                 if (State == SignalingConnectionState.Disconnected &&
                     Volatile.Read(ref _consecutiveFailures) < OfflineFailureThreshold)
                 {
-                    SetState(SignalingConnectionState.Connecting, $"Connecting to {_serverUrl}");
+                    SetState(SignalingConnectionState.Connecting, $"Connecting to {Server.SignalingUrl}");
                 }
 
-                var serverUri = new Uri(_serverUrl);
-                if (IPAddress.TryParse(serverUri.DnsSafeHost, out var literalIp) &&
-                    literalIp.AddressFamily == AddressFamily.InterNetworkV6)
-                {
-                    throw new NotSupportedException("Signaling server only supports IPv4.");
-                }
+                var serverUri = new Uri(Server.SignalingUrl);
+                var addressFamily = Server.IsCustom ? AddressFamily.Unspecified : AddressFamily.InterNetwork;
 
                 using var ws = new ClientWebSocket();
                 activeWs = ws;
@@ -1417,9 +1413,10 @@ public sealed partial class SignalingClient : IDisposable
                 ws.Options.HttpVersion = HttpVersion.Version11;
                 ws.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
 
-                using var ipv4Handler = new SocketsHttpHandler
+                using var handler = new SocketsHttpHandler
                 {
                     Proxy = LocalProxyPolicy.Instance,
+                    AllowAutoRedirect = !Server.IsCustom,
                     ConnectCallback = async (context, token) =>
                     {
                         string host = context.DnsEndPoint.Host;
@@ -1427,7 +1424,7 @@ public sealed partial class SignalingClient : IDisposable
                         IPAddress[] addresses;
                         if (IPAddress.TryParse(host, out var parsed))
                         {
-                            if (parsed.AddressFamily != AddressFamily.InterNetwork)
+                            if (addressFamily != AddressFamily.Unspecified && parsed.AddressFamily != addressFamily)
                             {
                                 throw new NotSupportedException("Signaling server only supports IPv4.");
                             }
@@ -1436,7 +1433,7 @@ public sealed partial class SignalingClient : IDisposable
                         }
                         else
                         {
-                            addresses = await Dns.GetHostAddressesAsync(host, AddressFamily.InterNetwork, token);
+                            addresses = await Dns.GetHostAddressesAsync(host, addressFamily, token);
                             if (addresses.Length == 0)
                             {
                                 throw new SocketException((int)SocketError.HostNotFound);
@@ -1444,7 +1441,7 @@ public sealed partial class SignalingClient : IDisposable
                         }
 
                         var socket = await StaggeredTcpConnect.ConnectAsync(addresses, port,
-                            () => new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
+                            family => new Socket(family, SocketType.Stream, ProtocolType.Tcp)
                             {
                                 NoDelay = true
                             }, token);
@@ -1452,7 +1449,7 @@ public sealed partial class SignalingClient : IDisposable
                         return new NetworkStream(socket, ownsSocket: true);
                     }
                 };
-                using var invoker = new HttpMessageInvoker(ipv4Handler);
+                using var invoker = new HttpMessageInvoker(handler);
                 using var connectWakeCts = new CancellationTokenSource();
                 using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct, connectWakeCts.Token);
                 connectCts.CancelAfter(ConnectTimeout);

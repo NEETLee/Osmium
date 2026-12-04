@@ -58,9 +58,10 @@ public sealed partial class AccountPage : Page
         {
             _authApiReachable = true;
             _authApiFailed = false;
-            _oauthGoogleEnabled = res.Data.Google;
-            _oauthQqEnabled = res.Data.Qq;
-            _oauthWechatEnabled = res.Data.Wechat;
+            bool offerOAuth = !App.Engine.SettingsService.ActiveServer.IsCustom;
+            _oauthGoogleEnabled = offerOAuth && res.Data.Google;
+            _oauthQqEnabled = offerOAuth && res.Data.Qq;
+            _oauthWechatEnabled = offerOAuth && res.Data.Wechat;
         }
         else
         {
@@ -103,11 +104,16 @@ public sealed partial class AccountPage : Page
         BtnRetryAuthApi.IsEnabled = !_authApiChecking && !_isBusy;
 
         bool canAuth = CanAttemptAuth;
+        bool customServer = App.Engine.SettingsService.ActiveServer.IsCustom;
+        var officialOptions = customServer ? Visibility.Collapsed : Visibility.Visible;
+        BtnChooseQrLogin.Visibility = DividerQrLogin.Visibility = officialOptions;
+        BtnChooseLoginKey.Visibility = DividerLoginKey.Visibility = officialOptions;
+        BtnAccountServer.IsEnabled = !_isBusy;
         BtnChooseLogin.IsEnabled = canAuth;
         BtnChooseQrLogin.IsEnabled = canAuth;
         BtnChooseLoginKey.IsEnabled = canAuth;
-        BtnChooseRegister.IsEnabled = canAuth;
-        BtnChooseReset.IsEnabled = canAuth;
+        BtnChooseRegister.IsEnabled = customServer ? !_isBusy : canAuth;
+        BtnChooseReset.IsEnabled = customServer ? !_isBusy : canAuth;
 
         var visibleButtons = new List<Button>(3);
         if (_authApiReachable && _oauthGoogleEnabled) visibleButtons.Add(BtnOAuthGoogle);
@@ -411,7 +417,7 @@ public sealed partial class AccountPage : Page
     private async Task RefreshOAuthBindingsAsync()
     {
         var acc = App.Engine.AccountService;
-        if (!acc.IsLoggedIn)
+        if (!acc.IsLoggedIn || App.Engine.SettingsService.ActiveServer.IsCustom)
         {
             _oauthBindings = null;
             _oauthBindingsLoading = false;

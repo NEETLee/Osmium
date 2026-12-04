@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using Osmium.Core.Helpers;
 using Osmium.Core.Interop;
+using Osmium.Core.Models;
 
 namespace Osmium.Core.Services;
 
@@ -193,39 +194,48 @@ public static partial class ServiceAutoStartHelper
     {
         try
         {
-            string profileDir = GetDefaultServiceProfileDirectory();
-            Directory.CreateDirectory(profileDir);
+            string serviceRoot = GetDefaultServiceProfileDirectory();
+            Directory.CreateDirectory(serviceRoot);
+            RejectReparsePoint(serviceRoot);
 
-            ApplyRestrictedDirectoryAcl(profileDir, ownerSid);
+            ApplyRestrictedDirectoryAcl(serviceRoot, ownerSid);
+            string? source = string.IsNullOrWhiteSpace(sourceDataDir) ? null : Path.GetFullPath(sourceDataDir);
+            if (source != null && !Directory.Exists(source)) return false;
+            var endpoint = ServerEndpoint.ReadSelection(source ?? serviceRoot);
+            string profileDir = EnsureProfileDirectory(serviceRoot, endpoint);
 
-            if (!string.IsNullOrWhiteSpace(sourceDataDir) && Directory.Exists(sourceDataDir))
+            if (source != null && !string.Equals(Path.TrimEndingDirectorySeparator(source), profileDir,
+                    StringComparison.OrdinalIgnoreCase))
             {
-                CopyFileAtomicSafe(Path.Combine(sourceDataDir, "settings.json"),
+                CopyFileAtomicSafe(Path.Combine(source, "settings.json"),
                     Path.Combine(profileDir, "settings.json"));
                 string wallpaper = WindowsWallpaperHelper.PrivacyWallpaperFileName;
-                CopyFileAtomicSafe(Path.Combine(sourceDataDir, wallpaper), Path.Combine(profileDir, wallpaper));
+                CopyFileAtomicSafe(Path.Combine(source, wallpaper), Path.Combine(profileDir, wallpaper));
 
-                string stagedSvcIdentity = Path.Combine(sourceDataDir, ServiceIdentityFileName);
-                if (File.Exists(stagedSvcIdentity))
-                {
-                    CopyFileAtomicSafe(stagedSvcIdentity, Path.Combine(profileDir, ServiceIdentityFileName));
-                    DpapiStorageHelper.SecureDeleteFile(stagedSvcIdentity);
-                }
+                string stagedSvcIdentity = Path.Combine(source, ServiceIdentityFileName);
+                if (!File.Exists(stagedSvcIdentity)) return false;
+                CopyFileAtomicSafe(stagedSvcIdentity, Path.Combine(profileDir, ServiceIdentityFileName));
+                File.Delete(stagedSvcIdentity);
 
-                DpapiStorageHelper.SecureDeleteFile(Path.Combine(profileDir, "identity.json"));
+                File.Delete(Path.Combine(profileDir, "identity.json"));
 
-                string stagedSvcSession = Path.Combine(sourceDataDir, ServiceSessionFileName);
+                string stagedSvcSession = Path.Combine(source, ServiceSessionFileName);
                 if (File.Exists(stagedSvcSession))
                 {
                     CopyFileAtomicSafe(stagedSvcSession, Path.Combine(profileDir, ServiceSessionFileName));
-                    DpapiStorageHelper.SecureDeleteFile(stagedSvcSession);
+                    File.Delete(stagedSvcSession);
+                }
+                else
+                {
+                    File.Delete(Path.Combine(profileDir, ServiceSessionFileName));
                 }
             }
 
+            endpoint.WriteSelection(serviceRoot);
             using (var key = Registry.LocalMachine.CreateSubKey(RegistryKeyPath, writable: true))
             {
                 if (key == null) return false;
-                key.SetValue(RegistryDataDirValue, profileDir, RegistryValueKind.String);
+                key.SetValue(RegistryDataDirValue, serviceRoot, RegistryValueKind.String);
                 key.SetValue(RegistryEnabledValue, 1, RegistryValueKind.DWord);
             }
 
@@ -254,10 +264,7 @@ public static partial class ServiceAutoStartHelper
 
             SignalEventByName(ServiceHostStopEventName);
 
-            string profileDir = GetServiceProfileDirectory();
-            DpapiStorageHelper.SecureDeleteFile(Path.Combine(profileDir, ServiceSessionFileName));
-            DpapiStorageHelper.SecureDeleteFile(Path.Combine(profileDir, ServiceIdentityFileName));
-            DpapiStorageHelper.SecureDeleteFile(Path.Combine(profileDir, "identity.json"));
+            RemoveProfileCredentials(GetServiceProfileDirectory());
 
             return true;
         }
@@ -267,81 +274,101 @@ public static partial class ServiceAutoStartHelper
         }
     }
 
-    public static void SyncProfileFileToService(string sourceFilePath, string targetFileName)
+    public static void SelectServer(ServerEndpoint endpoint)
     {
         if (!IsServiceAutoStartEnabled()) return;
-        if (string.IsNullOrWhiteSpace(sourceFilePath) || !File.Exists(sourceFilePath)) return;
-
-        try
-        {
-            string profileDir = GetServiceProfileDirectory();
-            if (!Directory.Exists(profileDir)) return;
-            CopyFileAtomicSafe(sourceFilePath, Path.Combine(profileDir, targetFileName));
-        }
-        catch
-        {
-        }
+        string root = GetServiceProfileDirectory();
+        EnsureProfileDirectory(root, endpoint);
+        endpoint.WriteSelection(root);
+        SignalServiceHostYield(force: true);
     }
 
-    public static void WriteServiceIdentityBytes(byte[] protectedBytes)
+    public static void SyncProfileFileToService(string sourceFilePath, string targetFileName, ServerEndpoint endpoint)
     {
-        if (!IsServiceAutoStartEnabled()) return;
-        try
-        {
-            string profileDir = GetServiceProfileDirectory();
-            if (!Directory.Exists(profileDir)) return;
-            string target = Path.Combine(profileDir, ServiceIdentityFileName);
-            DpapiStorageHelper.WriteBytesAtomic(target, protectedBytes);
-            DpapiStorageHelper.SecureDeleteFile(Path.Combine(profileDir, "identity.json"));
-        }
-        catch
-        {
-        }
+        if (targetFileName != "settings.json" && targetFileName != WindowsWallpaperHelper.PrivacyWallpaperFileName)
+            throw new ArgumentException("Unexpected service profile filename.", nameof(targetFileName));
+        MirrorToEnabledService(endpoint, directory => CopyFileAtomicSafe(sourceFilePath, Path.Combine(directory, targetFileName)));
     }
 
-    public static void RemoveServiceIdentityFile()
+    public static void WriteServiceIdentityBytes(byte[] protectedBytes, ServerEndpoint endpoint)
     {
-        try
+        MirrorToEnabledService(endpoint, directory =>
         {
-            string profileDir = GetServiceProfileDirectory();
-            DpapiStorageHelper.SecureDeleteFile(Path.Combine(profileDir, ServiceIdentityFileName));
-            DpapiStorageHelper.SecureDeleteFile(Path.Combine(profileDir, "identity.json"));
-        }
-        catch
-        {
-        }
+            DpapiStorageHelper.WriteBytesAtomic(Path.Combine(directory, ServiceIdentityFileName), protectedBytes);
+            File.Delete(Path.Combine(directory, "identity.json"));
+        });
     }
 
-    public static void WriteServiceSessionBytes(byte[] protectedBytes)
+    public static void WriteServiceSessionBytes(byte[] protectedBytes, ServerEndpoint endpoint)
+    {
+        MirrorToEnabledService(endpoint, directory =>
+            DpapiStorageHelper.WriteBytesAtomic(Path.Combine(directory, ServiceSessionFileName), protectedBytes));
+    }
+
+    // A desktop user can run the app without owning the machine's unattended profile.
+    private static void MirrorToEnabledService(ServerEndpoint endpoint, Action<string> write)
     {
         if (!IsServiceAutoStartEnabled()) return;
         try
         {
-            string profileDir = GetServiceProfileDirectory();
-            if (!Directory.Exists(profileDir)) return;
-            string target = Path.Combine(profileDir, ServiceSessionFileName);
-            string tmp = target + ".tmp";
-            File.WriteAllBytes(tmp, protectedBytes);
-            File.Move(tmp, target, overwrite: true);
+            write(EnsureProfileDirectory(GetServiceProfileDirectory(), endpoint));
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            Trace.TraceWarning("Could not sync the unattended profile: {0}", ex.Message);
         }
     }
 
-    public static void RemoveServiceSessionFile()
+    public static void RemoveServiceSessionFile(ServerEndpoint endpoint)
     {
-        try
+        string root = GetServiceProfileDirectory();
+        string directory = endpoint.GetProfileDirectory(root);
+        if (!Directory.Exists(directory)) return;
+        EnsureProfileDirectory(root, endpoint);
+        File.Delete(Path.Combine(directory, ServiceSessionFileName));
+    }
+
+    private static string EnsureProfileDirectory(string root, ServerEndpoint endpoint)
+    {
+        RejectReparsePoint(root);
+        string directory = endpoint.GetProfileDirectory(root);
+        if (!string.Equals(directory, root, StringComparison.OrdinalIgnoreCase))
         {
-            string profileDir = GetServiceProfileDirectory();
-            string target = Path.Combine(profileDir, ServiceSessionFileName);
-            if (File.Exists(target))
-            {
-                File.Delete(target);
-            }
+            string instances = Path.GetDirectoryName(directory)!;
+            Directory.CreateDirectory(instances);
+            RejectReparsePoint(instances);
+            Directory.CreateDirectory(directory);
+            RejectReparsePoint(directory);
         }
-        catch
+        return directory;
+    }
+
+    private static void RejectReparsePoint(string directory)
+    {
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Unexpected reparse point in the service profile.");
+    }
+
+    private static void RemoveProfileCredentials(string root)
+    {
+        if (!Directory.Exists(root)) return;
+        RejectReparsePoint(root);
+        RemoveCredentials(root);
+        var instances = new DirectoryInfo(Path.Combine(root, "instances"));
+        if (!instances.Exists) return;
+        RejectReparsePoint(instances.FullName);
+        foreach (var profile in instances.EnumerateDirectories())
         {
+            if (profile.Name.Length != 64 || !profile.Name.All(char.IsAsciiHexDigitLower)) continue;
+            RejectReparsePoint(profile.FullName);
+            RemoveCredentials(profile.FullName);
+        }
+
+        static void RemoveCredentials(string directory)
+        {
+            File.Delete(Path.Combine(directory, ServiceSessionFileName));
+            File.Delete(Path.Combine(directory, ServiceIdentityFileName));
+            File.Delete(Path.Combine(directory, "identity.json"));
         }
     }
 
@@ -457,9 +484,16 @@ public static partial class ServiceAutoStartHelper
     private static void CopyFileAtomicSafe(string src, string dst)
     {
         if (!File.Exists(src)) return;
-        string tmp = dst + ".tmp";
-        File.Copy(src, tmp, overwrite: true);
-        File.Move(tmp, dst, overwrite: true);
+        string tmp = dst + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.Copy(src, tmp);
+            File.Move(tmp, dst, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(tmp);
+        }
     }
 
     private static void ApplyRestrictedDirectoryAcl(string dirPath, string? ownerSid)
@@ -481,7 +515,8 @@ public static partial class ServiceAutoStartHelper
             WindowStyle = ProcessWindowStyle.Hidden
         };
         using var proc = Process.Start(psi);
-        proc?.WaitForExit(5000);
+        if (proc == null || !proc.WaitForExit(5000) || proc.ExitCode != 0)
+            throw new IOException("Could not restrict permissions on the service profile.");
     }
 
     private sealed class NativeHandleGuard(IntPtr handle) : IDisposable
