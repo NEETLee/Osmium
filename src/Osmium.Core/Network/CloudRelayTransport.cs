@@ -178,46 +178,7 @@ public sealed class CloudRelayTransport : IDisposable
             ok = await ready.Task;
         }
 
-        if (ok && _nativeTransport != IntPtr.Zero)
-        {
-            _ = Task.Run(WatchForDirectPromotionAsync);
-        }
-
         return ok;
-    }
-
-    private async Task WatchForDirectPromotionAsync()
-    {
-        try
-        {
-            while (!_cts.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
-            {
-                await Task.Delay(2000, _cts.Token);
-                if (_cts.IsCancellationRequested || Volatile.Read(ref _disposed) != 0) return;
-                int route = NativeMethods.Osmium_GetTransportRoute(_nativeTransport);
-                if (route >= 1 && route <= 3)
-                {
-                    await Task.Delay(3000, _cts.Token);
-                    if (Volatile.Read(ref _disposed) == 0)
-                    {
-                        _log.Info(
-                            $"CloudRelayTransport ({EndpointLabel}): native transport promoted to direct P2P (route={route}); releasing relay WebSocket");
-                        Dispose();
-                    }
-
-                    return;
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (DllNotFoundException)
-        {
-        }
-        catch
-        {
-        }
     }
 
     private async Task FollowAllocationsAsync(SignalingClient signaling, RelayFallbackEventArgs first,
@@ -478,8 +439,9 @@ public sealed class CloudRelayTransport : IDisposable
                 _authenticatedRouteId = allocation.RouteId;
             }
 
-            if (_sendDelegate == null)
+            bool BindNative()
             {
+                if (_sendDelegate != null) return true;
                 _sendDelegate = OnNativeSendRelay;
                 if (NativeMethods.Osmium_EnableTransportRelay(
                         _nativeTransport,
@@ -492,9 +454,10 @@ public sealed class CloudRelayTransport : IDisposable
                     _log.Warn("Osmium_EnableTransportRelay returned 0");
                     return false;
                 }
+                return true;
             }
 
-            _recvTask = Task.Run(() => ReceiveLoopAsync(connectionLifetime));
+            _recvTask = Task.Run(() => ReceiveLoopAsync(BindNative, connectionLifetime));
             _sendTask = Task.Run(async () =>
             {
                 try
@@ -876,7 +839,7 @@ public sealed class CloudRelayTransport : IDisposable
         }
     }
 
-    private async Task ReceiveLoopAsync(CancellationToken ct)
+    private async Task ReceiveLoopAsync(Func<bool> bindNative, CancellationToken ct)
     {
         byte[] recvBuf = new byte[65536];
         using var frameMs = new MemoryStream(65536);
@@ -899,7 +862,7 @@ public sealed class CloudRelayTransport : IDisposable
                     {
                         if (_authenticatedRouteId != null &&
                             (!_peerReadyTcs.Task.IsCompletedSuccessfully || !_peerReadyTcs.Task.Result)) return;
-                        _peerReadyTcs.TrySetResult(true);
+                        if (!CompletePeerReady(bindNative)) return;
                         Interlocked.Increment(ref _diagRxBatches);
                         RecordReceivedBatch(result.Count);
                         if (Volatile.Read(ref _disposed) == 0)
@@ -916,7 +879,7 @@ public sealed class CloudRelayTransport : IDisposable
                     else if (result.MessageType == WebSocketMessageType.Text && result.Count > 0)
                     {
                         string text = Encoding.UTF8.GetString(recvBuf, 0, result.Count);
-                        HandleControlText(text);
+                        HandleControlText(text, bindNative);
                     }
 
                     continue;
@@ -970,7 +933,7 @@ public sealed class CloudRelayTransport : IDisposable
                     if (frameMs.Length > 0)
                     {
                         string text = Encoding.UTF8.GetString(frameMs.GetBuffer(), 0, (int)frameMs.Length);
-                        HandleControlText(text);
+                        HandleControlText(text, bindNative);
                     }
 
                     continue;
@@ -980,7 +943,7 @@ public sealed class CloudRelayTransport : IDisposable
                 {
                     if (_authenticatedRouteId != null &&
                         (!_peerReadyTcs.Task.IsCompletedSuccessfully || !_peerReadyTcs.Task.Result)) return;
-                    _peerReadyTcs.TrySetResult(true);
+                    if (!CompletePeerReady(bindNative)) return;
                     Interlocked.Increment(ref _diagRxBatches);
                     RecordReceivedBatch((int)frameMs.Length);
                     if (Volatile.Read(ref _disposed) == 0)
@@ -1043,7 +1006,14 @@ public sealed class CloudRelayTransport : IDisposable
             $"CloudRelay diag ({EndpointLabel}): txBytes={txBytes}, rxBytes={rxBytes} (batches={rxBatches}), qVidB={qBytes}, flow={Volatile.Read(ref _flowControl)}, inFlight={(_isHost && Volatile.Read(ref _flowControl) ? _sendWindow.InFlight : 0)}, maxSendMs={maxSendMs}, dropP={dropP}, evictKey={evictK}, rxOverflow={ov}, pushFail={pushFails}");
     }
 
-    private void HandleControlText(string text)
+    private bool CompletePeerReady(Func<bool> bindNative)
+    {
+        if (_peerReadyTcs.Task.IsCompletedSuccessfully) return _peerReadyTcs.Task.Result;
+        _peerReadyTcs.TrySetResult(Volatile.Read(ref _disposed) == 0 && bindNative());
+        return _peerReadyTcs.Task.Result;
+    }
+
+    private void HandleControlText(string text, Func<bool> bindNative)
     {
         try
         {
@@ -1056,7 +1026,7 @@ public sealed class CloudRelayTransport : IDisposable
                                                       readyRoute.GetString() != _authenticatedRouteId)) return;
                 Volatile.Write(ref _flowControl,
                     root.TryGetProperty("flowControl", out var flow) && flow.ValueKind == JsonValueKind.True);
-                _peerReadyTcs.TrySetResult(true);
+                CompletePeerReady(bindNative);
             }
             else if (_isHost && Volatile.Read(ref _flowControl) && type.GetString() == "relay_ack" &&
                      root.TryGetProperty("bytes", out var bytes) && bytes.TryGetInt64(out long received) &&

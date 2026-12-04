@@ -1099,7 +1099,7 @@
                                                               ShowIcon="False">
                                         <NumberBox x:Name="AdvRelayUpgradeDelayBox"
                                                    Style="{StaticResource OsmiumRowNumberBoxStyle}"
-                                                   Minimum="5" Maximum="120" SmallChange="1"
+                                                   Minimum="1" Maximum="120" SmallChange="1"
                                                    ValueChanged="AdvancedNumberBox_ValueChanged" />
                                     </controls:SettingsRowCard>
 

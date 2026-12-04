@@ -20,6 +20,7 @@ class _Signaling extends SignalingClient {
   final incoming = StreamController<IncomingConnectEvent>.broadcast();
   final proofs = StreamController<(String, String, String)>.broadcast();
   final bridges = StreamController<BridgeReadyEvent>.broadcast();
+  final relays = StreamController<RelayFallbackEvent>.broadcast();
   final extReplies =
       StreamController<ExtendedDisplayInviteReplyEvent>.broadcast();
   final sent = StreamController<Map<String, dynamic>>.broadcast();
@@ -35,6 +36,8 @@ class _Signaling extends SignalingClient {
   Stream<(String, String, String)> get hostAuthStream => proofs.stream;
   @override
   Stream<BridgeReadyEvent> get bridgeReadyStream => bridges.stream;
+  @override
+  Stream<RelayFallbackEvent> get relayFallbackStream => relays.stream;
   @override
   Stream<ExtendedDisplayInviteReplyEvent>
   get extendedDisplayInviteReplyStream => extReplies.stream;
@@ -52,6 +55,7 @@ class _Signaling extends SignalingClient {
     unawaited(incoming.close());
     unawaited(proofs.close());
     unawaited(bridges.close());
+    unawaited(relays.close());
     unawaited(extReplies.close());
     super.dispose();
   }
@@ -432,6 +436,7 @@ void main() {
     final engine = _Engine();
     final createdSlots = <(int, int, int, int)>[];
     final stoppedHosts = <int>[];
+    var relayUnavailable = false;
     final host = HostSessionController(
       signaling,
       engine,
@@ -439,7 +444,10 @@ void main() {
       () => const OsmiumSettings(),
       createTransport: (_, _) async => (20, '[{"type":"host"}]'),
       createLocalTransport: () async => (20, '[]'),
-      punchPeer: (_, _, _) async => true,
+      punchPeer: (_, _, _) async {
+        expect(relayUnavailable, isTrue);
+        return true;
+      },
       createVirtualDisplay: ({
         required int slotId,
         required int width,
@@ -502,6 +510,9 @@ void main() {
     final confirmed = signaling.sent.stream.firstWhere(
       (m) => m['type'] == 'session_confirm',
     );
+    final relayRequested = signaling.sent.stream.firstWhere(
+      (m) => m['type'] == 'relay_fallback',
+    );
     signaling.bridges.add(
       const BridgeReadyEvent(
         sessionId: sid,
@@ -512,6 +523,16 @@ void main() {
         relayToken: '',
         relayPath: '/relay',
         kcpEnabled: true,
+      ),
+    );
+    expect((await relayRequested)['sessionId'], sid);
+    relayUnavailable = true;
+    signaling.relays.add(
+      const RelayFallbackEvent(
+        sessionId: sid,
+        relayToken: '',
+        relayPath: '',
+        unavailable: true,
       ),
     );
     await confirmed;

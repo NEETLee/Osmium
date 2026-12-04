@@ -65,7 +65,8 @@ namespace osmium::proto
         HostGamepadRumble = 0x43,
         ChatData = 0x44,
         KcpSegment = 0x50,
-        P2pUpgradeControl = 0x51
+        P2pUpgradeControl = 0x51,
+        P2pPathProbe = 0x52
     };
 
     enum class VideoCodecId : uint8_t
@@ -87,13 +88,18 @@ namespace osmium::proto
     constexpr uint8_t kPeerCapInputStateSync = 0x40;
     constexpr uint8_t kPeerCapP2pUpgrade = 0x20;
     constexpr uint8_t kPeerCapGamepadRumble = 0x10;
-    constexpr uint8_t kLocalPeerCaps = kPeerCapVideoFec | kPeerCapInputStateSync | kPeerCapP2pUpgrade;
+    constexpr uint8_t kPeerCapAdaptiveRoute = 0x08;
+    constexpr uint8_t kLocalPeerCaps = kPeerCapVideoFec | kPeerCapInputStateSync | kPeerCapP2pUpgrade |
+        kPeerCapAdaptiveRoute;
 
     enum class P2pUpgradeOp : uint8_t
     {
         Offer = 1,
         Answer = 2,
-        Decline = 3
+        Decline = 3,
+        RelayKeepalive = 4,
+        ReturnToRelay = 5,
+        ProbeReady = 6
     };
 
     constexpr uint8_t kAudioFlagStreamStart = 0x01;
@@ -300,6 +306,14 @@ namespace osmium::proto
         uint16_t roundId;
         uint8_t probeToken[16];
         uint16_t jsonLen;
+    };
+
+    struct P2pPathProbePayload
+    {
+        AppPacketHeader hdr;
+        uint16_t sample;
+        uint8_t ready;
+        uint8_t padding[1093];
     };
 
     struct InputGamepadPayload

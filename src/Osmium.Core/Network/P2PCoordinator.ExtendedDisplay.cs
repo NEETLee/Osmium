@@ -509,27 +509,31 @@ public sealed partial class P2PCoordinator : IDisposable
                                        bridge.CandidatesJson == "[]";
                 int maxDirectAttempts = GetEffectiveP2pMaxAttempts();
                 int p2pPunchTimeoutMs = GetEffectiveP2pPunchTimeoutMs();
-                int punchOk = 0;
-                for (int attempt = 1; !skipDirectVideo && attempt <= maxDirectAttempts; attempt++)
+                async Task<bool> TryDirectVideoAsync()
                 {
-                    if (attempt > 1)
+                    int punchOk = 0;
+                    for (int attempt = 1; !skipDirectVideo && attempt <= maxDirectAttempts; attempt++)
                     {
-                        try
+                        if (attempt > 1)
                         {
-                            await _signaling.SendBridgeCandidatesAsync(args.SessionId, localCandidatesJson, "[]");
+                            try
+                            {
+                                await _signaling.SendBridgeCandidatesAsync(args.SessionId, localCandidatesJson, "[]");
+                            }
+                            catch
+                            {
+                            }
                         }
-                        catch
-                        {
-                        }
-                    }
 
-                    long attemptStartMs = Environment.TickCount64;
-                    epSb.Clear();
-                    punchOk = await Task.Run(() => NativeMethods.Osmium_ConnectPeerP2P(
-                        transport, sessionToken, 2, bridge.CandidatesJson, p2pPunchTimeoutMs,
-                        out transportRoute, epSb, epSb.Capacity));
-                    if (punchOk != 0) break;
-                    if (Environment.TickCount64 - attemptStartMs < 200 || relayFallbackTcs.Task.IsCompleted) break;
+                        long attemptStartMs = Environment.TickCount64;
+                        epSb.Clear();
+                        punchOk = await Task.Run(() => NativeMethods.Osmium_ConnectPeerP2P(
+                            transport, sessionToken, 2, bridge.CandidatesJson, p2pPunchTimeoutMs,
+                            out transportRoute, epSb, epSb.Capacity));
+                        if (punchOk != 0) break;
+                        if (Environment.TickCount64 - attemptStartMs < 200 || relayFallbackTcs.Task.IsCompleted) break;
+                    }
+                    return punchOk != 0;
                 }
 
                 NativeMethods.Osmium_SetTransportEncryption(transport, hostEncrypt ? 1 : 0);
@@ -542,7 +546,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 {
                     try
                     {
-                        if (!skipDirectVideo || string.IsNullOrWhiteSpace(bridge.RelayToken))
+                        if (string.IsNullOrWhiteSpace(bridge.RelayToken))
                         {
                             await _signaling.SendRelayFallbackAsync(args.SessionId);
                         }
@@ -596,7 +600,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     return true;
                 }
 
-                if (punchOk == 0 && !await SwitchToRelayAsync())
+                if (!await SwitchToRelayAsync() && !await TryDirectVideoAsync())
                 {
                     return;
                 }

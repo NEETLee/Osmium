@@ -839,6 +839,7 @@ namespace
         int32_t activeFps = 60;
         int32_t configuredBitrateKbps = 20000;
         int32_t effectiveBitrateKbps = 20000;
+        int32_t previousRoute = ctx->transport->GetTransportRoute();
         bool pipelineInitialized = false;
         uint64_t lastFeedbackSeq = 0;
         uint64_t lastFeedbackMs = 0;
@@ -1174,7 +1175,29 @@ namespace
             }
 
             uint64_t nowMs = NowMillis();
-
+            const int32_t route = ctx->transport->GetTransportRoute();
+            if (route != previousRoute)
+            {
+                previousRoute = route;
+                baselineRttMs = highRttSevereStreak = highRttMildStreak = 0;
+                wanLossEpisodeKbps = 0;
+                wanLossEpisodePermille = wanPathLossPermille = 0;
+                lastFeedbackSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
+                cleanSinceMs = 0;
+                lastBitrateBumpMs = lastCongestionCutMs = nowMs;
+                wanPacer.nextSendUs = loopStartUs;
+                ctx->congestionLevel.store(0, std::memory_order_relaxed);
+                if (route == static_cast<int32_t>(TransportRoute::P2pIPv4) ||
+                    route == static_cast<int32_t>(TransportRoute::PublicIPv6))
+                {
+                    effectiveBitrateKbps = std::min(configuredBitrateKbps, video::kWanStartBitrateKbps);
+                    ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
+                }
+                ctx->encoder.ForceKeyFrame();
+                std::lock_guard<std::mutex> kl(ctx->keyNackMutex);
+                ctx->pendingKeyNacks.clear();
+                ctx->lastKeyCache = {};
+            }
 
             {
                 std::deque<HostSessionContext::PendingKeyNackRequest> nacksToServe;
@@ -1279,7 +1302,6 @@ namespace
                 }
             }
 
-            const int32_t route = ctx->transport->GetTransportRoute();
             const bool relayRoute = route == static_cast<int32_t>(TransportRoute::CloudRelay);
             const bool lanRoute = route == static_cast<int32_t>(TransportRoute::LanIPv4);
             const bool wanP2pRoute = !lanRoute && !relayRoute;
@@ -3997,13 +4019,14 @@ namespace
                 requestIdrBackoff(nowMs, rttMs);
             }
 
+            const bool reassemblyStalled = !hasFrame && video::IsVideoReassemblyStalled(
+                nowMs, ctx->lastRenderOkMs.load(std::memory_order_relaxed),
+                ctx->lastRecvVideoChunkMs.load(std::memory_order_relaxed), rttMs);
+            ctx->transport->SetVideoReassemblyStalled(reassemblyStalled);
             if (!hasFrame)
             {
                 ctx->decoder.RepaintIfResized();
                 const bool linkIsBack = lastRx != 0 && lastRx <= nowMs && nowMs - lastRx < 1000ULL;
-                const bool reassemblyStalled = video::IsVideoReassemblyStalled(
-                    nowMs, ctx->lastRenderOkMs.load(std::memory_order_relaxed),
-                    ctx->lastRecvVideoChunkMs.load(std::memory_order_relaxed), rttMs);
                 if (!hasRenderedFirstFrame || gateWaiting || (needsVideoAfterLinkGap && linkIsBack) ||
                     reassemblyStalled)
                 {

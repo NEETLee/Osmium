@@ -671,9 +671,9 @@ public sealed partial class P2PCoordinator : IDisposable
                                            bridge.CandidatesJson == "[]";
                     int maxDirectAttempts = GetEffectiveP2pMaxAttempts();
                     int p2pPunchTimeoutMs = GetEffectiveP2pPunchTimeoutMs();
-                    int punchOk = 0;
-                    try
+                    async Task<bool> TryDirectVideoAsync()
                     {
+                        int punchOk = 0;
                         for (int attempt = 1; !skipDirectVideo && attempt <= maxDirectAttempts; attempt++)
                         {
                             if (attempt > 1)
@@ -712,10 +712,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                 break;
                             }
                         }
-                    }
-                    finally
-                    {
-                        videoPunchDoneTcs.TrySetResult(punchOk != 0);
+                        return punchOk != 0;
                     }
 
                     NativeMethods.Osmium_SetTransportEncryption(transport, hostEncrypt ? 1 : 0);
@@ -728,7 +725,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     {
                         try
                         {
-                            if (!skipDirectVideo || string.IsNullOrWhiteSpace(bridge.RelayToken))
+                            if (string.IsNullOrWhiteSpace(bridge.RelayToken))
                             {
                                 await _signaling.SendRelayFallbackAsync(args.SessionId);
                             }
@@ -785,15 +782,28 @@ public sealed partial class P2PCoordinator : IDisposable
                         return true;
                     }
 
-                    if (punchOk == 0)
+                    bool connected;
+                    bool punched = false;
+                    try
                     {
-                        if (!await SwitchHostToCloudRelayAsync())
+                        connected = await SwitchHostToCloudRelayAsync();
+                        if (!connected)
                         {
-                            _log.Warn(skipDirectVideo
-                                ? $"Host failed to connect to Cloud Relay for {args.ClientDeviceId}"
-                                : $"Host failed both direct P2P and Cloud Relay for {args.ClientDeviceId}");
-                            return;
+                            punched = await TryDirectVideoAsync();
+                            connected = punched;
                         }
+                    }
+                    finally
+                    {
+                        videoPunchDoneTcs.TrySetResult(punched);
+                    }
+
+                    if (!connected)
+                    {
+                        _log.Warn(skipDirectVideo
+                            ? $"Host failed to connect to Cloud Relay for {args.ClientDeviceId}"
+                            : $"Host failed both direct P2P and Cloud Relay for {args.ClientDeviceId}");
+                        return;
                     }
 
                     bool effectiveKcp = bridge.KcpEnabled && transportRoute != 4 && GetEffectiveKcpAllowed();

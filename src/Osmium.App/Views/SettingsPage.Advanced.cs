@@ -76,7 +76,7 @@ public sealed partial class SettingsPage : Page
         AdvKcpWndSizeBox.Value = Math.Clamp(s.AdvKcpWndSize, 32, 512);
 
         AdvRelayAutoUpgradeSwitch.IsOn = s.AdvRelayAutoUpgradeP2p;
-        AdvRelayUpgradeDelayBox.Value = Math.Clamp(s.AdvRelayUpgradeInitialDelaySec, 5, 120);
+        AdvRelayUpgradeDelayBox.Value = Math.Clamp(s.AdvRelayUpgradeInitialDelaySec, 1, 120);
         AdvRelayUpgradeIntervalBox.Value = Math.Clamp(s.AdvRelayUpgradeIntervalSec, 10, 180);
         AdvRelayMaxVideoQueueBox.Value = Math.Clamp(s.AdvRelayMaxVideoQueueKb, 128, 2048);
         AdvRelaySendWindowBox.Value = Math.Clamp(s.AdvRelaySendWindowMaxKb, 256, 4096);
@@ -275,8 +275,8 @@ public sealed partial class SettingsPage : Page
         s.AdvKcpIntervalMs = ReadClampedInt(AdvKcpIntervalBox, 10, 5, 40);
         s.AdvKcpMinRtoMs = ReadClampedInt(AdvKcpMinRtoBox, 20, 10, 100);
         s.AdvKcpWndSize = ReadClampedInt(AdvKcpWndSizeBox, 128, 32, 512);
-        s.AdvRelayUpgradeInitialDelaySec = ReadClampedInt(AdvRelayUpgradeDelayBox, 38, 5, 120);
-        s.AdvRelayUpgradeIntervalSec = ReadClampedInt(AdvRelayUpgradeIntervalBox, 45, 10, 180);
+        s.AdvRelayUpgradeInitialDelaySec = ReadClampedInt(AdvRelayUpgradeDelayBox, 1, 1, 120);
+        s.AdvRelayUpgradeIntervalSec = ReadClampedInt(AdvRelayUpgradeIntervalBox, 15, 10, 180);
         s.AdvRelayMaxVideoQueueKb = ReadClampedInt(AdvRelayMaxVideoQueueBox, 512, 128, 2048);
         s.AdvRelaySendWindowMaxKb = ReadClampedInt(AdvRelaySendWindowBox, 1024, 256, 4096);
         s.AdvRelayConnectTimeoutMs = ReadClampedInt(AdvRelayConnectTimeoutBox, 12000, 4000, 30000);

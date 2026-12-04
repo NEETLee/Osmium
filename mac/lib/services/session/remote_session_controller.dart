@@ -379,9 +379,9 @@ class RemoteSessionController extends ChangeNotifier {
   WebSocket? _relayWs;
   Timer? _relayPumpTimer;
   Timer? _relaySilenceTimer;
-  Timer? _relayPromotionTimer;
-  bool _relayPromotionPending = false;
-  bool get _isVideoOnRelay => _relayWs != null && !_relayPromotionPending;
+  Timer? _videoRouteTimer;
+  bool _videoOnDirect = false;
+  bool get _isVideoOnRelay => _relayWs != null && !_videoOnDirect;
   String _videoRelayLocation = '';
   String get videoRelayLocation => _videoRelayLocation;
   WebSocket? _audioRelayWs;
@@ -960,48 +960,51 @@ class RemoteSessionController extends ChangeNotifier {
       final skipDirectVideo =
           relayOnly || peerCandidates.isEmpty || peerCandidates == '[]';
       const maxDirectAttempts = 2;
-      var p2p = (false, 0, '');
-      for (
-        var attempt = 1;
-        !skipDirectVideo && attempt <= maxDirectAttempts;
-        attempt++
-      ) {
-        if (aborted()) return;
-        _setPhase(
-          SessionPhase.negotiatingTransport,
-          attempt == 1
-              ? '正在建立网络直连'
-              : '直连通道重试中（第$attempt/$maxDirectAttempts次）...',
-        );
-        if (attempt > 1) {
-          signaling.sendBridgeCandidates(
-            sessionId: sid,
-            candidatesJson: localCandidatesJson,
-            audioCandidatesJson: req.extendedDisplay
-                ? '[]'
-                : localAudioCandidatesJson,
-            independentAudio: !req.extendedDisplay,
+      Future<bool> tryDirectVideo() async {
+        var p2p = (false, 0, '');
+        for (
+          var attempt = 1;
+          !skipDirectVideo && attempt <= maxDirectAttempts;
+          attempt++
+        ) {
+          if (aborted()) return false;
+          _setPhase(
+            SessionPhase.negotiatingTransport,
+            attempt == 1
+                ? '正在建立网络直连'
+                : '直连通道重试中（第$attempt/$maxDirectAttempts次）...',
           );
-        }
-        final attemptStartMs = DateTime.now().millisecondsSinceEpoch;
-        p2p = await _runTransportOp(
-          transportAddr,
-          _connectPeerOp(
-            engineFactory,
+          if (attempt > 1) {
+            signaling.sendBridgeCandidates(
+              sessionId: sid,
+              candidatesJson: localCandidatesJson,
+              audioCandidatesJson: req.extendedDisplay
+                  ? '[]'
+                  : localAudioCandidatesJson,
+              independentAudio: !req.extendedDisplay,
+            );
+          }
+          final attemptStartMs = DateTime.now().millisecondsSinceEpoch;
+          p2p = await _runTransportOp(
             transportAddr,
-            sessionToken,
-            peerCandidates,
-            1800,
-          ),
-        );
-        if (aborted()) return;
-        if (p2p.$1) break;
-        final elapsedMs =
-            DateTime.now().millisecondsSinceEpoch - attemptStartMs;
-        if (elapsedMs < 200 || relayFallbackComp.isCompleted) break;
-      }
+            _connectPeerOp(
+              engineFactory,
+              transportAddr,
+              sessionToken,
+              peerCandidates,
+              1800,
+            ),
+          );
+          if (aborted()) return false;
+          if (p2p.$1) break;
+          final elapsedMs =
+              DateTime.now().millisecondsSinceEpoch - attemptStartMs;
+          if (elapsedMs < 200 || relayFallbackComp.isCompleted) break;
+        }
 
-      if (aborted()) return;
+        if (aborted()) return false;
+        return p2p.$1;
+      }
 
       engine.configureTransportCrypto(
         transport: _transportHandle!,
@@ -1012,11 +1015,11 @@ class RemoteSessionController extends ChangeNotifier {
       Future<bool> switchToRelay() async {
         _setPhase(
           SessionPhase.connectingRelay,
-          skipDirectVideo ? '正在连接云端中继' : '正在切换云端高速中继',
+          '正在连接云端中继',
         );
         RelayFallbackEvent? allocation;
         var relayToken = bridge.relayToken;
-        if (!skipDirectVideo || relayToken.trim().isEmpty) {
+        if (relayToken.trim().isEmpty) {
           signaling.sendRelayFallback(sessionId: sid);
         }
         var relayPath = bridge.relayPath;
@@ -1081,25 +1084,23 @@ class RemoteSessionController extends ChangeNotifier {
           enabled: !relayOnly,
           stunHost: relayOnly ? null : stunHost,
           stunPort: relayOnly ? 0 : stunPort,
+          initialDelayMs: 1000,
+          intervalMs: 15000,
         );
-        _startRelayPromotionWatch(
-          epoch,
-          _transportHandle!,
-          kcpEnabled: bridge.kcpEnabled,
-        );
+        _watchVideoRoute(epoch, _transportHandle!);
         return true;
       }
 
-      var usedRelay = false;
-      if (!p2p.$1) {
-        if (!await switchToRelay()) {
-          if (!aborted()) {
-            _fail(skipDirectVideo ? '云端中继连接失败' : '直连与云端中继均失败');
-          }
-          return;
+      var usedRelay = await switchToRelay();
+      if (aborted()) return;
+      if (!usedRelay && !await tryDirectVideo()) {
+        if (!aborted()) {
+          _fail(skipDirectVideo ? '云端中继连接失败' : '直连与云端中继均失败');
         }
-        usedRelay = true;
+        return;
       }
+
+      if (aborted()) return;
 
       _setPhase(SessionPhase.startingStream, '正在启动硬件低延迟解码');
       // Pre-create the Flutter texture in parallel with tunnel authentication
@@ -1339,6 +1340,7 @@ class RemoteSessionController extends ChangeNotifier {
     RelayFallbackEvent? allocation,
   }) async {
     Uri? relayUri;
+    WebSocket? opened;
     try {
       relayUri = _buildRelayUri(
         relayPath: relayPath,
@@ -1352,6 +1354,7 @@ class RemoteSessionController extends ChangeNotifier {
         await ws.close();
         return false;
       }
+      opened = ws;
       final transport = _transportHandle!;
       final transportAddr = transport.address;
       _relayWs = ws;
@@ -1361,18 +1364,20 @@ class RemoteSessionController extends ChangeNotifier {
         return false;
       }
 
-      if (!_relayBound.contains(transportAddr) &&
-          !engine.enableRelay(
-            transport: transport,
-            sessionToken16: sessionToken,
-            label: 'wss-relay',
-          )) {
-        if (identical(_relayWs, ws)) _relayWs = null;
-        await ws.close();
-        return false;
+      bool bindNative() {
+        if (!_relayBound.contains(transportAddr) &&
+            !engine.enableRelay(
+              transport: transport,
+              sessionToken16: sessionToken,
+              label: 'wss-relay',
+            )) {
+          return false;
+        }
+
+        _relayBound.add(transportAddr);
+        return true;
       }
 
-      _relayBound.add(transportAddr);
       final peerReady = Completer<bool>();
       var mediaAllowed = allocation == null;
       void ended() {
@@ -1400,14 +1405,15 @@ class RemoteSessionController extends ChangeNotifier {
                   (allocation == null || map['routeId'] == allocation.routeId)) {
                 mediaAllowed = true;
                 flowControl = map['flowControl'] == true;
-                if (!peerReady.isCompleted) peerReady.complete(true);
+                if (!peerReady.isCompleted) peerReady.complete(bindNative());
               }
             } catch (_) {}
           } else if (mediaAllowed && data is List<int>) {
             if (!peerReady.isCompleted && data.length >= 10) {
-              peerReady.complete(true);
+              peerReady.complete(bindNative());
             }
-            if (!aborted() && _transportHandle?.address == transportAddr) {
+            if (_relayBound.contains(transportAddr) &&
+                !aborted() && _transportHandle?.address == transportAddr) {
               final bytes = data is Uint8List ? data : Uint8List.fromList(data);
               engine.pushRelayBatch(transport, bytes);
               receivedBytes += bytes.length;
@@ -1478,6 +1484,12 @@ class RemoteSessionController extends ChangeNotifier {
       }
       return true;
     } catch (e) {
+      if (opened != null && identical(_relayWs, opened)) {
+        _relayPumpTimer?.cancel();
+        _relaySilenceTimer?.cancel();
+        _relayWs = null;
+        unawaited(opened.close());
+      }
       _logRelayFailure('connect', relayUri, sessionId, e);
       return false;
     }
@@ -2009,53 +2021,19 @@ class RemoteSessionController extends ChangeNotifier {
     });
   }
 
-  void _startRelayPromotionWatch(
-    int epoch,
-    Pointer<Void> transport, {
-    required bool kcpEnabled,
-  }) {
-    _relayPromotionTimer?.cancel();
-    _relayPromotionPending = false;
-    _relayPromotionTimer = Timer.periodic(const Duration(seconds: 2), (timer) {
-      if (_isStale(epoch) ||
-          _transportHandle?.address != transport.address ||
-          _relayPromotionPending) {
-        if (_isStale(epoch) ||
-            _transportHandle?.address != transport.address) {
-          timer.cancel();
-        }
+  void _watchVideoRoute(int epoch, Pointer<Void> transport) {
+    _videoRouteTimer?.cancel();
+    _videoOnDirect = false;
+    _videoRouteTimer = Timer.periodic(const Duration(milliseconds: 250), (timer) {
+      if (_isStale(epoch) || _transportHandle?.address != transport.address) {
+        timer.cancel();
         return;
       }
       final route = engine.getTransportRoute(transport);
-      if (route >= 1 && route <= 3) {
-        _relayPromotionPending = true;
-        timer.cancel();
-        _relaySilenceTimer?.cancel();
-        _relaySilenceTimer = null;
-        _videoRelayLocation = '';
-        engine.setTransportKcpEnabled(transport: transport, enabled: kcpEnabled);
-        _reliableAuxTransport = kcpEnabled;
-        applySettings(_settings, updateVideo: true);
-        unawaited(
-          Future<void>.delayed(const Duration(seconds: 3), () {
-            if (_isStale(epoch) ||
-                _transportHandle?.address != transport.address) {
-              return;
-            }
-            debugPrint(
-              '[OsmiumRelay] native transport promoted to direct P2P (route=$route); releasing relay WebSocket',
-            );
-            _videoCommunityRelay?.close();
-            _videoCommunityRelay = null;
-            _relayPumpTimer?.cancel();
-            _relayPumpTimer = null;
-            final ws = _relayWs;
-            _relayWs = null;
-            if (ws != null) unawaited(ws.close());
-            notifyListeners();
-          }),
-        );
-      }
+      final direct = route >= 1 && route <= 3;
+      if (direct == _videoOnDirect) return;
+      _videoOnDirect = direct;
+      applySettings(_settings, updateVideo: true);
     });
   }
 
@@ -2667,9 +2645,9 @@ class RemoteSessionController extends ChangeNotifier {
     _relayPumpTimer = null;
     _relaySilenceTimer?.cancel();
     _relaySilenceTimer = null;
-    _relayPromotionTimer?.cancel();
-    _relayPromotionTimer = null;
-    _relayPromotionPending = false;
+    _videoRouteTimer?.cancel();
+    _videoRouteTimer = null;
+    _videoOnDirect = false;
     _videoRelayLocation = '';
     _audioRelayPumpTimer?.cancel();
     _audioRelayPumpTimer = null;

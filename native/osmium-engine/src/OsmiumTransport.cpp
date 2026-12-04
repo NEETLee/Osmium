@@ -2756,7 +2756,9 @@ namespace osmium
             }
         }
 
-        if (!RecordReceivedSequence(seq)) return false;
+        const bool qualityProbe = wireLen > sizeof(proto::EncryptedFrameHeader) &&
+            wire[sizeof(proto::EncryptedFrameHeader)] == static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe);
+        if ((qualityProbe && !m_QualityProbe) || !RecordReceivedSequence(seq)) return false;
 
         size_t bodyLen = wireLen - sizeof(proto::EncryptedFrameHeader);
         outPlain.resize(bodyLen);
@@ -2857,6 +2859,8 @@ namespace osmium
             outPlain.resize(cbResult);
         }
 
+        if (!m_QualityProbe && !outPlain.empty() &&
+            outPlain[0] == static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe)) return false;
         if (!RecordReceivedSequence(seq))
         {
             m_LastDecryptFailStage.store(6, std::memory_order_relaxed);
@@ -2943,7 +2947,8 @@ namespace osmium
 
     bool OsmiumTransport::PushRelayPacket(const uint8_t* data, size_t len)
     {
-        if (!m_RelayMode.load(std::memory_order_acquire) || m_Closed.load() || !data || len < 8 || len > 32768)
+        if ((!m_RelayMode.load(std::memory_order_acquire) && m_DirectPromotedAt.load(std::memory_order_acquire) == 0) ||
+            m_Closed.load() || !data || len < 8 || len > 32768)
         {
             return false;
         }
@@ -2980,7 +2985,8 @@ namespace osmium
 
     bool OsmiumTransport::PushRelayBatch(const uint8_t* batchData, size_t batchLen)
     {
-        if (!m_RelayMode.load(std::memory_order_acquire) || m_Closed.load() || !batchData || batchLen < 10)
+        if ((!m_RelayMode.load(std::memory_order_acquire) && m_DirectPromotedAt.load(std::memory_order_acquire) == 0) ||
+            m_Closed.load() || !batchData || batchLen < 10)
         {
             return false;
         }
@@ -3328,10 +3334,11 @@ namespace osmium
     bool OsmiumTransport::SendRawEncrypted(
         proto::AppPacketType pktType,
         const void* payload,
-        size_t payloadLen)
+        size_t payloadLen,
+        bool forceRelay)
     {
         if (!payload || payloadLen < sizeof(proto::AppPacketHeader)) return false;
-        const bool isRelay = m_RelayMode.load(std::memory_order_acquire);
+        const bool isRelay = forceRelay || m_RelayMode.load(std::memory_order_acquire);
         const SOCKET activeSock = m_ActiveSock.load(std::memory_order_acquire);
         if (!m_Connected.load(std::memory_order_acquire) || m_Closed.load(std::memory_order_acquire) ||
             (!isRelay && activeSock == INVALID_SOCKET))
@@ -3415,7 +3422,7 @@ namespace osmium
         }
 
 
-        if (m_RelayMode.load(std::memory_order_acquire))
+        if (forceRelay || m_RelayMode.load(std::memory_order_acquire))
         {
             RelaySendFunc fn;
             {
@@ -3426,11 +3433,14 @@ namespace osmium
             {
                 return fn(wireBuf, wireLen, dropGroupId);
             }
-            if (m_RelayMode.load(std::memory_order_acquire)) return false;
+            if (forceRelay || m_RelayMode.load(std::memory_order_acquire)) return false;
         }
 
         const SOCKET sendSock = m_ActiveSock.load(std::memory_order_acquire);
         if (sendSock == INVALID_SOCKET || m_Closed.load(std::memory_order_acquire)) return false;
+
+        if (pktType == proto::AppPacketType::VideoChunk &&
+            payloadLen > sizeof(proto::VideoChunkHeader) + proto::kMaxLanVideoChunkPayload) return false;
 
         if (m_UdpConnected.load(std::memory_order_acquire))
         {
@@ -3532,6 +3542,8 @@ namespace osmium
     {
         if (m_Closed.load()) return -1;
 
+        if (m_RelayMode.load(std::memory_order_acquire)) TickDirectPath();
+
         if (!m_RelayMode.load(std::memory_order_acquire) && m_KcpActive.load(std::memory_order_acquire))
         {
             std::lock_guard<std::mutex> kl(m_KcpMutex);
@@ -3605,6 +3617,12 @@ namespace osmium
                     continue;
                 }
 
+                if (!m_RelayMode.load(std::memory_order_acquire) &&
+                    pkt.size() != sizeof(proto::EncryptedFrameHeader) + sizeof(proto::P2pUpgradeHeader))
+                {
+                    recyclePkt(pkt);
+                    continue;
+                }
                 bool decoded = false;
                 if (m_EncryptionEnabled.load(std::memory_order_acquire))
                 {
@@ -3623,11 +3641,15 @@ namespace osmium
                         HandleUpgradeControl(outPlaintext.data(), outPlaintext.size());
                         continue;
                     }
-                    return static_cast<int>(outPlaintext.size());
+                    if (m_RelayMode.load(std::memory_order_acquire))
+                        return static_cast<int>(outPlaintext.size());
                 }
             }
             if (m_Closed.load()) return -1;
         }
+
+        TickDirectPath();
+        if (m_RelayMode.load(std::memory_order_acquire)) return 0;
 
         const SOCKET activeSock = m_ActiveSock.load(std::memory_order_acquire);
         if (activeSock == INVALID_SOCKET) return -1;
@@ -3871,6 +3893,7 @@ namespace osmium
         if (m_Closed.load(std::memory_order_acquire)) return;
         if (!m_RelayMode.load(std::memory_order_acquire)) return;
         if (m_LocalRole != proto::PeerRole::Client) return;
+        if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0) return;
 
         std::lock_guard<std::mutex> lock(m_UpgradeMutex);
         if (!m_UpgradeEnabled || m_UpgradeStop || m_UpgradeDeclined || m_UpgradeThread.joinable()) return;
@@ -3907,9 +3930,9 @@ namespace osmium
         proto::P2pUpgradeOp op,
         uint16_t roundId,
         const uint8_t probeToken[16],
-        const std::string& candidatesJson)
+        const std::string& candidatesJson, bool standby)
     {
-        if (m_Closed.load(std::memory_order_acquire) || !m_RelayMode.load(std::memory_order_acquire)) return false;
+        if (m_Closed.load(std::memory_order_acquire) || (!standby && !m_RelayMode.load(std::memory_order_acquire))) return false;
         const size_t jsonBytes = (std::min<size_t>)(candidatesJson.size(), 4096U);
         std::vector<uint8_t> buf(sizeof(proto::P2pUpgradeHeader) + jsonBytes, 0);
         auto* hdr = reinterpret_cast<proto::P2pUpgradeHeader*>(buf.data());
@@ -3920,10 +3943,10 @@ namespace osmium
         if (probeToken) memcpy(hdr->probeToken, probeToken, 16);
         hdr->jsonLen = static_cast<uint16_t>(jsonBytes);
         if (jsonBytes > 0) memcpy(buf.data() + sizeof(proto::P2pUpgradeHeader), candidatesJson.data(), jsonBytes);
-        return SendRawEncrypted(proto::AppPacketType::P2pUpgradeControl, buf.data(), buf.size());
+        return SendRawEncrypted(proto::AppPacketType::P2pUpgradeControl, buf.data(), buf.size(), standby);
     }
 
-    bool OsmiumTransport::VerifyProbeDirectEncrypted(OsmiumTransport& probe, proto::PeerRole role, int timeoutMs)
+    bool OsmiumTransport::VerifyProbeDirectEncrypted(OsmiumTransport& probe)
     {
         uint8_t keyCopy[32]{};
         bool hasKey = false;
@@ -3947,36 +3970,78 @@ namespace osmium
         }
         SecureZeroMemory(keyCopy, sizeof(keyCopy));
 
-        const proto::AppPacketType txType =
-            (role == proto::PeerRole::Client) ? proto::AppPacketType::Ping : proto::AppPacketType::Pong;
-        proto::PingPongPayload ping{};
-        ping.hdr.type = static_cast<uint8_t>(txType);
-        ping.timestampUs = NowMicros();
+        probe.m_QualityProbe = true;
+        const bool passed = relaypath::VerifyProbe(
+            [] { return NowMillis(); },
+            [&](const proto::P2pPathProbePayload& sample)
+            {
+                probe.SendRawEncrypted(proto::AppPacketType::P2pPathProbe, &sample, sizeof(sample));
+            },
+            [&](std::vector<uint8_t>& received) { return probe.ReceiveEncrypted(received, 4); },
+            [&] { return m_Closed.load(std::memory_order_acquire); });
+        OSM_LOG_INFO("Direct media-sized probe: %s", passed ? "passed" : "failed; keeping relay");
+        return passed;
+    }
 
-        const uint64_t deadline = NowMillis() + static_cast<uint64_t>((std::max)(150, timeoutMs));
-        uint64_t lastTxMs = 0;
-        std::vector<uint8_t> rxBuf;
-        while (!m_Closed.load(std::memory_order_acquire) && NowMillis() < deadline)
+    bool OsmiumTransport::ConfirmProbeOnRelay(uint16_t round, const uint8_t token[16])
+    {
+        if (!SendUpgradeControl(proto::P2pUpgradeOp::ProbeReady, round, token, "")) return false;
+        std::unique_lock<std::mutex> lock(m_UpgradeMutex);
+        const auto peerReady = [this, round, token]
         {
-            const uint64_t now = NowMillis();
-            if (lastTxMs == 0 || now - lastTxMs >= 35ULL)
+            return m_PeerProbeReadyRound == round && std::memcmp(m_PeerProbeReadyToken, token, 16) == 0;
+        };
+        m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(1000), [&]
+        {
+            return m_UpgradeStop || m_UpgradeDeclined || peerReady();
+        });
+        return !m_UpgradeStop && !m_UpgradeDeclined && peerReady();
+    }
+
+    void OsmiumTransport::TickDirectPath()
+    {
+        const uint64_t promotedAt = m_DirectPromotedAt.load(std::memory_order_acquire);
+        if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0 ||
+            (promotedAt == 0 && !m_RelayMode.load(std::memory_order_acquire))) return;
+
+        const uint64_t now = NowMillis();
+        if (now - m_LastStandbyTxMs >= relaypath::kStandbyKeepaliveMs)
+        {
+            m_LastStandbyTxMs = now;
+            SendUpgradeControl(proto::P2pUpgradeOp::RelayKeepalive, 0, m_SessionToken, "", true);
+        }
+
+        if (promotedAt == 0 || m_RelayMode.load(std::memory_order_acquire)) return;
+
+        const auto lastDirect = m_LastAuthRxMs.load(std::memory_order_relaxed);
+        if (m_DirectHealth.ShouldReturn(now, promotedAt, lastDirect, m_LastStandbyRxMs,
+                                        m_RecentLossX100.load(std::memory_order_relaxed),
+                                        m_VideoReassemblyStalled.load(std::memory_order_relaxed)) &&
+            SendUpgradeControl(proto::P2pUpgradeOp::ReturnToRelay, 0, m_SessionToken, "", true))
+        {
+            ReturnToRelay();
+        }
+    }
+
+    void OsmiumTransport::ReturnToRelay()
+    {
+        bool changed;
+        {
+            std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+            m_UpgradeDeclined = true;
+            changed = m_DirectPromotedAt.load(std::memory_order_acquire) != 0;
+            if (changed)
             {
-                lastTxMs = now;
-                ping.hostTimeUs = NowMicros();
-                probe.SendRawEncrypted(txType, &ping, sizeof(ping));
-            }
-            const int n = probe.ReceiveEncrypted(rxBuf, 25);
-            if (n > 0)
-            {
-                for (int i = 0; i < 3; ++i)
-                {
-                    if (i > 0) Sleep(12);
-                    probe.SendRawEncrypted(txType, &ping, sizeof(ping));
-                }
-                return true;
+                m_RelayMode.store(true, std::memory_order_release);
+                m_DirectPromotedAt.store(0, std::memory_order_release);
+                m_Route.store(static_cast<int32_t>(TransportRoute::CloudRelay), std::memory_order_release);
             }
         }
-        return false;
+        m_UpgradeCv.notify_all();
+        if (!changed) return;
+        StopKcp();
+        m_RelayRecvCv.notify_all();
+        OSM_LOG_INFO("Direct path degraded: switched the active session back to relay");
     }
 
     SOCKET OsmiumTransport::DetachWinningDirectSocket(
@@ -4008,7 +4073,8 @@ namespace osmium
 
     bool OsmiumTransport::PromoteFromProbeTransport(OsmiumTransport& probe)
     {
-        if (m_Closed.load(std::memory_order_acquire) || !m_RelayMode.load(std::memory_order_acquire))
+        std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+        if (m_UpgradeDeclined || m_UpgradeStop || m_Closed.load(std::memory_order_acquire) || !m_RelayMode.load(std::memory_order_acquire))
         {
             return false;
         }
@@ -4051,12 +4117,9 @@ namespace osmium
         m_Route.store(wonRoute, std::memory_order_release);
 
 
+        m_DirectPromotedAt.store(NowMillis(), std::memory_order_release);
         m_RelayMode.store(false, std::memory_order_release);
         m_RelayRecvCv.notify_all();
-        {
-            std::lock_guard<std::mutex> rl(m_RelaySendMutex);
-            m_RelaySendFn = nullptr;
-        }
 
         if (m_KcpEnabled.load(std::memory_order_acquire))
         {
@@ -4085,6 +4148,30 @@ namespace osmium
         if (sizeof(proto::P2pUpgradeHeader) + hdr->jsonLen > len) return;
         const auto op = static_cast<proto::P2pUpgradeOp>(hdr->op);
         std::string candJson(reinterpret_cast<const char*>(data + sizeof(proto::P2pUpgradeHeader)), hdr->jsonLen);
+
+        if (op == proto::P2pUpgradeOp::RelayKeepalive || op == proto::P2pUpgradeOp::ReturnToRelay)
+        {
+            if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0 ||
+                hdr->roundId != 0 || hdr->jsonLen != 0 ||
+                std::memcmp(hdr->probeToken, m_SessionToken, 16) != 0) return;
+            if (op == proto::P2pUpgradeOp::RelayKeepalive) m_LastStandbyRxMs = NowMillis();
+            else ReturnToRelay();
+            return;
+        }
+
+        if (op == proto::P2pUpgradeOp::ProbeReady)
+        {
+            if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0 ||
+                hdr->roundId == 0 || hdr->jsonLen != 0) return;
+            {
+                std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+                if (hdr->roundId < m_PeerProbeReadyRound) return;
+                m_PeerProbeReadyRound = hdr->roundId;
+                std::memcpy(m_PeerProbeReadyToken, hdr->probeToken, 16);
+            }
+            m_UpgradeCv.notify_all();
+            return;
+        }
 
         if (op == proto::P2pUpgradeOp::Decline)
         {
@@ -4122,7 +4209,7 @@ namespace osmium
                 {
                     return;
                 }
-                if (!m_UpgradeEnabled)
+                if (!m_UpgradeEnabled || m_UpgradeDeclined || (GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0)
                 {
                     uint8_t tokCopy[16];
                     memcpy(tokCopy, hdr->probeToken, 16);
@@ -4202,7 +4289,7 @@ namespace osmium
                     !m_Closed.load(std::memory_order_acquire) &&
                     m_RelayMode.load(std::memory_order_acquire))
                 {
-                    if (VerifyProbeDirectEncrypted(*probe, proto::PeerRole::Host, 800))
+                    if (VerifyProbeDirectEncrypted(*probe) && ConfirmProbeOnRelay(roundId, tok))
                     {
                         PromoteFromProbeTransport(*probe);
                     }
@@ -4307,7 +4394,7 @@ namespace osmium
                     !m_Closed.load(std::memory_order_acquire) &&
                     m_RelayMode.load(std::memory_order_acquire))
                 {
-                    if (VerifyProbeDirectEncrypted(*probe, proto::PeerRole::Client, 800) &&
+                    if (VerifyProbeDirectEncrypted(*probe) && ConfirmProbeOnRelay(roundId, probeToken) &&
                         PromoteFromProbeTransport(*probe))
                     {
                         probe->Close();

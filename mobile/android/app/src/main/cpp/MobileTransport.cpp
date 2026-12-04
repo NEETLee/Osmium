@@ -2047,6 +2047,7 @@ namespace osmium::mobile
         {
             std::lock_guard<std::mutex> ql(m_RelaySendMutex);
             m_RelayHighSendQueue.clear();
+            m_RelayKeepalivePacket.clear();
             m_RelayAudioSendQueue.clear();
             m_RelayDropSendQueue.clear();
         }
@@ -2060,7 +2061,9 @@ namespace osmium::mobile
 
     void MobileTransport::PushRelayBatch(const uint8_t* batch, size_t len)
     {
-        if (!batch || len < 2 || m_Closed.load(std::memory_order_acquire)) return;
+        if (!batch || len < 2 || m_Closed.load(std::memory_order_acquire) ||
+            (!m_RelayMode.load(std::memory_order_acquire) &&
+             m_DirectPromotedAt.load(std::memory_order_acquire) == 0)) return;
         size_t pos = 0;
         {
             std::lock_guard<std::mutex> lock(m_RelayRecvMutex);
@@ -2089,7 +2092,15 @@ namespace osmium::mobile
                       : (!m_RelayAudioSendQueue.empty()
                              ? &m_RelayAudioSendQueue
                              : (!m_RelayDropSendQueue.empty() ? &m_RelayDropSendQueue : nullptr));
-        if (!q) return 0;
+        if (!q)
+        {
+            const auto len = static_cast<int32_t>(m_RelayKeepalivePacket.size());
+            if (len == 0 || len > bufCap) return -len;
+            std::memcpy(outBuf, m_RelayKeepalivePacket.data(), m_RelayKeepalivePacket.size());
+            m_RelayKeepalivePacket.clear();
+            if (outIsDroppable) *outIsDroppable = 0;
+            return len;
+        }
         const auto& front = q->front();
         int32_t len = static_cast<int32_t>(front.data.size());
         if (len > bufCap)
@@ -2320,6 +2331,8 @@ namespace osmium::mobile
                 return false;
             }
         }
+        if (!m_QualityProbe && !outPlain.empty() &&
+            outPlain[0] == static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe)) return false;
         return RecordReceivedSequence(seq);
     }
 
@@ -2341,7 +2354,9 @@ namespace osmium::mobile
         {
             if (hdr->nonce[5 + i] != static_cast<uint8_t>((seq >> (i * 8)) & 0xFFU)) return false;
         }
-        if (!RecordReceivedSequence(seq)) return false;
+        const bool qualityProbe = wireLen > sizeof(proto::EncryptedFrameHeader) &&
+            wire[sizeof(proto::EncryptedFrameHeader)] == static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe);
+        if ((qualityProbe && !m_QualityProbe) || !RecordReceivedSequence(seq)) return false;
 
         size_t bodyLen = wireLen - sizeof(proto::EncryptedFrameHeader);
         outPlain.resize(bodyLen);
@@ -2635,7 +2650,7 @@ namespace osmium::mobile
         return SendRawEncrypted(type, appPayload, len);
     }
 
-    bool MobileTransport::SendRawEncrypted(proto::AppPacketType type, const void* appPayload, size_t len)
+    bool MobileTransport::SendRawEncrypted(proto::AppPacketType type, const void* appPayload, size_t len, bool forceRelay)
     {
         if (!m_Connected.load(std::memory_order_acquire) || m_Closed.load(std::memory_order_acquire))
             return false;
@@ -2675,7 +2690,7 @@ namespace osmium::mobile
         }
         if (!ok) return false;
 
-        if (m_RelayMode.load(std::memory_order_acquire))
+        if (forceRelay || m_RelayMode.load(std::memory_order_acquire))
         {
             const bool isAudio = (type == proto::AppPacketType::AudioFrame ||
                                   type == proto::AppPacketType::ClientMicAudioFrame);
@@ -2683,7 +2698,14 @@ namespace osmium::mobile
                                     type == proto::AppPacketType::InputMouseMove);
             std::vector<uint8_t> wireVec(wirePtr, wirePtr + wireLen);
             std::lock_guard<std::mutex> ql(m_RelaySendMutex);
-            if (isAudio)
+            if (forceRelay && type == proto::AppPacketType::P2pUpgradeControl &&
+                len == sizeof(proto::P2pUpgradeHeader) &&
+                static_cast<const proto::P2pUpgradeHeader*>(appPayload)->op ==
+                    static_cast<uint8_t>(proto::P2pUpgradeOp::RelayKeepalive))
+            {
+                m_RelayKeepalivePacket = std::move(wireVec);
+            }
+            else if (isAudio)
             {
                 while (m_RelayAudioSendQueue.size() >= 8)
                 {
@@ -2708,6 +2730,9 @@ namespace osmium::mobile
 
         const int activeSock = m_ActiveSock.load(std::memory_order_acquire);
         if (activeSock < 0 || m_Closed.load(std::memory_order_acquire)) return false;
+
+        if (type == proto::AppPacketType::VideoChunk &&
+            len > sizeof(proto::VideoChunkHeader) + proto::kMaxLanVideoChunkPayload) return false;
 
         if (m_UdpConnected.load(std::memory_order_acquire))
         {
@@ -2781,6 +2806,8 @@ namespace osmium::mobile
     {
         if (m_Closed.load(std::memory_order_acquire)) return -1;
 
+        if (m_RelayMode.load(std::memory_order_acquire)) TickDirectPath();
+
         if (!m_RelayMode.load(std::memory_order_acquire) && m_KcpActive.load(std::memory_order_acquire))
         {
             std::lock_guard<std::mutex> kl(m_KcpMutex);
@@ -2792,13 +2819,14 @@ namespace osmium::mobile
             }
         }
 
-        while (!m_Closed.load(std::memory_order_acquire) && m_RelayMode.load(std::memory_order_acquire))
+        while (!m_Closed.load(std::memory_order_acquire))
         {
             std::vector<uint8_t> wire;
             {
                 std::unique_lock<std::mutex> lock(m_RelayRecvMutex);
                 if (m_RelayRecvQueue.empty())
                 {
+                    if (!m_RelayMode.load(std::memory_order_acquire)) break;
                     if (timeoutMs <= 0) return 0;
                     m_RelayRecvCv.wait_for(
                         lock,
@@ -2811,11 +2839,16 @@ namespace osmium::mobile
                         });
                 }
                 if (m_Closed.load(std::memory_order_acquire)) return -1;
-                if (!m_RelayMode.load(std::memory_order_acquire)) break;
-                if (m_RelayRecvQueue.empty()) return 0;
+                if (m_RelayRecvQueue.empty())
+                {
+                    if (!m_RelayMode.load(std::memory_order_acquire)) break;
+                    return 0;
+                }
                 wire = std::move(m_RelayRecvQueue.front());
                 m_RelayRecvQueue.pop_front();
             }
+            if (!m_RelayMode.load(std::memory_order_acquire) &&
+                wire.size() != sizeof(proto::EncryptedFrameHeader) + sizeof(proto::P2pUpgradeHeader)) continue;
             bool ok = m_EncryptionEnabled.load(std::memory_order_acquire)
                           ? DecryptFrame(wire.data(), wire.size(), outPlain)
                           : UnframePlaintext(wire.data(), wire.size(), outPlain);
@@ -2826,9 +2859,12 @@ namespace osmium::mobile
                 HandleUpgradeControl(outPlain.data(), outPlain.size());
                 continue;
             }
-            return 1;
+            if (m_RelayMode.load(std::memory_order_acquire)) return 1;
         }
         if (m_Closed.load(std::memory_order_acquire)) return -1;
+
+        TickDirectPath();
+        if (m_RelayMode.load(std::memory_order_acquire)) return 0;
 
         const int activeSock = m_ActiveSock.load(std::memory_order_acquire);
         if (activeSock < 0) return -1;
@@ -2926,7 +2962,6 @@ namespace osmium::mobile
             if (outPlain.size() >= sizeof(proto::P2pUpgradeHeader) &&
                 static_cast<proto::AppPacketType>(outPlain[0]) == proto::AppPacketType::P2pUpgradeControl)
             {
-                HandleUpgradeControl(outPlain.data(), outPlain.size());
                 continue;
             }
             if (outPlain.size() > sizeof(proto::AppPacketHeader) &&
@@ -3051,7 +3086,7 @@ namespace osmium::mobile
         if (m_Closed.load(std::memory_order_acquire)) return;
         if (!m_RelayMode.load(std::memory_order_acquire)) return;
         if (m_LocalRole != proto::PeerRole::Client) return;
-        if ((m_PeerCaps.load(std::memory_order_acquire) & proto::kPeerCapP2pUpgrade) == 0) return;
+        if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0) return;
 
         std::lock_guard<std::mutex> lock(m_UpgradeMutex);
         if (!m_UpgradeEnabled || m_UpgradeStop || m_UpgradeDeclined || m_UpgradeThread.joinable()) return;
@@ -3088,9 +3123,9 @@ namespace osmium::mobile
         proto::P2pUpgradeOp op,
         uint16_t roundId,
         const uint8_t probeToken[16],
-        const std::string& candidatesJson)
+        const std::string& candidatesJson, bool standby)
     {
-        if (m_Closed.load(std::memory_order_acquire) || !m_RelayMode.load(std::memory_order_acquire)) return false;
+        if (m_Closed.load(std::memory_order_acquire) || (!standby && !m_RelayMode.load(std::memory_order_acquire))) return false;
         const size_t jsonBytes = std::min<size_t>(candidatesJson.size(), 4096U);
         std::vector<uint8_t> buf(sizeof(proto::P2pUpgradeHeader) + jsonBytes, 0);
         auto* hdr = reinterpret_cast<proto::P2pUpgradeHeader*>(buf.data());
@@ -3101,10 +3136,10 @@ namespace osmium::mobile
         if (probeToken) std::memcpy(hdr->probeToken, probeToken, 16);
         hdr->jsonLen = static_cast<uint16_t>(jsonBytes);
         if (jsonBytes > 0) std::memcpy(buf.data() + sizeof(proto::P2pUpgradeHeader), candidatesJson.data(), jsonBytes);
-        return SendRawEncrypted(proto::AppPacketType::P2pUpgradeControl, buf.data(), buf.size());
+        return SendRawEncrypted(proto::AppPacketType::P2pUpgradeControl, buf.data(), buf.size(), standby);
     }
 
-    bool MobileTransport::VerifyProbeDirectEncrypted(MobileTransport& probe, proto::PeerRole role, int timeoutMs)
+    bool MobileTransport::VerifyProbeDirectEncrypted(MobileTransport& probe)
     {
         uint8_t keyCopy[32]{};
         bool hasKey = false;
@@ -3132,36 +3167,78 @@ namespace osmium::mobile
             for (size_t i = 0; i < sizeof(keyCopy); ++i) p[i] = 0;
         }
 
-        const proto::AppPacketType txType =
-            (role == proto::PeerRole::Client) ? proto::AppPacketType::Ping : proto::AppPacketType::Pong;
-        proto::PingPongPayload ping{};
-        ping.hdr.type = static_cast<uint8_t>(txType);
-        ping.timestampUs = NowMicros();
+        probe.m_QualityProbe = true;
+        const bool passed = relaypath::VerifyProbe(
+            [] { return NowMillis(); },
+            [&](const proto::P2pPathProbePayload& sample)
+            {
+                probe.SendRawEncrypted(proto::AppPacketType::P2pPathProbe, &sample, sizeof(sample));
+            },
+            [&](std::vector<uint8_t>& received) { return probe.ReceiveEncrypted(received, 4); },
+            [&] { return m_Closed.load(std::memory_order_acquire); });
+        LOGI("Direct media-sized probe: %s", passed ? "passed" : "failed; keeping relay");
+        return passed;
+    }
 
-        const uint64_t deadline = NowMillis() + static_cast<uint64_t>(std::max(150, timeoutMs));
-        uint64_t lastTxMs = 0;
-        std::vector<uint8_t> rxBuf;
-        while (!m_Closed.load(std::memory_order_acquire) && NowMillis() < deadline)
+    bool MobileTransport::ConfirmProbeOnRelay(uint16_t round, const uint8_t token[16])
+    {
+        if (!SendUpgradeControl(proto::P2pUpgradeOp::ProbeReady, round, token, "")) return false;
+        std::unique_lock<std::mutex> lock(m_UpgradeMutex);
+        const auto peerReady = [this, round, token]
         {
-            const uint64_t now = NowMillis();
-            if (lastTxMs == 0 || now - lastTxMs >= 35ULL)
+            return m_PeerProbeReadyRound == round && std::memcmp(m_PeerProbeReadyToken, token, 16) == 0;
+        };
+        m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(1000), [&]
+        {
+            return m_UpgradeStop || m_UpgradeDeclined || peerReady();
+        });
+        return !m_UpgradeStop && !m_UpgradeDeclined && peerReady();
+    }
+
+    void MobileTransport::TickDirectPath()
+    {
+        const uint64_t promotedAt = m_DirectPromotedAt.load(std::memory_order_acquire);
+        if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0 ||
+            (promotedAt == 0 && !m_RelayMode.load(std::memory_order_acquire))) return;
+
+        const uint64_t now = NowMillis();
+        if (now - m_LastStandbyTxMs >= relaypath::kStandbyKeepaliveMs)
+        {
+            m_LastStandbyTxMs = now;
+            SendUpgradeControl(proto::P2pUpgradeOp::RelayKeepalive, 0, m_SessionToken, "", true);
+        }
+
+        if (promotedAt == 0 || m_RelayMode.load(std::memory_order_acquire)) return;
+
+        const auto lastDirect = m_LastAuthRxMs.load(std::memory_order_relaxed);
+        if (m_DirectHealth.ShouldReturn(now, promotedAt, lastDirect, m_LastStandbyRxMs,
+                                        m_RecentLossX100.load(std::memory_order_relaxed),
+                                        m_VideoReassemblyStalled.load(std::memory_order_relaxed)) &&
+            SendUpgradeControl(proto::P2pUpgradeOp::ReturnToRelay, 0, m_SessionToken, "", true))
+        {
+            ReturnToRelay();
+        }
+    }
+
+    void MobileTransport::ReturnToRelay()
+    {
+        bool changed;
+        {
+            std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+            m_UpgradeDeclined = true;
+            changed = m_DirectPromotedAt.load(std::memory_order_acquire) != 0;
+            if (changed)
             {
-                lastTxMs = now;
-                ping.hostTimeUs = NowMicros();
-                probe.SendRawEncrypted(txType, &ping, sizeof(ping));
-            }
-            const int n = probe.ReceiveEncrypted(rxBuf, 25);
-            if (n > 0)
-            {
-                for (int i = 0; i < 3; ++i)
-                {
-                    if (i > 0) usleep(12000);
-                    probe.SendRawEncrypted(txType, &ping, sizeof(ping));
-                }
-                return true;
+                m_RelayMode.store(true, std::memory_order_release);
+                m_DirectPromotedAt.store(0, std::memory_order_release);
+                m_Route.store(static_cast<int32_t>(TransportRoute::CloudRelay), std::memory_order_release);
             }
         }
-        return false;
+        m_UpgradeCv.notify_all();
+        if (!changed) return;
+        StopKcp();
+        m_RelayRecvCv.notify_all();
+        LOGI("Direct path degraded: switched the active session back to relay");
     }
 
     int MobileTransport::DetachWinningDirectSocket(
@@ -3206,7 +3283,8 @@ namespace osmium::mobile
 
     bool MobileTransport::PromoteFromProbeTransport(MobileTransport& probe)
     {
-        if (m_Closed.load(std::memory_order_acquire) || !m_RelayMode.load(std::memory_order_acquire))
+        std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+        if (m_UpgradeDeclined || m_UpgradeStop || m_Closed.load(std::memory_order_acquire) || !m_RelayMode.load(std::memory_order_acquire))
         {
             return false;
         }
@@ -3246,11 +3324,11 @@ namespace osmium::mobile
         m_ActiveSock.store(wonSock, std::memory_order_release);
         m_Route.store(wonRoute, std::memory_order_release);
 
+        m_DirectPromotedAt.store(NowMillis(), std::memory_order_release);
         m_RelayMode.store(false, std::memory_order_release);
         m_RelayRecvCv.notify_all();
         {
             std::lock_guard<std::mutex> rl(m_RelaySendMutex);
-            m_RelayHighSendQueue.clear();
             m_RelayAudioSendQueue.clear();
             m_RelayDropSendQueue.clear();
         }
@@ -3281,6 +3359,30 @@ namespace osmium::mobile
         if (sizeof(proto::P2pUpgradeHeader) + hdr->jsonLen > len) return;
         const auto op = static_cast<proto::P2pUpgradeOp>(hdr->op);
         std::string candJson(reinterpret_cast<const char*>(data + sizeof(proto::P2pUpgradeHeader)), hdr->jsonLen);
+
+        if (op == proto::P2pUpgradeOp::RelayKeepalive || op == proto::P2pUpgradeOp::ReturnToRelay)
+        {
+            if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0 ||
+                hdr->roundId != 0 || hdr->jsonLen != 0 ||
+                std::memcmp(hdr->probeToken, m_SessionToken, 16) != 0) return;
+            if (op == proto::P2pUpgradeOp::RelayKeepalive) m_LastStandbyRxMs = NowMillis();
+            else ReturnToRelay();
+            return;
+        }
+
+        if (op == proto::P2pUpgradeOp::ProbeReady)
+        {
+            if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0 ||
+                hdr->roundId == 0 || hdr->jsonLen != 0) return;
+            {
+                std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+                if (hdr->roundId < m_PeerProbeReadyRound) return;
+                m_PeerProbeReadyRound = hdr->roundId;
+                std::memcpy(m_PeerProbeReadyToken, hdr->probeToken, 16);
+            }
+            m_UpgradeCv.notify_all();
+            return;
+        }
 
         if (op == proto::P2pUpgradeOp::Decline)
         {
@@ -3319,7 +3421,7 @@ namespace osmium::mobile
                 {
                     return;
                 }
-                if (!m_UpgradeEnabled)
+                if (!m_UpgradeEnabled || m_UpgradeDeclined || (GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0)
                 {
                     decline = true;
                 }
@@ -3394,7 +3496,7 @@ namespace osmium::mobile
                     !m_Closed.load(std::memory_order_acquire) &&
                     m_RelayMode.load(std::memory_order_acquire))
                 {
-                    if (VerifyProbeDirectEncrypted(*probe, proto::PeerRole::Host, 800))
+                    if (VerifyProbeDirectEncrypted(*probe) && ConfirmProbeOnRelay(roundId, tok.data()))
                     {
                         PromoteFromProbeTransport(*probe);
                     }
@@ -3498,7 +3600,7 @@ namespace osmium::mobile
                     !m_Closed.load(std::memory_order_acquire) &&
                     m_RelayMode.load(std::memory_order_acquire))
                 {
-                    if (VerifyProbeDirectEncrypted(*probe, proto::PeerRole::Client, 800) &&
+                    if (VerifyProbeDirectEncrypted(*probe) && ConfirmProbeOnRelay(roundId, probeToken) &&
                         PromoteFromProbeTransport(*probe))
                     {
                         probe->Close();

@@ -789,13 +789,13 @@ public sealed class OsmiumSettings
     {
         get;
         set;
-    } = 38;
+    } = 1;
 
     public int AdvRelayUpgradeIntervalSec
     {
         get;
         set;
-    } = 45;
+    } = 15;
 
     public int AdvRelayMaxVideoQueueKb
     {
@@ -873,8 +873,8 @@ public sealed class OsmiumSettings
         AdvKcpMinRtoMs = 20;
         AdvKcpWndSize = 128;
         AdvRelayAutoUpgradeP2p = true;
-        AdvRelayUpgradeInitialDelaySec = 38;
-        AdvRelayUpgradeIntervalSec = 45;
+        AdvRelayUpgradeInitialDelaySec = 1;
+        AdvRelayUpgradeIntervalSec = 15;
         AdvRelayMaxVideoQueueKb = 512;
         AdvRelaySendWindowMaxKb = 1024;
         AdvRelayConnectTimeoutMs = 12000;

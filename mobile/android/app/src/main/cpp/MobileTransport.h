@@ -5,6 +5,7 @@
 #include "OsmiumNatPunch.h"
 #include "OsmiumPortMapper.h"
 #include "OsmiumProtocol.h"
+#include "RelayPathPolicy.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -82,6 +83,10 @@ namespace osmium::mobile
         bool IsKcpActive() const { return m_KcpActive.load(std::memory_order_acquire); }
         int32_t GetAuxKcpWaitSnd();
         void SetPeerCaps(uint8_t caps);
+        void SetVideoReassemblyStalled(bool stalled)
+        {
+            m_VideoReassemblyStalled.store(stalled, std::memory_order_relaxed);
+        }
         uint8_t GetPeerCaps() const { return m_PeerCaps.load(std::memory_order_acquire); }
         void ConfigureP2pUpgrade(
             bool enabled,
@@ -153,7 +158,7 @@ namespace osmium::mobile
         bool DecryptFrame(const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain);
         bool UnframePlaintext(const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain);
         bool RecordReceivedSequence(uint64_t seq);
-        bool SendRawEncrypted(proto::AppPacketType type, const void* appPayload, size_t len);
+        bool SendRawEncrypted(proto::AppPacketType type, const void* appPayload, size_t len, bool forceRelay = false);
         void SendKcpSegments(const std::vector<std::vector<uint8_t>>& segments);
         bool HandleIncomingKcpSegment(const uint8_t* segData, size_t segLen, std::vector<uint8_t>& outPlain);
         void StartKcp();
@@ -167,8 +172,11 @@ namespace osmium::mobile
             proto::P2pUpgradeOp op,
             uint16_t roundId,
             const uint8_t probeToken[16],
-            const std::string& candidatesJson);
-        bool VerifyProbeDirectEncrypted(MobileTransport& probe, proto::PeerRole role, int timeoutMs);
+            const std::string& candidatesJson, bool standby = false);
+        bool VerifyProbeDirectEncrypted(MobileTransport& probe);
+        bool ConfirmProbeOnRelay(uint16_t round, const uint8_t token[16]);
+        void TickDirectPath();
+        void ReturnToRelay();
         int DetachWinningDirectSocket(
             sockaddr_storage& outPeer,
             socklen_t& outPeerLen,
@@ -214,6 +222,12 @@ namespace osmium::mobile
         std::atomic<bool> m_HostCancelled{false};
         std::atomic<bool> m_Connected{false};
         std::atomic<bool> m_RelayMode{false};
+        std::atomic<uint64_t> m_DirectPromotedAt{0};
+        uint64_t m_LastStandbyTxMs = 0;
+        uint64_t m_LastStandbyRxMs = 0;
+        relaypath::DirectHealth m_DirectHealth;
+        bool m_QualityProbe = false;
+        std::atomic<bool> m_VideoReassemblyStalled{false};
         std::atomic<bool> m_EncryptionEnabled{true};
         std::atomic<int32_t> m_Route{0};
         std::atomic<int32_t> m_PunchDelayMs{0};
@@ -247,6 +261,7 @@ namespace osmium::mobile
 
         std::mutex m_RelaySendMutex;
         std::deque<RelayOutgoingPacket> m_RelayHighSendQueue;
+        std::vector<uint8_t> m_RelayKeepalivePacket;
         std::deque<RelayOutgoingPacket> m_RelayAudioSendQueue;
         std::deque<RelayOutgoingPacket> m_RelayDropSendQueue;
 
@@ -271,6 +286,8 @@ namespace osmium::mobile
         int32_t m_UpgradeInitialDelayMs = 38000;
         int32_t m_UpgradeIntervalMs = 45000;
         bool m_UpgradeAnswerReady = false;
+        uint16_t m_PeerProbeReadyRound = 0;
+        uint8_t m_PeerProbeReadyToken[16]{};
         uint16_t m_UpgradeAnswerRound = 0;
         uint8_t m_UpgradeAnswerToken[16]{};
         std::string m_UpgradeAnswerCandidates;

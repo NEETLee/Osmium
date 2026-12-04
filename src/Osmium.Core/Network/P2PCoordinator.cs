@@ -744,13 +744,13 @@ public sealed partial class P2PCoordinator : IDisposable
     private int GetEffectiveRelayUpgradeInitialDelayMs()
     {
         var s = _settings.Settings;
-        return s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvRelayUpgradeInitialDelaySec, 5, 120) * 1000 : 38000;
+        return s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvRelayUpgradeInitialDelaySec, 1, 120) * 1000 : 1000;
     }
 
     private int GetEffectiveRelayUpgradeIntervalMs()
     {
         var s = _settings.Settings;
-        return s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvRelayUpgradeIntervalSec, 10, 180) * 1000 : 45000;
+        return s.AdvancedSettingsUnlocked ? Math.Clamp(s.AdvRelayUpgradeIntervalSec, 10, 180) * 1000 : 15000;
     }
 
     private int GetEffectiveRelayConnectTimeoutMs()
@@ -1534,9 +1534,9 @@ public sealed partial class P2PCoordinator : IDisposable
                 int p2pPunchTimeoutMs = GetEffectiveP2pPunchTimeoutMs();
                 var epSb = new StringBuilder(128);
                 int transportRoute = 0;
-                int punchOk = 0;
-                try
+                async Task<bool> TryDirectVideoAsync()
                 {
+                    int punchOk = 0;
                     for (int attempt = 1; !skipDirectVideo && attempt <= maxDirectAttempts; attempt++)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -1581,10 +1581,7 @@ public sealed partial class P2PCoordinator : IDisposable
                             break;
                         }
                     }
-                }
-                finally
-                {
-                    videoPunchDoneTcs.TrySetResult(punchOk != 0);
+                    return punchOk != 0;
                 }
 
                 NativeMethods.Osmium_SetTransportEncryption(transport, clientEncrypt ? 1 : 0);
@@ -1595,12 +1592,10 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 async Task<bool> SwitchToCloudRelayAsync()
                 {
-                    ClientStageUpdated?.Invoke(skipDirectVideo
-                        ? Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…")
-                        : Tr("Conn_SwitchingRelay", "Direct connection unavailable, switching to Cloud Relay..."));
+                    ClientStageUpdated?.Invoke(Tr("Conn_ConnectingRelay", "Connecting to Cloud Relay…"));
                     try
                     {
-                        if (!skipDirectVideo || string.IsNullOrWhiteSpace(bridge.RelayToken))
+                        if (string.IsNullOrWhiteSpace(bridge.RelayToken))
                         {
                             await _signaling.SendRelayFallbackAsync(sessionId);
                         }
@@ -1663,14 +1658,27 @@ public sealed partial class P2PCoordinator : IDisposable
                     return true;
                 }
 
-                if (punchOk == 0)
+                bool connected;
+                bool punched = false;
+                try
                 {
-                    if (!await SwitchToCloudRelayAsync())
+                    connected = await SwitchToCloudRelayAsync();
+                    if (!connected)
                     {
-                        return (false, skipDirectVideo
-                            ? Tr("Conn_RelayFailed", "Could not connect to Cloud Relay")
-                            : Tr("Conn_PunchFailed", "Failed to establish connection (direct and relay failed)"));
+                        punched = await TryDirectVideoAsync();
+                        connected = punched;
                     }
+                }
+                finally
+                {
+                    videoPunchDoneTcs.TrySetResult(punched);
+                }
+
+                if (!connected)
+                {
+                    return (false, skipDirectVideo
+                        ? Tr("Conn_RelayFailed", "Could not connect to Cloud Relay")
+                        : Tr("Conn_PunchFailed", "Failed to establish connection (direct and relay failed)"));
                 }
 
                 bool effectiveKcp = bridge.KcpEnabled && transportRoute != 4 && GetEffectiveKcpAllowed();

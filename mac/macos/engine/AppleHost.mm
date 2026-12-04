@@ -307,7 +307,7 @@ bool SameTag(const uint8_t* a, const uint8_t* b) {
 
 void ReplyAuth(MobileTransport& t, bool accept) {
     proto::AuthResponsePayload response{};
-    response.hdr.flags = accept ? (proto::kPeerCapInputStateSync | proto::kPeerCapP2pUpgrade) : 0;
+    response.hdr.flags = accept ? (proto::kPeerCapInputStateSync | proto::kPeerCapP2pUpgrade | proto::kPeerCapAdaptiveRoute) : 0;
     response.accepted = accept;
     response.errorCode = accept ? 0 : 403;
     std::strcpy(response.message, accept ? "Authenticated" : "Invalid remote access code");
@@ -464,7 +464,7 @@ struct CaptureConfig {
 struct Host {
     MobileTransport& transport;
     const bool viewOnly;
-    const bool relay;
+    bool OnRelay() const { return transport.GetRoute() == static_cast<int>(TransportRoute::CloudRelay); }
     std::vector<CGDirectDisplayID> displays;
     int activeDisplay = 0;
     const CaptureConfig config;
@@ -534,14 +534,19 @@ struct Host {
     std::deque<std::vector<uint8_t>> auxPackets;
     uint32_t frame = 0;
     int width = 0, height = 0, fps = 0, bitrate = 0;
+    int routeAtEncode = 0;
+    int pathBitrate = 0;
+    uint64_t lastBitrateChange = 0;
+    bool rampDirectBitrate = false;
+    std::atomic<uint64_t> lastPeerFeedbackMs{0};
+    std::atomic<uint8_t> lastPeerLossSteps{0};
     CMVideoCodecType codec = kCMVideoCodecType_H264;
     static constexpr size_t auxCapacity = 2048;
 
     Host(MobileTransport& t, bool view, bool cursor, bool audio, const proto::AuthRequestPayload& p,
          CaptureConfig limits, bool allowPrivacy, NSString* wallpaper,
          bool extendedDisplay = false, CGDirectDisplayID targetDisplay = kCGNullDirectDisplay)
-        : transport(t), viewOnly(view), relay(t.GetRoute() == static_cast<int>(TransportRoute::CloudRelay)),
-          config(limits), display(extendedDisplay ? targetDisplay : kCGNullDirectDisplay),
+        : transport(t), viewOnly(view), config(limits), display(extendedDisplay ? targetDisplay : kCGNullDirectDisplay),
           allowCursor(cursor), captureAudio(audio && !extendedDisplay),
           allowPrivacyScreen(allowPrivacy && !view && !extendedDisplay),
           isExtendedDisplay(extendedDisplay), targetDisplayId(targetDisplay),
@@ -827,7 +832,7 @@ void Host::RunCapture() {
                 @autoreleasepool {
                     const int received = transport.ReceiveEncrypted(packet, 25);
                     const auto now = MobileTransport::NowMillis();
-                    if (Stopping() || received < 0 || now - lastRx >= (relay ? 35000 : 15000)) break;
+                    if (Stopping() || received < 0 || now - lastRx >= (OnRelay() ? 35000 : 15000)) break;
                     if (received > 0) {
                         lastRx = now;
                         Process(packet);
@@ -914,6 +919,7 @@ bool Host::SetupEncoder() {
     const auto cap = [](int setting, int minimum, int maximum) {
         return setting > 0 ? std::clamp(setting, minimum, maximum) : maximum;
     };
+    const bool relay = OnRelay();
     const auto maxWidth = cap(config.maxWidth, 320, relay ? 1920 : (isExtendedDisplay ? 7680 : 3840));
     const auto maxHeight = cap(config.maxHeight, 240, relay ? 1080 : (isExtendedDisplay ? 4320 : 2160));
     const double scale = std::min({1.0, static_cast<double>(cap(profile.desiredWidth, 320, maxWidth)) / nativeW,
@@ -949,7 +955,9 @@ bool Host::SetupEncoder() {
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ExpectedFrameRate, (__bridge CFNumberRef)@(fps));
-    VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(bitrate * 1000));
+    if (routeAtEncode == 0) routeAtEncode = transport.GetRoute();
+    pathBitrate = rampDirectBitrate && !OnRelay() ? std::min(pathBitrate, bitrate) : bitrate;
+    VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(pathBitrate * 1000));
     VTSessionSetProperty(encoder, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, (__bridge CFNumberRef)@2);
     if (wantHdr && codec == kCMVideoCodecType_HEVC &&
         VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_HEVC_Main10_AutoLevel) == noErr) {
@@ -1065,6 +1073,29 @@ void Host::Encode(CVPixelBufferRef image, CMTime pts) {
     if (!CMTIME_IS_NUMERIC(pts) || (CMTIME_IS_VALID(lastPts) && CMTimeCompare(pts, lastPts) <= 0))
         pts = CMTIME_IS_VALID(lastPts) ? CMTimeAdd(lastPts, CMTimeMake(1, fps)) : CMTimeMake(0, fps);
     lastPts = pts;
+    const int route = transport.GetRoute();
+    const auto now = MobileTransport::NowMillis();
+    int target = pathBitrate;
+    if (route != routeAtEncode) {
+        rampDirectBitrate = !OnRelay() && route != static_cast<int>(TransportRoute::LanIPv4);
+        target = bitrate;
+        if (rampDirectBitrate) target = std::min(bitrate, 500);
+        else if (OnRelay()) target = std::min(bitrate, 8000);
+        routeAtEncode = route;
+        lastBitrateChange = now;
+        forceKey.store(true);
+    } else if (rampDirectBitrate && now - lastBitrateChange >= 1000 &&
+               now - lastPeerFeedbackMs.load() <= 1000) {
+        const auto loss = lastPeerLossSteps.load();
+        if (loss >= 25) target = std::max(500, pathBitrate * 3 / 4);
+        else if (loss <= 10) target = std::min(bitrate, pathBitrate + pathBitrate / 4);
+        lastBitrateChange = now;
+    }
+    if (target != pathBitrate) {
+        pathBitrate = target;
+        VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate,
+                             (__bridge CFNumberRef)@(pathBitrate * 1000));
+    }
     NSDictionary* options = forceKey.exchange(false) ? @{(__bridge NSString*)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES} : nil;
     if (VTCompressionSessionEncodeFrame(encoder, image, pts, CMTimeMake(1, fps),
             (__bridge CFDictionaryRef)options, nullptr, nullptr) != noErr) {
@@ -1113,6 +1144,8 @@ void Host::SendFrame(CMSampleBufferRef sample) {
         appendNal(avcc.data() + offset, size);
         offset += size;
     }
+    const int route = transport.GetRoute();
+    const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
     size_t chunkSize = relay ? proto::kMaxRelayVideoChunkPayload : proto::kMaxWanVideoChunkPayload;
     if (!relay && config.udpVideoMtu != 0) {
         constexpr size_t overhead = sizeof(proto::EncryptedFrameHeader) + sizeof(proto::VideoChunkHeader) + 48;
@@ -1133,6 +1166,10 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     hdr->colorFlags = hdrActive ? proto::kVideoFlagHdr : 0;
     hdr->captureTimeUs = MobileTransport::NowMicros();
     for (size_t i = 0; i < chunks && !Stopping(); ++i) {
+        if (transport.GetRoute() != route) {
+            forceKey.store(true);
+            return;
+        }
         hdr->chunkIndex = static_cast<uint16_t>(i);
         const size_t offset = i * chunkSize;
         const size_t len = std::min(chunkSize, annexB.size() - offset);
@@ -1296,6 +1333,10 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         stop.store(true);
     } else if (type == Type::Ping && len == sizeof(proto::PingPongPayload)) {
         auto pong = *reinterpret_cast<const proto::PingPongPayload*>(data);
+        if (!OnRelay() && (pong.hdr.flags & proto::kPingFlagHasTelemetry) != 0) {
+            lastPeerLossSteps.store((pong.hdr.flags >> 1) & 0x3FU);
+            lastPeerFeedbackMs.store(MobileTransport::NowMillis());
+        }
         pong.hostTimeUs = MobileTransport::NowMicros();
         transport.SendEncrypted(Type::Pong, &pong, sizeof(pong));
     } else if (type == Type::ControlSwitchDisplay && len == sizeof(proto::ControlSwitchDisplayPayload)) {

@@ -756,6 +756,7 @@ namespace
                 }
             }
 
+            if (hasFrame) ctx->transport->SetVideoReassemblyStalled(false);
             if (!hasFrame)
             {
                 // Drain hardware-pipelined decoded frames immediately so we never sit idle
@@ -774,11 +775,10 @@ namespace
                 const uint64_t lastChunk = ctx->lastVideoChunkMs.load(std::memory_order_relaxed);
                 const uint64_t lastRender = ctx->lastRenderedMs.load(std::memory_order_relaxed);
                 const bool keyNackActive = nowMs < ctx->activeKeyNackUntilMs.load(std::memory_order_relaxed);
-                if (!keyNackActive &&
-                    lastChunk != 0 &&
-                    (nowMs - lastChunk) < 1500ULL &&
-                    (nowMs - lastRender) >= 2400ULL &&
-                    (nowMs - lastWatchdogRecoverMs) >= 2400ULL)
+                const bool reassemblyStalled =
+                    lastChunk != 0 && nowMs - lastChunk < 1500ULL && nowMs - lastRender >= 2400ULL;
+                ctx->transport->SetVideoReassemblyStalled(reassemblyStalled);
+                if (!keyNackActive && reassemblyStalled && nowMs - lastWatchdogRecoverMs >= 2400ULL)
                 {
                     lastWatchdogRecoverMs = nowMs;
                     watchdogRecoverCount++;

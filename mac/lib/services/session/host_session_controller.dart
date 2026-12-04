@@ -811,18 +811,21 @@ class HostSessionController extends ChangeNotifier {
           !settings.relayOnly &&
           route.candidatesJson != '[]' &&
           route.candidatesJson.isNotEmpty;
-      var punched = false;
-      for (var i = 0; direct && attempt.active && i < 2; i++) {
-        if (i != 0) publishCandidates();
-        punched = await _punch(address, token, route.candidatesJson);
-        if (punched || fallback.isCompleted) break;
+      Future<bool> tryDirectVideo() async {
+        var punched = false;
+        for (var i = 0; direct && attempt.active && i < 2; i++) {
+          if (i != 0) publishCandidates();
+          punched = await _punch(address, token, route.candidatesJson);
+          if (punched || fallback.isCompleted) break;
+        }
+        return punched;
       }
-      if (!attempt.active) return;
+
       Future<bool> switchToRelay() async {
         RelayFallbackEvent? allocation;
         var relayToken = route.relayToken;
         var path = route.relayPath;
-        if (direct || relayToken.isEmpty) {
+        if (relayToken.isEmpty) {
           _signaling.sendRelayFallback(sessionId: sid);
         }
         if (relayToken.isEmpty) {
@@ -862,13 +865,17 @@ class HostSessionController extends ChangeNotifier {
             enabled: !settings.relayOnly,
             stunHost: settings.relayOnly ? null : effectiveStunHost,
             stunPort: settings.relayOnly ? 0 : effectiveStunPort,
+            initialDelayMs: 1000,
+            intervalMs: 15000,
           );
-          attempt.relay!.watchForDirectPromotion(attempt);
         }
         return connected;
       }
 
-      if (!punched && !await switchToRelay()) {
+      final usedRelay = await switchToRelay();
+      if (!attempt.active) return;
+      final punched = !usedRelay && await tryDirectVideo();
+      if (!usedRelay && !punched) {
         if (attempt.active) throw StateError('Relay unavailable');
         return;
       }
@@ -1136,7 +1143,7 @@ class HostSessionController extends ChangeNotifier {
       RelayFallbackEvent? allocation;
       var relayToken = route.audioRelayToken;
       var path = route.audioRelayPath;
-      if (direct || relayToken.isEmpty) {
+      if (relayToken.isEmpty) {
         _signaling.sendRelayFallback(sessionId: sid, channel: 'audio');
       }
       if (relayToken.isEmpty) {
@@ -1455,19 +1462,21 @@ class HostSessionController extends ChangeNotifier {
           !relayOnly &&
           route.candidatesJson != '[]' &&
           route.candidatesJson.isNotEmpty;
-      var punched = false;
-      for (var i = 0; direct && rt.active && i < 2; i++) {
-        if (i != 0) publishCandidates();
-        punched = await _punchFn(address, token, route.candidatesJson);
-        if (punched || fallback.isCompleted) break;
+      Future<bool> tryDirectVideo() async {
+        var punched = false;
+        for (var i = 0; direct && rt.active && i < 2; i++) {
+          if (i != 0) publishCandidates();
+          punched = await _punchFn(address, token, route.candidatesJson);
+          if (punched || fallback.isCompleted) break;
+        }
+        return punched;
       }
-      if (!rt.active) return;
 
       Future<bool> switchToRelay() async {
         RelayFallbackEvent? allocation;
         var relayToken = route.relayToken;
         var path = route.relayPath;
-        if (direct || relayToken.isEmpty) {
+        if (relayToken.isEmpty) {
           _signaling.sendRelayFallback(sessionId: sid);
         }
         if (relayToken.isEmpty) {
@@ -1508,13 +1517,17 @@ class HostSessionController extends ChangeNotifier {
             enabled: !relayOnly,
             stunHost: relayOnly ? null : effectiveStunHost,
             stunPort: relayOnly ? 0 : effectiveStunPort,
+            initialDelayMs: 1000,
+            intervalMs: 15000,
           );
-          rt.relay!.watchForDirectPromotion(rt);
         }
         return connected;
       }
 
-      if (!punched && !await switchToRelay()) {
+      final usedRelay = await switchToRelay();
+      if (!rt.active) return;
+      final punched = !usedRelay && await tryDirectVideo();
+      if (!usedRelay && !punched) {
         if (rt.active) throw StateError('Relay unavailable');
         return;
       }
@@ -1886,34 +1899,9 @@ class _HostRelay {
   WebSocket? _ws;
   Timer? _pump;
   Timer? _silenceTimer;
-  Timer? _promotionTimer;
 
   CommunityRelayConnection? _community;
   bool _bound = false;
-
-  void watchForDirectPromotion(_ActiveSignal attempt) {
-    _promotionTimer?.cancel();
-    _promotionTimer = Timer.periodic(const Duration(seconds: 2), (timer) {
-      if (_closed || !attempt.active) {
-        timer.cancel();
-        return;
-      }
-      final route = engine.getTransportRoute(transport);
-      if (route >= 1 && route <= 3) {
-        timer.cancel();
-        _silenceTimer?.cancel();
-        unawaited(
-          Future<void>.delayed(const Duration(seconds: 3), () {
-            if (_closed) return;
-            debugPrint(
-              '[OsmiumRelay] host native transport promoted to direct P2P (route=$route); releasing relay WebSocket',
-            );
-            close();
-          }),
-        );
-      }
-    });
-  }
 
   Future<bool> follow(
     SignalingClient signaling,
@@ -1958,24 +1946,28 @@ class _HostRelay {
     String ticket = '',
   }) async {
     bool closed() => !attempt.active || _closed || cancelled?.call() == true;
+    WebSocket? opened;
     try {
       final ws = await openRelaySocket(_signaling.connectSocket(uri, headers: relayAdmissionHeaders(allocation, ticket)));
       if (closed()) {
         await ws.close();
         return false;
       }
+      opened = ws;
       _ws = ws;
       final inbound = await authenticateRelayNode(_signaling, ws, allocation);
       if (closed() || !identical(_ws, ws)) {
         await ws.close();
         return false;
       }
-      if (!_bound &&
-          !engine.enableRelay(transport: transport, sessionToken16: token)) {
-        await ws.close();
-        return false;
+      bool bindNative() {
+        if (!_bound &&
+            !engine.enableRelay(transport: transport, sessionToken16: token)) {
+          return false;
+        }
+        _bound = true;
+        return true;
       }
-      _bound = true;
       final ready = Completer<bool>();
       var mediaAllowed = allocation == null;
       var flow = false, sent = 0, acked = 0, received = 0;
@@ -2000,7 +1992,7 @@ class _HostRelay {
                   (allocation == null || message['routeId'] == allocation.routeId)) {
                 mediaAllowed = true;
                 flow = message['flowControl'] == true;
-                if (!ready.isCompleted) ready.complete(true);
+                if (!ready.isCompleted) ready.complete(bindNative());
               } else if (mediaAllowed && message['type'] == 'relay_ack') {
                 final value = message['bytes'];
                 if (value is int && value > acked && value <= sent) {
@@ -2009,7 +2001,8 @@ class _HostRelay {
               }
             } catch (_) {}
           } else if (mediaAllowed && raw is List<int>) {
-            if (!ready.isCompleted && raw.length >= 10) ready.complete(true);
+            if (!ready.isCompleted && raw.length >= 10) ready.complete(bindNative());
+            if (!_bound) return;
             engine.pushRelayBatch(
               transport,
               raw is Uint8List ? raw : Uint8List.fromList(raw),
@@ -2072,6 +2065,7 @@ class _HostRelay {
       }
       return paired && !closed();
     } catch (e) {
+      if (opened != null && identical(_ws, opened)) _closeSocket();
       final sanitized = e.toString().replaceAll(
         RegExp("([?&]token=)[^&\\s\"']+", caseSensitive: false),
         r'$1<redacted>',
@@ -2086,7 +2080,6 @@ class _HostRelay {
   bool _closed = false;
   void close() {
     _closed = true;
-    _promotionTimer?.cancel();
     _community?.close();
     _closeSocket();
   }

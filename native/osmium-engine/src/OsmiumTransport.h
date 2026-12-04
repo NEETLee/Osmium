@@ -5,6 +5,7 @@
 #include "OsmiumNatPunch.h"
 #include "OsmiumPortMapper.h"
 #include "OsmiumProtocol.h"
+#include "RelayPathPolicy.h"
 
 #include <bcrypt.h>
 #include <atomic>
@@ -78,6 +79,10 @@ namespace osmium
         int32_t GetAuxKcpWaitSnd();
 
         void SetPeerCaps(uint8_t caps);
+        void SetVideoReassemblyStalled(bool stalled)
+        {
+            m_VideoReassemblyStalled.store(stalled, std::memory_order_relaxed);
+        }
         uint8_t GetPeerCaps() const { return m_PeerCaps.load(std::memory_order_acquire); }
 
 
@@ -170,8 +175,11 @@ namespace osmium
             proto::P2pUpgradeOp op,
             uint16_t roundId,
             const uint8_t probeToken[16],
-            const std::string& candidatesJson);
-        bool VerifyProbeDirectEncrypted(OsmiumTransport& probe, proto::PeerRole role, int timeoutMs);
+            const std::string& candidatesJson, bool standby = false);
+        bool VerifyProbeDirectEncrypted(OsmiumTransport& probe);
+        bool ConfirmProbeOnRelay(uint16_t round, const uint8_t token[16]);
+        void TickDirectPath();
+        void ReturnToRelay();
         bool PromoteFromProbeTransport(OsmiumTransport& probe);
         SOCKET DetachWinningDirectSocket(
             sockaddr_storage& outPeer,
@@ -192,7 +200,8 @@ namespace osmium
         bool UnframePlaintext(const uint8_t* wire, size_t wireLen, std::vector<uint8_t>& outPlain);
         bool RecordReceivedSequence(uint64_t seq);
         void RefreshSessionKeyForRole();
-        bool SendRawEncrypted(proto::AppPacketType pktType, const void* payload, size_t payloadLen);
+        bool SendRawEncrypted(proto::AppPacketType pktType, const void* payload, size_t payloadLen,
+                              bool forceRelay = false);
         void SendKcpSegments(const std::vector<std::vector<uint8_t>>& segments);
         bool HandleIncomingKcpSegment(const uint8_t* segData, size_t segLen, std::vector<uint8_t>& outPlaintext);
         void StartKcp();
@@ -285,6 +294,12 @@ namespace osmium
         std::atomic<uint64_t> m_MaxRecvSeqAtomic{0};
 
         std::atomic<bool> m_RelayMode{false};
+        std::atomic<uint64_t> m_DirectPromotedAt{0};
+        uint64_t m_LastStandbyTxMs = 0;
+        uint64_t m_LastStandbyRxMs = 0;
+        relaypath::DirectHealth m_DirectHealth;
+        bool m_QualityProbe = false;
+        std::atomic<bool> m_VideoReassemblyStalled{false};
         std::atomic<uint32_t> m_RelayPendingCount{0};
         std::mutex m_RelaySendMutex;
         RelaySendFunc m_RelaySendFn;
@@ -305,6 +320,8 @@ namespace osmium
         int32_t m_UpgradeInitialDelayMs = 38000;
         int32_t m_UpgradeIntervalMs = 45000;
         bool m_UpgradeAnswerReady = false;
+        uint16_t m_PeerProbeReadyRound = 0;
+        uint8_t m_PeerProbeReadyToken[16]{};
         uint16_t m_UpgradeAnswerRound = 0;
         uint8_t m_UpgradeAnswerToken[16]{};
         std::string m_UpgradeAnswerCandidates;
