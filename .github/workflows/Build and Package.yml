@@ -1,6 +1,9 @@
 name: Build and Package
 
 on:
+  push:
+    branches: [main]
+    paths: [VERSION]
   workflow_dispatch:
     inputs:
       arch:
@@ -17,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: osmium-build-${{ github.ref }}
+  group: osmium-build-${{ github.event_name }}-${{ github.sha }}-${{ inputs.arch || 'all' }}
   cancel-in-progress: false
 
 env:
@@ -50,17 +53,11 @@ jobs:
           sha="${GITHUB_SHA}"
           short_sha="${sha:0:7}"
 
-          version=""
-          if [ -f "Osmium.Installer/setup.iss" ]; then
-            version=$(tr -d '\r' < Osmium.Installer/setup.iss | grep -E '^#define[[:space:]]+AppVersion[[:space:]]+"' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)
+          version=$(cat VERSION)
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error file=VERSION::Expected a version such as 1.3.0 or 1.3.0-selfhost.1"
+            exit 1
           fi
-          if [ -z "$version" ] && [ -f "src/Osmium.App/Osmium.App.csproj" ]; then
-            version=$(tr -d '\r' < src/Osmium.App/Osmium.App.csproj | grep -E '<Version>[^<]+</Version>' | head -n 1 | sed -E 's/.*<Version>([^<]+)<\/Version>.*/\1/' || true)
-          fi
-          if [ -z "$version" ]; then
-            version="1.1.2"
-          fi
-          version="${version#v}"
 
           case "${INPUT_ARCH}" in
             x64)
@@ -332,7 +329,7 @@ jobs:
           $shortSha = "${{ needs.prepare.outputs.short_sha }}"
           $version = "${{ needs.prepare.outputs.version }}"
           $rid = $env:TARGET_RID
-          $newExeName = "$($exeFile.BaseName)-${shortSha}.exe"
+          $newExeName = "Osmium-SelfHosted-Installer-${rid}.exe"
           $artifactName = "Osmium-Installer-${rid}-v${version}-${shortSha}"
 
           New-Item -ItemType Directory -Force -Path installer-staging | Out-Null
@@ -381,10 +378,12 @@ jobs:
           version="${{ needs.prepare.outputs.version }}"
           short_sha="${{ needs.prepare.outputs.short_sha }}"
           rid="${TARGET_RID}"
-          zip_name="Osmium-Portable-${rid}-v${version}-${short_sha}.zip"
+          zip_name="Osmium-SelfHosted-Portable-${rid}.zip"
           artifact_name="Osmium-Portable-${rid}-v${version}-${short_sha}"
 
-          (cd portable && zip -r -9 "../${zip_name}" .)
+          touch portable/portable.dat
+          (cd portable && zip -q -r -9 "../${zip_name}" .)
+          unzip -tq "${zip_name}"
 
           echo "zip_name=${zip_name}" >> "$GITHUB_OUTPUT"
           echo "artifact_name=${artifact_name}" >> "$GITHUB_OUTPUT"
@@ -394,8 +393,34 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.pack.outputs.artifact_name }}
-          path: Osmium-Portable-*.zip
+          path: ${{ steps.pack.outputs.zip_name }}
           if-no-files-found: error
+
+  release:
+    name: Publish Windows release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [prepare, package-installer, package-portable]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: windows-release-${{ needs.prepare.outputs.version }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download final packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Osmium-*
+          merge-multiple: true
+          path: packages
+      - name: Verify packages and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ needs.prepare.outputs.version }}
+        run: python3 scripts/publish-windows.py packages
 
   summary:
     name: Pipeline Summary

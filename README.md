@@ -46,9 +46,11 @@ Choose **Register** to open the instance's invitation-based registration page. S
 
 To use your instance from the first launch of a portable build, create `OsmiumData/server-origin.txt` next to `Osmium.exe` and put the server address on its own line. The portable directory should contain `portable.dat`.
 
+To publish a self-hosted build, change the root `VERSION` file to a new version and merge it into `main`. GitHub Actions builds the Windows x64 and ARM64 installers and portable ZIPs, verifies the uploaded packages, then publishes `v<version>` with a SHA-256 manifest. Run **Build and Package** manually to test a single architecture. To retry a failed release, rerun the original workflow run.
+
 ## How to Use
 
-- Download and install the latest release from [Releases](https://github.com/OsmiumRemote/Osmium/releases) on your host and client devices, or open the [Web Client](https://web.osmium.fufu.skin) directly
+- Download the self-hosted Windows build for both the host and the controller from [this fork's releases](https://github.com/NEETLee/Osmium/releases).
 - Sign in on the **Account** page with email, OAuth, QR code, or a login key to sync your device list, or enable remote access on the host
 - Select an online host from your device list or enter its Device ID to connect
 - Adjust resolution, frame rate, codec, mouse mode, audio, or privacy screen from the in-session control bar

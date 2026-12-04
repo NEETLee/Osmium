@@ -46,9 +46,11 @@
 
 如需便携版首次启动就连接自己的服务器，在 `Osmium.exe` 同目录创建 `OsmiumData/server-origin.txt`，文件里只写服务器地址。便携目录应包含 `portable.dat`。
 
+发布自建版时，将根目录 `VERSION` 改为新的版本号并合入 `main`。GitHub Actions 会构建 Windows x64 和 ARM64 的安装器及便携包，校验上传结果后在本仓库发布 `v<版本号>` 和 SHA-256 清单。手动运行 **Build and Package** 可以单独试编指定架构。失败的发版可在 Actions 中重跑同一次运行。
+
 ## 怎么用
 
-- 前往[Releases](https://github.com/OsmiumRemote/Osmium/releases)下载最新版本并安装到被控与主控设备，也可直接使用[Web网页端](https://web.osmium.fufu.skin)
+- 前往[本仓库的 Releases](https://github.com/NEETLee/Osmium/releases) 下载 Windows 自建版，安装到被控与主控设备。
 - 在账号页面通过邮箱、第三方账号、扫码或登录密钥登录以同步设备列表，或在被控端开启允许远程控制
 - 在设备列表选择在线主机，或直接输入目标设备ID发起连接
 - 连接后可在会话顶部控制栏随时调整分辨率、帧率、编码格式、鼠标模式、音频与隐私屏
