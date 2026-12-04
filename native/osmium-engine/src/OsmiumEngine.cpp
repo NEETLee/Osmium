@@ -846,8 +846,8 @@ namespace
         uint32_t highRttMildStreak = 0;
         uint32_t highRttSevereStreak = 0;
         uint64_t lastCongestionCutMs = 0;
-        uint64_t lastLossOnlyCutMs = 0;
-        uint32_t lossAtLossOnlyCutPermille = 0;
+        int32_t wanLossEpisodeKbps = 0;
+        uint32_t wanLossEpisodePermille = 0;
         uint32_t wanPathLossPermille = 0;
         uint64_t cleanSinceMs = 0;
         uint64_t lastBitrateBumpMs = 0;
@@ -1344,72 +1344,94 @@ namespace
 
                 const bool bitrateChangeForcesIdr = ctx->encoder.BitrateChangeForcesIdr();
 
-                // Loss that does not drop after a cut is path loss (left to FEC), not congestion.
-                if (wanP2pRoute && lastLossOnlyCutMs != 0 && nowMs - lastLossOnlyCutMs >= 2000ULL)
+                // WAN P2P follows GCC: queue delay drives cuts; loss under 2% may grow, 2-10% holds,
+                // over 10% cuts by half the loss ratio. Loss that stays high after the bitrate has
+                // already dropped 30% is path loss: it is left to FEC and subtracted before the bands.
+                uint32_t wanLossPermille = lossPermille;
+                if (wanP2pRoute)
                 {
-                    if (lossPermille * 10U >= lossAtLossOnlyCutPermille * 7U)
+                    if (lossPermille > 100U)
                     {
-                        wanPathLossPermille = std::max(wanPathLossPermille,
-                                                       std::min(lossPermille, lossAtLossOnlyCutPermille));
-                        OSM_LOG_INFO("WAN loss did not respond to bitrate cut; treating %.1f%% as path loss",
-                                     wanPathLossPermille / 10.0);
+                        if (wanLossEpisodeKbps == 0)
+                        {
+                            wanLossEpisodeKbps = effectiveBitrateKbps;
+                            wanLossEpisodePermille = lossPermille;
+                        }
+                        else if (!mildRttSample && effectiveBitrateKbps * 10 <= wanLossEpisodeKbps * 7 &&
+                                 lossPermille * 10U >= wanLossEpisodePermille * 7U)
+                        {
+                            wanPathLossPermille = std::max(wanPathLossPermille,
+                                                           std::min(lossPermille, wanLossEpisodePermille));
+                            wanLossEpisodeKbps = 0;
+                            OSM_LOG_INFO("WAN loss did not respond to bitrate cuts; treating %.1f%% as path loss",
+                                         wanPathLossPermille / 10.0);
+                        }
                     }
-                    lastLossOnlyCutMs = 0;
+                    else if (lossPermille < 20U)
+                    {
+                        wanLossEpisodeKbps = 0;
+                    }
+                    if (wanPathLossPermille > lossPermille)
+                    {
+                        wanPathLossPermille -= std::min(wanPathLossPermille - lossPermille, 2U);
+                    }
+                    wanLossPermille = lossPermille > wanPathLossPermille ? lossPermille - wanPathLossPermille : 0U;
                 }
-                else if (wanPathLossPermille > lossPermille)
-                {
-                    wanPathLossPermille -= std::min(wanPathLossPermille - lossPermille, 2U);
-                }
-                const bool lossCutPending = wanP2pRoute && lastLossOnlyCutMs != 0 &&
-                                            lossPermille <= lossAtLossOnlyCutPermille + 20U;
-                const uint32_t rawLossPermille = lossPermille;
-                const uint32_t congLossPermille = !wanP2pRoute ? lossPermille
-                    : (lossCutPending ? 0U
-                       : (lossPermille > wanPathLossPermille + 15U ? lossPermille - wanPathLossPermille : 0U));
+                const bool wanDelaySevere = highRttSevereStreak >= 3U;
+                const bool wanDelayMild = highRttMildStreak >= 3U ||
+                                          (highRttMildStreak >= 2U && wanLossPermille >= 20U);
 
 
                 const bool fecOn = !relayRoute &&
                     ctx->clientSupportsFec.load(std::memory_order_relaxed) &&
                     GetAdvancedTuning().hostFecMode.load(std::memory_order_relaxed) != 1;
-                const bool severeCongestion = fecOn
-                                                  ? ((congLossPermille >= 100U) ||
-                                                      (congLossPermille >= 30U && highRttMildStreak >= 2U) ||
-                                                      (highRttSevereStreak >= 3U))
-                                                  : ((congLossPermille >= 25U) ||
-                                                      (highRttSevereStreak >= 3U));
+                const bool severeCongestion = wanP2pRoute
+                    ? (wanDelaySevere || wanLossPermille > 100U)
+                    : (fecOn
+                           ? ((lossPermille >= 100U) ||
+                               (lossPermille >= 30U && highRttMildStreak >= 2U) ||
+                               (highRttSevereStreak >= 3U))
+                           : ((lossPermille >= 25U) ||
+                               (highRttSevereStreak >= 3U)));
                 const bool mildCongestion =
                     !severeCongestion &&
-                    (fecOn
-                         ? ((congLossPermille >= 50U) ||
-                             (congLossPermille >= 15U && highRttMildStreak >= 1U) ||
-                             (highRttMildStreak >= 3U))
-                         : ((congLossPermille >= 6U) ||
-                             (highRttMildStreak >= 3U)));
+                    (wanP2pRoute
+                         ? (wanDelayMild || wanLossPermille >= 20U)
+                         : (fecOn
+                                ? ((lossPermille >= 50U) ||
+                                    (lossPermille >= 15U && highRttMildStreak >= 1U) ||
+                                    (highRttMildStreak >= 3U))
+                                : ((lossPermille >= 6U) ||
+                                    (highRttMildStreak >= 3U))));
 
                 if (severeCongestion)
                 {
                     cleanSinceMs = 0;
                     ctx->congestionLevel.store(2, std::memory_order_relaxed);
-                    const uint64_t severeCutGapMs = bitrateChangeForcesIdr ? 1400ULL : 800ULL;
+                    const bool wanLossCut = wanP2pRoute && !wanDelaySevere;
+                    const uint64_t severeCutGapMs = wanLossCut
+                        ? (bitrateChangeForcesIdr ? 2000ULL : 1000ULL)
+                        : (bitrateChangeForcesIdr ? 1400ULL : 800ULL);
                     if (lastCongestionCutMs == 0 || (nowMs - lastCongestionCutMs) >= severeCutGapMs)
                     {
                         lastCongestionCutMs = nowMs;
-                        const int32_t cutFactor = (wanP2pRoute && lossPermille >= 100U) ? 55 : 65;
-                        const int32_t nextKbps = wanP2pRoute
-                            ? video::DecreaseWanBitrateKbps(effectiveBitrateKbps, cutFactor)
-                            : std::max(floorKbps, (effectiveBitrateKbps * cutFactor) / 100);
+                        // Encoders that restart on every bitrate change cut half as often, so twice as deep.
+                        const int32_t lossCutPermille =
+                            static_cast<int32_t>(wanLossPermille / 2U) * (bitrateChangeForcesIdr ? 2 : 1);
+                        const int32_t nextKbps = !wanP2pRoute
+                            ? std::max(floorKbps, (effectiveBitrateKbps * 65) / 100)
+                            : (wanLossCut
+                                   ? std::max(video::kWanMinBitrateKbps,
+                                              effectiveBitrateKbps * (1000 - lossCutPermille) / 1000)
+                                   : video::DecreaseWanBitrateKbps(effectiveBitrateKbps, 70));
                         if (nextKbps < effectiveBitrateKbps)
                         {
-                            if (wanP2pRoute && !mildRttSample)
-                            {
-                                lastLossOnlyCutMs = nowMs;
-                                lossAtLossOnlyCutPermille = rawLossPermille;
-                            }
                             effectiveBitrateKbps = nextKbps;
                             ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
                             OSM_LOG_WARN(
-                                "Congestion control (severe: rtt=%ums base=%ums loss=%.1f%%): bitrate -> %d kbps",
-                                rttMs, baselineRttMs, lossPermille / 10.0, effectiveBitrateKbps);
+                                "Congestion control (severe: rtt=%ums base=%ums loss=%.1f%% pathLoss=%.1f%%): bitrate -> %d kbps",
+                                rttMs, baselineRttMs, lossPermille / 10.0, wanPathLossPermille / 10.0,
+                                effectiveBitrateKbps);
                         }
                     }
                     if ((rttMs >= 240U || (baselineRttMs > 0 && rttMs >= baselineRttMs + 180U)) &&
@@ -1423,21 +1445,20 @@ namespace
                 {
                     cleanSinceMs = 0;
                     ctx->congestionLevel.store(1, std::memory_order_relaxed);
+                    // On WAN, 2-10% loss without queue growth only holds the bitrate.
+                    const bool mildCuts = !wanP2pRoute || wanDelayMild;
                     const uint64_t mildCutGapMs = bitrateChangeForcesIdr ? 2500ULL : 1200ULL;
-                    if (lastCongestionCutMs == 0 || (nowMs - lastCongestionCutMs) >= mildCutGapMs)
+                    if (mildCuts && (lastCongestionCutMs == 0 || (nowMs - lastCongestionCutMs) >= mildCutGapMs))
                     {
                         lastCongestionCutMs = nowMs;
-                        const int32_t nextKbps = std::max(floorKbps, (effectiveBitrateKbps * 82) / 100);
+                        const int32_t nextKbps = wanP2pRoute
+                            ? std::max(video::kWanMinBitrateKbps, (effectiveBitrateKbps * 85) / 100)
+                            : std::max(floorKbps, (effectiveBitrateKbps * 82) / 100);
                         const bool significantDelta =
                             (nextKbps == floorKbps) ||
                             ((effectiveBitrateKbps - nextKbps) * 100 >= effectiveBitrateKbps * 12);
                         if (nextKbps < effectiveBitrateKbps && (!bitrateChangeForcesIdr || significantDelta))
                         {
-                            if (wanP2pRoute && !mildRttSample)
-                            {
-                                lastLossOnlyCutMs = nowMs;
-                                lossAtLossOnlyCutPermille = rawLossPermille;
-                            }
                             effectiveBitrateKbps = nextKbps;
                             ctx->encoder.UpdateBitrate(effectiveBitrateKbps);
                             OSM_LOG_INFO(
