@@ -28,6 +28,10 @@ internal sealed class RemoteChatWindow : Window
 {
     private const int SwShow = 5;
     private const int SwRestore = 9;
+    private const int DefaultWidth = 520;
+    private const int DefaultHeight = 680;
+    private const int MinimumWidth = 384;
+    private const int MinimumHeight = 400;
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoSize = 0x0004;
     private const uint SwpShowWindow = 0x0040;
@@ -81,6 +85,7 @@ internal sealed class RemoteChatWindow : Window
     private IntPtr _hwnd;
     private bool _isDark;
     private bool _closed;
+    private bool _initialBoundsApplied;
     private MediaPlayer? _activeVideoPlayer;
     private ContentDialog? _activePreviewDialog;
 
@@ -443,9 +448,6 @@ internal sealed class RemoteChatWindow : Window
             presenter.IsMaximizable = true;
         }
 
-        WindowManagerHelper.ResizeWithDpi(AppWindow, this, 520, 680);
-        WindowManagerHelper.CenterWindowOnScreen(AppWindow, 520, 680);
-
         try
         {
             ImmersiveWindowHelper.ApplyDialogFrame(this, _isDark);
@@ -472,9 +474,18 @@ internal sealed class RemoteChatWindow : Window
         if (_closed) return;
         try
         {
+            Activate();
             if (AppWindow.Presenter is OverlappedPresenter op && op.State == OverlappedPresenterState.Minimized)
             {
                 op.Restore();
+            }
+
+            if (AppWindow.Presenter is OverlappedPresenter presenter &&
+                presenter.State == OverlappedPresenterState.Restored &&
+                (!_initialBoundsApplied || AppWindow.Size.Width < presenter.PreferredMinimumWidth ||
+                    AppWindow.Size.Height < presenter.PreferredMinimumHeight))
+            {
+                ApplyInitialBounds(presenter);
             }
 
             if (_hwnd != IntPtr.Zero)
@@ -484,8 +495,6 @@ internal sealed class RemoteChatWindow : Window
                 SetWindowPos(_hwnd, HwndNoTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
                 SetForegroundWindow(_hwnd);
             }
-
-            Activate();
         }
         catch
         {
@@ -497,6 +506,21 @@ internal sealed class RemoteChatWindow : Window
             {
             }
         }
+    }
+
+    private void ApplyInitialBounds(OverlappedPresenter presenter)
+    {
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary)?.WorkArea;
+        uint dpi = _hwnd != IntPtr.Zero ? GetDpiForWindow(_hwnd) : 96;
+        double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+        int Physical(int logical) => (int)Math.Round(logical * scale);
+        int width = Math.Min(Physical(DefaultWidth), area?.Width ?? int.MaxValue);
+        int height = Math.Min(Physical(DefaultHeight), area?.Height ?? int.MaxValue);
+        presenter.PreferredMinimumWidth = Math.Min(Physical(MinimumWidth), width);
+        presenter.PreferredMinimumHeight = Math.Min(Physical(MinimumHeight), height);
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
+        WindowManagerHelper.CenterWindowOnScreen(AppWindow, width, height);
+        _initialBoundsApplied = true;
     }
 
     public void ForceDestroyAndClose()
@@ -1463,6 +1487,9 @@ internal sealed class RemoteChatWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hWnd);
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy,
