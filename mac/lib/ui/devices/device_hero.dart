@@ -152,7 +152,7 @@ class _DeviceHeroState extends State<DeviceHero> {
                     ),
                   ),
                 ),
-                if (wallpaperImage != null) wallpaperImage,
+                ?wallpaperImage,
                 if (widget.overlayTitle != null && !_wallpaperHovered)
                   ColoredBox(
                     color: const Color(0x59000000),
